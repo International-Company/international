@@ -848,6 +848,15 @@ const ar: Dictionary = {
     live: 'مباشر · يتحدث كل 20 ثانية',
     noPost: 'لم تصل القروب',
   },
+  bankGroups: {
+    title: 'المجموعات',
+    all: 'كل المجموعات',
+    waitingTotal: '{count} موجّهة بانتظار التنفيذ',
+    waiting: '{count} بانتظار التنفيذ',
+    done: 'نُفّذ {count}',
+    empty: 'لا شيء موجّه الآن',
+    none: 'لم تُوجَّه حركات لأي مجموعة بعد',
+  },
   bankTable: {
     inWallets: 'المحافظ',
     inWalletsHint: 'حوالات أُسندت لمحافظ جوال باي ولم تُنفَّذ بعد',

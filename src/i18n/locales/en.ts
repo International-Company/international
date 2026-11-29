@@ -846,6 +846,15 @@ const en = {
     live: 'Live · refreshed every 20 seconds',
     noPost: 'Not in the group',
   },
+  bankGroups: {
+    title: 'Groups',
+    all: 'All groups',
+    waitingTotal: '{count} passed on, not sent',
+    waiting: '{count} not sent yet',
+    done: '{count} sent',
+    empty: 'Nothing passed on now',
+    none: 'No transfers passed on to a group yet',
+  },
   bankTable: {
     inWallets: 'In wallets',
     inWalletsHint: 'Transfers handed to Jawwal Pay wallets and not sent yet',

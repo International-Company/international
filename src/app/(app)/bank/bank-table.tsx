@@ -27,6 +27,7 @@ import { cn } from '@/ui/utils';
 import { BankMark, lateness } from './bank-view';
 import { clockOf, dayKey, dayLabel } from './days';
 import { keyOf, plainFigure, stateOf, type Desk, type Line, type LineState } from './desk-types';
+import { GroupsMenu, type GroupFigure } from './groups-menu';
 import { STATE_STYLE } from './transfer-detail';
 import type { Group } from './forward-panel';
 
@@ -134,6 +135,8 @@ export function BankTable({
   const [searched, setSearched] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [channel, setChannel] = useState<string | null>(null);
+  /** Only the transfers passed on to this group. */
+  const [group, setGroup] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -273,6 +276,47 @@ export function BankTable({
     };
   }, [everything, now, remains]);
 
+  /*
+   * Each group transfers are passed on to: how many it holds not yet sent and
+   * what is left of them, by currency, and how many went through it in the
+   * days shown. The pinned groups are named even when they hold nothing.
+   */
+  const groupFigures = useMemo((): GroupFigure[] => {
+    const byName = new Map<string, { count: number; done: number; sums: Map<string, bigint> }>();
+    const of = (name: string) => {
+      let row = byName.get(name);
+      if (!row) byName.set(name, (row = { count: 0, done: 0, sums: new Map() }));
+      return row;
+    };
+    for (const entry of executors) of(entry.name);
+    for (const line of everything) {
+      const names = [...new Set((line.forwardedTo ?? []).map((entry) => entry.group))];
+      if (names.length === 0) continue;
+      const state = stateOf(line);
+      for (const name of names) {
+        const row = of(name);
+        if (state === 'forwarded') {
+          row.count += 1;
+          if (line.currency) {
+            row.sums.set(line.currency, (row.sums.get(line.currency) ?? 0n) + remainingOf(line.amount, line.paid));
+          }
+        } else if (state === 'done') {
+          row.done += 1;
+        }
+      }
+    }
+    return [...byName.entries()]
+      .map(([name, row]) => ({
+        name,
+        count: row.count,
+        done: row.done,
+        sums: [...row.sums.entries()]
+          .sort((a, b) => (a[1] > b[1] ? -1 : 1))
+          .map(([currency, amount]) => ({ currency, amount: amount.toString() })),
+      }))
+      .sort((a, b) => b.count - a.count || b.done - a.done || a.name.localeCompare(b.name, 'ar'));
+  }, [everything, executors]);
+
   const banks = useMemo(() => {
     const totals = new Map<string, number>();
     for (const line of everything) {
@@ -290,6 +334,7 @@ export function BankTable({
     // In a wallet: its own card, not the desk's waiting ones.
     .filter((line) => (show === 'wallet' ? inWallet(line) : show === 'waiting' || show === 'forwarded' ? !inWallet(line) : true))
     .filter((line) => !channel || (line.channel ?? '—') === channel)
+    .filter((line) => !group || (line.forwardedTo ?? []).some((entry) => entry.group === group))
     .filter((line) => {
       if (!needle) return true;
       const words = [line.name, line.reference, line.channel, line.kind, line.text, line.by].filter(Boolean).join(' ').toLowerCase();
@@ -731,6 +776,7 @@ export function BankTable({
               </option>
             ))}
           </select>
+          <GroupsMenu groups={groupFigures} value={group} onChange={setGroup} />
           <button
             type="button"
             onClick={() => setShow(show === 'messages' ? 'all' : 'messages')}
@@ -751,7 +797,7 @@ export function BankTable({
           >
             <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
           </button>
-          {(searched || olderWaiting > 0 || !onToday || channel) && (
+          {(searched || olderWaiting > 0 || !onToday || channel || group) && (
             <div className="flex w-full flex-wrap items-center gap-2 text-[11px] font-semibold">
               {searched && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-primary-text">
@@ -768,12 +814,13 @@ export function BankTable({
                   {t('bank.olderWaiting', { count: olderWaiting })}
                 </button>
               )}
-              {(!onToday || channel) && (
+              {(!onToday || channel || group) && (
                 <button
                   type="button"
                   onClick={() => {
                     setDays(today());
                     setChannel(null);
+                    setGroup(null);
                     setShow('all');
                   }}
                   className="ms-auto inline-flex items-center gap-1 text-content-tertiary hover:text-danger-text"
