@@ -2126,6 +2126,28 @@ model EwalletCount {
   @@map("ewallet_counts")
 }
 
+/// What a transfer's receipt is known by: the photo's own bytes, and the transaction
+/// number written on it. The same receipt brought for a second transfer — the
+/// same photo, or another photo of the same transaction — is found by either.
+model ReceiptFingerprint {
+  id        String   @id @default(cuid())
+  /// deal | request | tiktok, and which.
+  kind      String
+  refId     String
+  /// The receipt as kept: a proof's id or a transfer receipt's id.
+  receiptId String?
+  /// sha256 of the photo's bytes.
+  hash      String
+  /// The transaction number read off it, digits and letters only.
+  reference String?
+  createdAt DateTime @default(now())
+
+  @@index([hash])
+  @@index([reference])
+  @@index([kind, refId])
+  @@map("receipt_fingerprints")
+}
+
 model TillCount {
   id        String @id @default(cuid())
   reference String @unique // CNT-20261025-00001

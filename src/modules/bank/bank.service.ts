@@ -11,6 +11,7 @@ import { searchTiktok, tiktokForDesk } from './bank-tiktok.service';
 import { bankGroup, executorGroups, watched } from './group-feed.service';
 import { leftOf, paidSoFar, syncPayments } from './transfer-payments.service';
 import { readTransferRequest } from './transfer-request';
+import * as settings from '@/modules/settings/settings.service';
 import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { confirmTransfer, type Actor } from '@/modules/exchange/transaction.service';
@@ -393,10 +394,57 @@ export async function desk(
       ? { status: row.status as 'ASSIGNED' | 'DONE', teller: walletTellers.find((teller) => teller.id === row.tellerId)?.fullNameAr ?? '' }
       : null;
   };
+  /*
+   * An account receiving too much in one day: so many transfers, or so many
+   * shekels, as the settings say. Flagged on its lines and the manager told,
+   * once a day an account.
+   */
+  const [countLimit, amountLimit] = await Promise.all([
+    settings.getNumber('bank.suspiciousCount', db).catch(() => 0),
+    settings.getMoney('bank.suspiciousAmount', db).catch(() => 0n),
+  ]);
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
+  const accountKey = (line: { account?: string | null; phone?: string | null }) => {
+    const digits = (line.account || line.phone || '').replace(/\D/g, '');
+    return digits.length >= 6 ? digits.slice(-9) : null;
+  };
+  const perAccount = new Map<string, { count: number; ils: bigint; shown: string }>();
+  const seenToday = new Set<string>();
+  for (const line of [...lists.waiting, ...lists.sent]) {
+    if (line.status === 'REVERSED' || new Date(line.at) < dayStart) continue;
+    const once = `${(line as { source?: string }).source ?? 'deal'}:${line.id}`;
+    if (seenToday.has(once)) continue;
+    seenToday.add(once);
+    const key = accountKey(line as { account?: string | null; phone?: string | null });
+    if (!key) continue;
+    const row = perAccount.get(key) ?? { count: 0, ils: 0n, shown: String((line as { account?: string | null }).account ?? key) };
+    row.count += 1;
+    if (line.currency === 'ILS') row.ils += BigInt(line.amount ?? 0n);
+    perAccount.set(key, row);
+  }
+  const flagged = new Map<string, { count: number; total: string }>();
+  for (const [key, row] of perAccount) {
+    const tooMany = countLimit > 0 && row.count >= countLimit;
+    const tooMuch = amountLimit > 0n && row.ils >= amountLimit;
+    if (!tooMany && !tooMuch) continue;
+    flagged.set(key, { count: row.count, total: row.ils.toString() });
+    void import('./alerts.service').then(({ alertManager }) =>
+      alertManager({
+        key: `acct:${key}:${dayStart.toISOString().slice(0, 10)}`,
+        titleAr: 'حساب يستقبل حوالات كثيرة اليوم',
+        bodyAr: `الحساب ${row.shown} استقبل اليوم ${row.count} حوالات بمجموع ${Number(row.ils) / 1e8} شيكل. راجعه قبل تنفيذ المزيد.`,
+      }),
+    );
+  }
+
   const withMessage = <T extends { id: string; status: string; messageRef: { chat: string; waId: string } | null }>(line: T) => {
     const { messageRef, ...rest } = line;
+    const key = accountKey(line as { account?: string | null; phone?: string | null });
     return {
       ...rest,
+      /** Its account received too much today: how many, and how many shekels. */
+      suspicious: key ? (flagged.get(key) ?? null) : null,
       wallet: walletOf(kindOf((line as { source?: string }).source), line.id),
       /** Sent so far, as its receipts read: of one paid in parts, or one closed short of its sum. */
       paid:
@@ -527,9 +575,12 @@ export async function markSent(
     });
     proofId = proof.id;
     void syncPayments('deal', id).catch(() => undefined);
-    // And under its copies in the groups it was passed on to.
+    // And under its copies in the groups it was passed on to; its fingerprint kept.
     void import('./bank-receipts.service')
-      .then((receipts) => receipts.tellCopies('deal', id, proof.id, image))
+      .then(async (receipts) => {
+        receipts.tellCopies('deal', id, proof.id, image);
+        await receipts.fingerprintReceipt('deal', id, proof.id, image);
+      })
       .catch(() => undefined);
   }
 

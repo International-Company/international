@@ -11,7 +11,16 @@ import {
   type GroupSighting,
 } from '@/modules/whatsapp/whatsapp.service';
 import { markSent } from './bank.service';
-import { addReceipt, answerSentInGroup, relayReceipt } from './bank-receipts.service';
+import {
+  addReceipt,
+  answerSentInGroup,
+  photoHash,
+  referenceKey,
+  relayReceipt,
+  transferName,
+  usedElsewhere,
+} from './bank-receipts.service';
+import { alertManager } from './alerts.service';
 import { coverOf, hasPartBefore, transferTarget } from './transfer-payments.service';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { parseMoney } from '@/core/money/money';
@@ -393,6 +402,12 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   await takeReceipt(sighting, match.waId, file);
 }
 
+/** Where a photo came from, for an alert: the group's name when it is known. */
+function groupWord(sighting: GroupSighting): string {
+  const name = sighting.name?.trim();
+  return name ? ` (من ${name})` : '';
+}
+
 /** A photo taken as the receipt of the message it answers — quoted, or matched. */
 async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo): Promise<void> {
   const found = await transferOf({ chat: sighting.chat, waId: quoted });
@@ -404,7 +419,25 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
    * first, and anything but a completed transfer to its account is left alone —
    * no answer, no mark, not even kept for a later look — and the transfer waits on.
    */
+  let reference: string | null = null;
   if (found) {
+    const name = await transferName(found.kind, found.id);
+    const where = groupWord(sighting);
+    const hash = photoHash(file.bytes);
+
+    // The very same photo, already the receipt of another transfer: refused before it is even read.
+    const samePhoto = await usedElsewhere(found.kind, found.id, hash, null);
+    if (samePhoto) {
+      log.warn('A receipt already used for another transfer was refused', { kind: found.kind });
+      await alertManager({
+        key: `dup:${hash}:${found.kind}:${found.id}`,
+        titleAr: 'إشعار مكرر — لم يُقبل',
+        bodyAr: `أُرسل نفس الإشعار ردّاً على ${name}${where}، وهو مستخدم مسبقاً لـ ${await transferName(samePhoto.kind, samePhoto.refId)}. لم تُعلَّم الحركة منفّذة.`,
+        photo: file,
+      });
+      return;
+    }
+
     const target = await transferTarget(found.kind, found.id);
     const judged = await judgeReceiptPhoto(
       file,
@@ -412,6 +445,18 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         ? { account: target.account, amount: (Number(target.total) / 1e8).toString(), currency: target.currency }
         : null,
     );
+
+    // A completed transfer, but to another account: refused, and said.
+    if (judged.verdict === 'OTHER_TRANSFER') {
+      await alertManager({
+        key: `other:${hash}`,
+        titleAr: 'إشعار برقم حساب مختلف — لم يُقبل',
+        bodyAr: `الإشعار المرسل ردّاً على ${name}${where} محوَّل إلى ${judged.account ?? 'رقم آخر'}، والمطلوب ${target?.account ?? '—'}. لم تُعلَّم الحركة منفّذة.`,
+        photo: file,
+      });
+      return;
+    }
+    // Anything else that is not a completed transfer is left alone, without a word.
     if (judged.verdict !== 'SUCCESS' && judged.verdict !== 'UNKNOWN') {
       log.info('A photo answering a transfer was not its receipt; left out', {
         kind: found.kind,
@@ -419,6 +464,34 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         reason: judged.reason,
       });
       return;
+    }
+
+    if (judged.verdict === 'SUCCESS') {
+      // More than was asked for this transfer: refused, and said — a mistake or worse.
+      const read = judged.amount ? Number(judged.amount) : null;
+      const asked = target ? Number(target.total) / 1e8 : null;
+      if (read !== null && asked !== null && asked > 0 && read > asked + 1) {
+        await alertManager({
+          key: `over:${hash}`,
+          titleAr: 'إشعار بمبلغ أكبر من المطلوب — لم يُقبل',
+          bodyAr: `الإشعار المرسل ردّاً على ${name}${where} بمبلغ ${read} ${target?.currency ?? ''}، والمطلوب ${asked}. لم تُعلَّم الحركة منفّذة.`,
+          photo: file,
+        });
+        return;
+      }
+      // The same transaction, photographed again for another transfer: refused, and said.
+      reference = judged.reference;
+      const key = referenceKey(reference);
+      const sameTransaction = key ? await usedElsewhere(found.kind, found.id, hash, key) : null;
+      if (sameTransaction && sameTransaction.by === 'reference') {
+        await alertManager({
+          key: `dupref:${key}:${found.kind}:${found.id}`,
+          titleAr: 'إشعار مكرر (نفس رقم العملية) — لم يُقبل',
+          bodyAr: `الإشعار المرسل ردّاً على ${name}${where} يحمل رقم العملية ${reference}، وهو مستخدم مسبقاً لـ ${await transferName(sameTransaction.kind, sameTransaction.refId)}. لم تُعلَّم الحركة منفّذة.`,
+          photo: file,
+        });
+        return;
+      }
     }
   }
 
@@ -431,7 +504,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
       });
   }
   if (!found) return;
-  const added = await addReceipt(found.kind, found.id, file, { sourceKey: `${sighting.chat}|${sighting.waId}` });
+  const added = await addReceipt(found.kind, found.id, file, { sourceKey: `${sighting.chat}|${sighting.waId}`, reference });
   if (!added) return;
   log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind });
 

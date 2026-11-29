@@ -162,6 +162,29 @@ export const SETTINGS: SettingDefinition[] = [
   },
 
   {
+    key: 'bank.suspiciousCount', category: 'operations', type: 'number', defaultValue: 3, min: 0, max: 100,
+    labelEn: 'Transfers to one account in a day before it is flagged',
+    labelAr: 'عدد الحوالات لنفس الحساب في اليوم قبل التنبيه',
+    descriptionEn: 'An account that receives this many transfers in a day is flagged on the bank desk and the manager is told. 0 turns it off.',
+    descriptionAr: 'الحساب الذي يستقبل هذا العدد من الحوالات في يوم واحد يُعلَّم في «بنك» ويُنبَّه المدير. صفر يوقف هذا التنبيه.',
+  },
+  {
+    key: 'bank.suspiciousAmount', category: 'operations', type: 'money', defaultValue: '5000',
+    labelEn: 'Shekels to one account in a day before it is flagged',
+    labelAr: 'مجموع الشيكل لنفس الحساب في اليوم قبل التنبيه',
+    descriptionEn: 'An account that receives this much in shekels in a day is flagged and the manager is told. 0 turns it off.',
+    descriptionAr: 'الحساب الذي يستقبل هذا المجموع بالشيكل في يوم واحد يُعلَّم ويُنبَّه المدير. صفر يوقف هذا التنبيه.',
+  },
+  {
+    key: 'alerts.managerNumbers', category: 'operations', type: 'string', defaultValue: '',
+    labelEn: 'WhatsApp numbers for the bot’s alerts', labelAr: 'أرقام واتساب لتنبيهات البوت',
+    descriptionEn:
+      'Separated by commas, with the country code, e.g. 972599000000. A receipt used twice, a receipt to another account or for more than asked, and an account receiving too much in a day are sent here at once.',
+    descriptionAr:
+      'تُفصل بفواصل، مع رمز الدولة، مثل 972599000000. يُرسل إليها فوراً: الإشعار المكرر، والإشعار لرقم آخر أو بمبلغ أكبر من المطلوب، والحساب الذي استقبل أكثر من الحد في اليوم.',
+  },
+
+  {
     // Whoever sends the office's transfers from its bank accounts. Named here
     // rather than given a role: the «بنك» menu is theirs and the manager's alone.
     key: 'bank.executorId', category: 'operations', type: 'select', defaultValue: '',

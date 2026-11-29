@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { dealAccount, DEAL_ACCOUNT_SELECT } from './deal-account';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
@@ -34,12 +35,99 @@ export interface ReceiptFile {
   mimeType: string;
 }
 
+/** A receipt's photo, known by its bytes. */
+export function photoHash(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** A transaction number as compared: letters and digits only, no case. */
+export function referenceKey(reference: string | null | undefined): string | null {
+  const key = (reference ?? '').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return key.length >= 5 ? key : null;
+}
+
+/**
+ * The receipt this photo already is, on another transfer: the same photo, or
+ * the same transaction number read off another. Null when it is new — or only
+ * this transfer's own.
+ */
+export async function usedElsewhere(
+  kind: ReceiptKind,
+  id: string,
+  hash: string,
+  reference: string | null,
+): Promise<{ kind: string; refId: string; by: 'photo' | 'reference' } | null> {
+  const rows = await prisma.receiptFingerprint.findMany({
+    where: { OR: [{ hash }, ...(reference ? [{ reference }] : [])] },
+    select: { kind: true, refId: true, hash: true },
+    take: 10,
+  });
+  const other = rows.find((row) => !(row.kind === kind && row.refId === id));
+  return other ? { kind: other.kind, refId: other.refId, by: other.hash === hash ? 'photo' : 'reference' } : null;
+}
+
+/** A transfer as a person names it: the deal's reference, or who it went to and how much. */
+export async function transferName(kind: string, id: string): Promise<string> {
+  if (kind === 'deal') {
+    const deal = await prisma.transaction.findUnique({ where: { id }, select: { reference: true } });
+    return deal?.reference ?? id;
+  }
+  if (kind === 'request') {
+    const row = await prisma.bankRequest.findUnique({ where: { id }, select: { account: true, amount: true, currency: true } });
+    return row ? `${row.account} · ${Number(row.amount) / 1e8} ${row.currency}` : id;
+  }
+  const row = await prisma.tiktokWithdrawal.findUnique({ where: { id }, select: { account: true, payoutAmount: true } });
+  return row ? `تيكتوك ${row.account} · ${Number(row.payoutAmount) / 1e8} ILS` : id;
+}
+
 /** One more receipt on the transfer; null when this group message was kept already. */
 export async function addReceipt(
   kind: ReceiptKind,
   id: string,
   file: ReceiptFile,
-  options: { sourceKey?: string | null; actorId?: string | null } = {},
+  options: { sourceKey?: string | null; actorId?: string | null; reference?: string | null } = {},
+): Promise<string | null> {
+  const added = await addReceiptRow(kind, id, file, options);
+  if (added) await fingerprintReceipt(kind, id, added, file, options);
+  return added;
+}
+
+/**
+ * A receipt's fingerprint kept, so the same receipt brought for another
+ * transfer is found. Given at the desk and already on another transfer, the
+ * person is trusted — but the manager is told.
+ */
+export async function fingerprintReceipt(
+  kind: ReceiptKind,
+  id: string,
+  receiptId: string,
+  file: ReceiptFile,
+  options: { sourceKey?: string | null; reference?: string | null } = {},
+): Promise<void> {
+  const hash = photoHash(file.bytes);
+  const reference = referenceKey(options.reference);
+  if (!options.sourceKey) {
+    const elsewhere = await usedElsewhere(kind, id, hash, reference).catch(() => null);
+    if (elsewhere) {
+      const { alertManager } = await import('./alerts.service');
+      void alertManager({
+        key: `dup-desk:${hash}:${kind}:${id}`,
+        titleAr: 'إشعار مكرر أُرفق من «بنك»',
+        bodyAr: `نفس الإشعار مرفق مسبقاً على ${await transferName(elsewhere.kind, elsewhere.refId)}، وأُرفق الآن على ${await transferName(kind, id)}.`,
+        photo: file,
+      });
+    }
+  }
+  await prisma.receiptFingerprint
+    .create({ data: { kind, refId: id, receiptId, hash, reference } })
+    .catch((error) => log.warn('Could not keep a receipt’s fingerprint', { error }));
+}
+
+async function addReceiptRow(
+  kind: ReceiptKind,
+  id: string,
+  file: ReceiptFile,
+  options: { sourceKey?: string | null; actorId?: string | null },
 ): Promise<string | null> {
   const sourceKey = options.sourceKey ?? null;
   if (sourceKey) {
