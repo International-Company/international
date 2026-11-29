@@ -44,6 +44,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 21_600,
   },
   {
+    key: 'bank-late',
+    nameEn: 'Tell of late forwarded transfers',
+    nameAr: 'التنبيه على الحركات الموجّهة المتأخرة',
+    jobName: 'bank.lateCheck',
+    intervalSeconds: 300,
+  },
+  {
     key: 'automatic-backup',
     nameEn: 'Automatic backup',
     nameAr: 'نسخ احتياطي تلقائي',

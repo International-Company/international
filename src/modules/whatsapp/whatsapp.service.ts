@@ -595,6 +595,7 @@ async function open(account: Account): Promise<void> {
         void clearSession(prisma, prefixOf(account)).catch(() => undefined);
         log.warn('WhatsApp was unlinked from the phone', { account });
         recordIssue('whatsapp', 'WhatsApp was unlinked from the phone', { account });
+        tellNumberDown(`bot:${account}`, `رقم البوت (${ACCOUNT_WORD[account] ?? account})`, true, '/manage/settings');
         return;
       }
 
@@ -612,6 +613,8 @@ async function open(account: Account): Promise<void> {
        */
       const replaced = code === DisconnectReason.connectionReplaced;
       if (replaced) log.warn('Another copy of the server took this number; waiting', { account });
+      // Still down after a while: told, once — a dropped line that comes back is not.
+      watchDown(`bot:${account}`, () => shared.sessions[account].status === 'CONNECTED', `رقم البوت (${ACCOUNT_WORD[account] ?? account})`, '/manage/settings');
 
       // A QR nobody scanned in time ends the attempt; anything else is a dropped line.
       void hasSession(prisma, prefixOf(account)).then((linked) => {
@@ -632,6 +635,38 @@ async function open(account: Account): Promise<void> {
       });
     }
   });
+}
+
+const ACCOUNT_WORD: Record<string, string> = { main: 'الرئيسي', second: 'الثاني', private: 'الخاص' };
+
+/** A number unlinked, or down: the manager and the desk told on the system and on WhatsApp. */
+export function tellNumberDown(key: string, who: string, unlinked: boolean, link: string): void {
+  void import('@/modules/bank/alerts.service')
+    .then(({ alertManager }) =>
+      alertManager({
+        key: `wa-down:${key}:${new Date().toISOString().slice(0, 13)}`,
+        titleAr: unlinked ? 'رقم واتساب انفصل — يحتاج إعادة ربط' : 'رقم واتساب منقطع',
+        bodyAr: unlinked
+          ? `${who} انفصل عن واتساب ولن يعمل حتى يُربط من جديد. افتح الرابط وامسح الرمز.`
+          : `${who} منقطع عن واتساب منذ أكثر من 10 دقائق ولم يعد الاتصال.`,
+        link,
+      }),
+    )
+    .catch(() => undefined);
+}
+
+const downTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Told if still not connected ten minutes after the line dropped; forgotten once it is back. */
+export function watchDown(key: string, connected: () => boolean, who: string, link: string): void {
+  if (downTimers.has(key)) return;
+  downTimers.set(
+    key,
+    setTimeout(() => {
+      downTimers.delete(key);
+      if (!connected()) tellNumberDown(key, who, false, link);
+    }, 10 * 60_000),
+  );
 }
 
 function fail(account: Account, error: unknown) {

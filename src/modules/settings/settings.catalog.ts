@@ -162,6 +162,13 @@ export const SETTINGS: SettingDefinition[] = [
   },
 
   {
+    key: 'bank.lateAlertMinutes', category: 'operations', type: 'number', defaultValue: 40, min: 0, max: 1440,
+    labelEn: 'Minutes before a forwarded transfer is late',
+    labelAr: 'الدقائق قبل التنبيه على حركة موجّهة متأخرة',
+    descriptionEn: 'A transfer passed on to a group and still not sent after this long is told to the manager and the bank desk. Nothing is said in the group. 0 turns it off.',
+    descriptionAr: 'الحركة الموجّهة لمجموعة ولم يصل إشعارها بعد هذه المدة يُنبَّه عليها المدير وموظف بنك. لا يُكتب شيء في المجموعة. صفر يوقف التنبيه.',
+  },
+  {
     key: 'bank.suspiciousCount', category: 'operations', type: 'number', defaultValue: 3, min: 0, max: 100,
     labelEn: 'Transfers to one account in a day before it is flagged',
     labelAr: 'عدد الحوالات لنفس الحساب في اليوم قبل التنبيه',
@@ -618,6 +625,12 @@ export const SETTINGS: SettingDefinition[] = [
       'When a deal’s name, number, wallet or account is edited, the bot edits its message in the group, and its copy in the transfers group. After 15 minutes WhatsApp no longer allows it, so the corrected message goes as a reply marked «✏️ تصحيح». Only for deals sent after this was added.',
     descriptionAr:
       'عند تعديل اسم الحركة أو رقمها أو محفظتها أو حسابها، يعدّل البوت رسالتها في المجموعة ونسختها في مجموعة التحويلات. بعد 15 دقيقة لا يسمح واتساب بالتعديل، فيرسل البوت الرسالة المصحّحة رداً على القديمة بعنوان «✏️ تصحيح».',
+  },
+  {
+    key: 'whatsapp.autoTransferStatus', category: 'whatsapp', type: 'boolean', defaultValue: true,
+    labelEn: 'Answer «where is my transfer?» by itself', labelAr: 'الرد تلقائياً على «وين حوالتي؟»',
+    descriptionEn: 'A customer asking after their transfer on a teller’s number is answered at once with where it stands, and the bank’s receipt when it went. Only when they have a transfer of the last three days; once in fifteen minutes a conversation.',
+    descriptionAr: 'العميل الذي يسأل عن حوالته على رقم التلر يُرد عليه فوراً بحالتها، مع إشعار البنك إن نُفّذت. فقط إذا كانت له حوالة في آخر ثلاثة أيام، ومرة كل 15 دقيقة للمحادثة.',
   },
   {
     key: 'whatsapp.reportCode', category: 'whatsapp', type: 'string', defaultValue: '#جرد',

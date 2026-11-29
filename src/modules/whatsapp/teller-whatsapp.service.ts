@@ -199,6 +199,12 @@ async function keep(
       )
       .catch((error) => log.warn('Could not read an agent’s answer for a notice', { error }));
   }
+  // A customer asking after their transfer: answered at once, when there is one to speak of.
+  if (!group && !fromMe && text.trim()) {
+    void import('./transfer-status')
+      .then(({ answerStatus }) => answerStatus(ownerId, row.id, phone, text))
+      .catch(() => undefined);
+  }
   return row.id;
 }
 
@@ -314,6 +320,15 @@ function spokenContent(content: NonNullable<ReturnType<typeof normalizeMessageCo
       .join('\n\n');
   }
   return null;
+}
+
+/** A teller's number unlinked, or down for long: the manager told, by the teller's name. */
+async function tellTellerDown(userId: string, unlinked: boolean): Promise<void> {
+  const person = await prisma.user.findUnique({ where: { id: userId }, select: { fullNameAr: true } }).catch(() => null);
+  const who = `رقم التلر ${person?.fullNameAr ?? ''}`.trim();
+  const { tellNumberDown, watchDown } = await import('./whatsapp.service');
+  if (unlinked) tellNumberDown(`teller:${userId}`, who, true, '/manage/inbox');
+  else watchDown(`teller:${userId}`, () => holderOf(userId).status === 'CONNECTED', who, '/manage/inbox');
 }
 
 /** A group's name, asked of WhatsApp once and kept. */
@@ -518,6 +533,7 @@ async function open(userId: string): Promise<void> {
         holder.error = 'loggedOut';
         void clearSession(prisma, prefix).catch(() => undefined);
         log.warn('A teller number was unlinked from the phone');
+        void tellTellerDown(userId, true);
         return;
       }
       if (code === DisconnectReason.restartRequired) {
@@ -525,6 +541,7 @@ async function open(userId: string): Promise<void> {
         return;
       }
       const replaced = code === DisconnectReason.connectionReplaced;
+      void tellTellerDown(userId, false);
       void hasSession(prisma, prefix).then((linked) => {
         if (generation !== holder.generation) return;
         if (!linked) {
