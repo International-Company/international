@@ -22,7 +22,7 @@ interface Account {
  * number large enough to read out, and a copy button. The tellers' supervisor
  * and the manager keep the list from here.
  */
-export function TiktokAccounts({ canManage }: { canManage: boolean }) {
+export function TiktokAccounts({ canManage, side = false }: { canManage: boolean; side?: boolean }) {
   const { t } = useLocale();
   const toast = useToast();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -93,7 +93,7 @@ export function TiktokAccounts({ canManage }: { canManage: boolean }) {
           {t('tiktokAccounts.empty')}
         </p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className={cn('grid gap-2', side ? 'sm:grid-cols-2 lg:grid-cols-1' : 'sm:grid-cols-2')}>
           {shown.map((account) => (
             <button
               key={account.id}

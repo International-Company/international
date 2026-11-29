@@ -253,11 +253,19 @@ export function TiktokView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-xl space-y-4">
-      {/* The office's TikTok accounts, to read out and copy: kept by the tellers' supervisor. */}
-      <TiktokAccounts
-        canManage={permissions.includes('treasury.supervise') || permissions.includes('settings.manage')}
-      />
+    /*
+     * The form, and beside it the office's TikTok accounts — to read out and
+     * copy, kept by the tellers' supervisor — held in view as the form scrolls.
+     * On a phone the accounts come first.
+     */
+    <div className="mx-auto grid w-full max-w-5xl items-start gap-4 lg:grid-cols-[minmax(0,36rem)_20rem] lg:justify-center">
+      <aside className="lg:sticky lg:top-4 lg:order-2">
+        <TiktokAccounts
+          side
+          canManage={permissions.includes('treasury.supervise') || permissions.includes('settings.manage')}
+        />
+      </aside>
+      <div className="min-w-0 space-y-4 lg:order-1">
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -681,6 +689,7 @@ export function TiktokView({
         cancelLabel={t('common.cancel')}
         tone="danger"
       />
+      </div>
     </div>
   );
 }
