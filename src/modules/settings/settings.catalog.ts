@@ -162,6 +162,34 @@ export const SETTINGS: SettingDefinition[] = [
   },
 
   {
+    key: 'audit.rateDeviationPct', category: 'operations', type: 'number', defaultValue: 1, min: 0, max: 50,
+    labelEn: 'Review a deal priced this far from the board (%)',
+    labelAr: 'مراجعة العملية إذا ابتعد سعرها عن النشرة بأكثر من (٪)',
+    descriptionEn: 'A deal struck further from the board than this, with no approved price exception, is raised in the daily review. 0 turns it off.',
+    descriptionAr: 'العملية التي يبتعد سعرها عن سعر النشرة بأكثر من هذه النسبة، دون استثناء سعري معتمد، تظهر في المراجعة اليومية للمشرف. صفر يوقفها.',
+  },
+  {
+    key: 'audit.splitCount', category: 'operations', type: 'number', defaultValue: 3, min: 2, max: 20,
+    labelEn: 'Deals by one customer in a day that count as split',
+    labelAr: 'عدد عمليات العميل الواحد في اليوم لاعتبارها تجزئة',
+    descriptionEn: 'One customer with this many deals or more in a day: all of them are raised in the daily review.',
+    descriptionAr: 'إذا قام العميل نفسه بهذا العدد من العمليات أو أكثر في يوم واحد، تظهر كلها في المراجعة اليومية.',
+  },
+  {
+    key: 'audit.samplePercent', category: 'operations', type: 'number', defaultValue: 5, min: 0, max: 100,
+    labelEn: 'Random share of deals sampled for review (%)',
+    labelAr: 'نسبة العيّنة العشوائية للمراجعة (٪)',
+    descriptionEn: 'Besides the deals the rules raise, this share of the rest is picked at random, so that any deal may be looked at.',
+    descriptionAr: 'إلى جانب العمليات المشبوهة، تُختار هذه النسبة من باقي العمليات عشوائياً للمراجعة، فيعرف كل تلر أن أي عملية قد تُراجع.',
+  },
+  {
+    key: 'audit.patternCount', category: 'operations', type: 'number', defaultValue: 3, min: 1, max: 50,
+    labelEn: 'Times before a repeat is a pattern on the integrity record',
+    labelAr: 'عدد التكرار ليُعتبر نمطاً في سجل النزاهة',
+    descriptionEn: 'Shortages, deletions after cash or review notes this many times in the period mark the teller for follow-up.',
+    descriptionAr: 'إذا تكرر العجز أو الحذف بعد الاستلام أو ملاحظات المراجعة هذا العدد من المرات في المدة، يُعلَّم التلر للمتابعة.',
+  },
+  {
     key: 'reports.dailyEnabled', category: 'operations', type: 'boolean', defaultValue: true,
     labelEn: 'Send the end-of-day report on WhatsApp',
     labelAr: 'إرسال تقرير نهاية اليوم على واتساب',

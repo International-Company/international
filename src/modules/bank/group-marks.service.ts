@@ -23,6 +23,7 @@ import {
 import { alertManager } from './alerts.service';
 import { coverOf, hasPartBefore, transferTarget } from './transfer-payments.service';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
+import { sentToLinkedAccount } from './account-match';
 import { parseMoney } from '@/core/money/money';
 import { bankGroup, executorGroups } from './group-feed.service';
 import { markedBy, markOf, wordsOf } from './group-marks';
@@ -446,6 +447,11 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         : null,
     );
 
+    // A phone asked, the account it is linked to on the receipt (Bank of Palestine shows the account): the right one.
+    if (judged.verdict === 'OTHER_TRANSFER' && sentToLinkedAccount(target?.account, judged.account)) {
+      log.info('A receipt to the account a phone is linked to was taken', { kind: found.kind });
+      judged.verdict = 'SUCCESS';
+    }
     // A completed transfer, but to another account: refused, and said.
     if (judged.verdict === 'OTHER_TRANSFER') {
       await alertManager({

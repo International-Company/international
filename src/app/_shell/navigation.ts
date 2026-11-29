@@ -131,6 +131,21 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['treasury.handover.manage'],
       },
       {
+        // Internal audit: the daily review, blind counts, each teller's record.
+        href: '/treasury/audit',
+        labelKey: 'nav.internalAudit',
+        icon: 'audit',
+        permissions: ['treasury.supervise', 'treasury.handover.manage'],
+      },
+      {
+        // A teller's notes from the review, to answer.
+        href: '/counter/my-reviews',
+        labelKey: 'nav.myReviews',
+        icon: 'audit',
+        permissions: ['exchange.machine.use', 'exchange.transaction.create'],
+        hiddenWith: ['treasury.supervise', 'treasury.handover.manage'],
+      },
+      {
         // Each teller's Jawwal Pay wallet: topped up, handed transfers, counted.
         href: '/treasury/ewallets',
         labelKey: 'nav.ewallets',

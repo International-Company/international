@@ -2872,3 +2872,65 @@ model BankRequest {
   @@index([createdAt])
   @@map("bank_requests")
 }
+
+// ===========================================================================
+// INTERNAL AUDIT — between the teller's supervisor and the teller
+// ===========================================================================
+
+/// A blind count: the teller counts their drawer and enters what they found,
+/// never shown what it should hold. The expected figures are fixed by the
+/// server the moment they submit, and only then is the difference shown.
+/// SURPRISE when the supervisor asks for it at any hour; ROUTINE when the
+/// teller counts at the end of their day.
+model BlindCount {
+  id     String @id @default(cuid())
+  tellerId String
+  kind   String @default("SURPRISE") /// SURPRISE | ROUTINE
+  status String @default("REQUESTED") /// REQUESTED | SUBMITTED | ACCEPTED | CANCELLED
+
+  requestedById String?
+  requestedAt   DateTime @default(now())
+
+  submittedAt DateTime?
+  /// JSON [{currency, counted, expected, difference}], scaled 1e8 as strings.
+  /// Difference is expected minus counted: positive short, negative over.
+  lines         String?
+  hasDifference Boolean @default(false)
+  tellerNote    String?
+
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+
+  @@index([tellerId, requestedAt])
+  @@index([status, requestedAt])
+  @@map("blind_counts")
+}
+
+/// The supervisor's word on one deal of a teller's day: sound, or a note the
+/// teller must answer. One row a deal reviewed; the reasons it was raised are
+/// kept as they were then.
+model AuditReview {
+  id            String @id @default(cuid())
+  transactionId String
+  tellerId      String
+  /// JSON array of the reasons the deal was raised: REVERSED_AFTER_CASH,
+  /// SPLIT, OFF_RATE, SAMPLE.
+  reasons       String @default("[]")
+  status        String /// OK | FLAGGED | ANSWERED | CLOSED
+
+  note         String?
+  reviewedById String
+  reviewedAt   DateTime @default(now())
+
+  reply     String?
+  repliedAt DateTime?
+
+  closedById String?
+  closedAt   DateTime?
+
+  @@index([transactionId])
+  @@index([tellerId, status])
+  @@index([reviewedAt])
+  @@map("audit_reviews")
+}

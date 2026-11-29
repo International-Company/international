@@ -32,6 +32,7 @@ import { UpdateChip } from '../update-watcher';
 import { MarketBar } from './market-bar';
 import { useInboxUnread } from './inbox-unread';
 import { UsdtArrivalAlert } from './usdt-arrivals';
+import { AuditPrompt } from './audit-prompt';
 
 /**
  * The application shell.
@@ -415,6 +416,10 @@ export function AppShell({
       </div>
 
       {/* Only for whoever is given the alerts: the counter's own screen still lists every arrival. */}
+      {/* A surprise count over the screen, and review notes waiting for an answer: for whoever works a counter. */}
+      <AuditPrompt
+        enabled={user.permissions.includes('exchange.machine.use') || user.permissions.includes('exchange.transaction.create')}
+      />
       <UsdtArrivalAlert
         enabled={user.permissions.includes('usdt.counter.use') && user.permissions.includes('usdt.arrivals.alert')}
       />
