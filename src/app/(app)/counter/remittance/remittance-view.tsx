@@ -10,6 +10,8 @@ import {
   Loader2,
   Printer,
   RotateCcw,
+  ScanLine,
+  CheckCircle2,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
@@ -158,6 +160,11 @@ export function RemittanceView({
 
   const [counterpartyName, setCounterpartyName] = useState('');
   const [counterpartyPhone, setCounterpartyPhone] = useState('');
+  /** The beneficiary's photo being read for their number: under way, filled in, or nothing found. */
+  const [beneficiaryRead, setBeneficiaryRead] = useState<'idle' | 'reading' | 'filled' | 'none'>('idle');
+  /** The number the photo gave: replaced by the next photo's, never over one the teller typed. */
+  const readNumber = useRef<string | null>(null);
+  const readTurn = useRef(0);
   /** Receiving: who collects the money here. */
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
@@ -234,6 +241,8 @@ export function RemittanceView({
     setDelivered('');
     setProof(null);
     setBeneficiaryPhoto(null);
+    setBeneficiaryRead('idle');
+    readNumber.current = null;
     setPaidVia('CASH');
     setBankPart('');
     setCounterpartyName('');
@@ -319,6 +328,8 @@ export function RemittanceView({
       setDelivered('');
       setProof(null);
       setBeneficiaryPhoto(null);
+      setBeneficiaryRead('idle');
+      readNumber.current = null;
       setPaidVia('CASH');
       setBankPart('');
       setPayVia('CASH');
@@ -919,7 +930,39 @@ export function RemittanceView({
             label={t('remittance.beneficiaryDetails')}
             attach={t('remittance.beneficiaryAttach')}
             value={beneficiaryPhoto}
-            onChange={setBeneficiaryPhoto}
+            onChange={(photo) => {
+              setBeneficiaryPhoto(photo);
+              if (!photo) {
+                setBeneficiaryRead('idle');
+                return;
+              }
+              /*
+               * Read for the beneficiary's number, and their name, the moment it
+               * is attached: written in for the teller to check — never over a
+               * number they typed themselves, and only into an empty name.
+               */
+              const turn = ++readTurn.current;
+              setBeneficiaryRead('reading');
+              api
+                .post<{ available: boolean; number: string | null; name: string | null }>(
+                  '/api/remittance/read-beneficiary',
+                  { photo },
+                )
+                .then((read) => {
+                  if (turn !== readTurn.current) return;
+                  if (!read.available) return setBeneficiaryRead('idle');
+                  if (read.number) {
+                    const number = read.number;
+                    setCounterpartyPhone((current) =>
+                      !current.trim() || current === readNumber.current ? number : current,
+                    );
+                    readNumber.current = number;
+                  }
+                  if (read.name) setCounterpartyName((current) => current.trim() || read.name!);
+                  setBeneficiaryRead(read.number ? 'filled' : 'none');
+                })
+                .catch(() => turn === readTurn.current && setBeneficiaryRead('none'));
+            }}
           />
         </div>
       )}
@@ -968,13 +1011,41 @@ export function RemittanceView({
               required={byTransfer}
             >
               {(props) => (
-                <Input
-                  {...props}
-                  dir="ltr"
-                  inputMode="tel"
-                  value={counterpartyPhone}
-                  onChange={(event) => setCounterpartyPhone(event.target.value)}
-                />
+                <>
+                  <span className="relative block">
+                    <Input
+                      {...props}
+                      dir="ltr"
+                      inputMode="tel"
+                      value={counterpartyPhone}
+                      onChange={(event) => setCounterpartyPhone(event.target.value)}
+                      className={cn(
+                        beneficiaryRead === 'filled' &&
+                          counterpartyPhone === readNumber.current &&
+                          'bg-success-subtle/40 ring-2 ring-success/60',
+                        beneficiaryRead === 'reading' && 'animate-pulse',
+                      )}
+                    />
+                    {beneficiaryRead === 'reading' && (
+                      <Loader2 className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-primary" />
+                    )}
+                  </span>
+                  {beneficiaryRead === 'reading' && (
+                    <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-primary-text">
+                      <ScanLine className="size-3.5" />
+                      {t('remittance.beneficiaryReading')}
+                    </span>
+                  )}
+                  {beneficiaryRead === 'filled' && counterpartyPhone === readNumber.current && (
+                    <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-success-text">
+                      <CheckCircle2 className="size-3.5" />
+                      {t('remittance.beneficiaryReadDone')}
+                    </span>
+                  )}
+                  {beneficiaryRead === 'none' && !counterpartyPhone.trim() && (
+                    <span className="mt-1 block text-[11px] text-content-tertiary">{t('remittance.beneficiaryReadNone')}</span>
+                  )}
+                </>
               )}
             </Field>
 
