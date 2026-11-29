@@ -88,13 +88,13 @@ export function MarketBar() {
       dir="ltr"
       role="region"
       aria-label={t('market.title')}
-      className="fixed inset-x-0 top-0 z-50 flex h-8 items-stretch overflow-hidden bg-[#111214] text-white/90"
+      className="fixed inset-x-0 top-0 z-50 flex h-8 items-stretch overflow-hidden bg-gradient-to-r from-[#0a1f5c] via-[#1e40af] to-[#0a1f5c] text-white shadow-[inset_0_-1px_0_rgb(255_255_255/0.12),0_1px_6px_rgb(10_31_92/0.35)]"
     >
       {/*
         Pinned outside the scroll, so the word that stops this being read as a
         price is the one thing that never slides away.
       */}
-      <span className="z-10 flex shrink-0 items-center gap-1.5 bg-[#111214] px-3 text-[10px] font-semibold tracking-widest text-white/45 uppercase shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+      <span className="z-10 flex shrink-0 items-center gap-1.5 bg-[#081845] px-3 text-[10px] font-bold tracking-widest text-sky-200/80 uppercase shadow-[10px_0_10px_-8px_rgba(8,24,69,0.95)]">
         {stale && <span className="size-1.5 rounded-full bg-amber-400" aria-hidden />}
         {stale ? t('market.stale') : t('market.title')}
       </span>
@@ -106,15 +106,15 @@ export function MarketBar() {
             {pairs.map((row) => (
               <span
                 key={`${copy}-${row.pair}`}
-                className="flex items-center gap-2 border-e border-white/10 px-5 text-xs whitespace-nowrap"
+                className="flex items-center gap-2 border-e border-white/15 px-5 text-xs whitespace-nowrap"
               >
-                <span className="font-semibold tracking-wide">{row.pair}</span>
-                <span className="tabular-nums text-white/70">
+                <span className="font-semibold tracking-wide text-sky-100/80">{row.pair}</span>
+                <span className="font-bold tabular-nums text-white">
                   {row.quote === 'USD' && Number(BigInt(row.rate)) / 1e8 >= 1000 ? '$' : ''}
                   {show(row.rate)}
                 </span>
                 {row.cadence === 'LIVE' && (
-                  <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden />
+                  <span className="size-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_1px_rgb(110_231_183/0.8)]" aria-hidden />
                 )}
               </span>
             ))}
