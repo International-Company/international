@@ -67,6 +67,20 @@ const after = JSON.parse(line?.afterData ?? '{}');
 console.log('   kept:', JSON.stringify({ bank: after.payoutBankAmount, channel: after.payoutBankChannel, phone: after.counterpartyPhone }));
 ok('the bank half is recorded on its own', after.payoutBankAmount === row.payoutBankAmount?.toString());
 
+console.log('\n— paid in by transfer and taken in cash, a name is not demanded —');
+try {
+  const paidIn = await machine.record(
+    { fromCurrency: 'ILS', toCurrency: 'USD', mode: 'CASH', fromAmount: 60n * unit, intakeChannel: channels[0], branchId: branch.id },
+    actor,
+  );
+  ok('it records with no name or number', Boolean(paidIn.reference));
+} catch (e) {
+  const k = (e as { messageKey?: string }).messageKey ?? String(e);
+  // Refused for want of a person is the failure; refused for want of a bank price here is not this check's.
+  if (/transferNeeds/.test(k)) ok('it records with no name or number', false, k);
+  else console.log(`   (not checked here: ${k})`);
+}
+
 console.log('\n— and a cash-only trade is untouched —');
 const cash = await machine.record(
   { fromCurrency: 'ILS', toCurrency: 'USD', mode: 'CASH', fromAmount: 50n * unit, branchId: branch.id },

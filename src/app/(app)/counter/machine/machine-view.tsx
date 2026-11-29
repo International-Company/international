@@ -885,7 +885,9 @@ export function MachineView({
     viaBank || walletChange || channel === 'BROKER' || (channel === 'SPLIT' && legs.broker > 0n);
   const named = Boolean(customer) || counterpartyName.trim().length > 0;
   const reachable = Boolean(customer?.phone?.trim()) || counterpartyPhone.trim().length > 0;
-  const needsContact = throughBank && (!named || !reachable);
+  // Sent out by bank or to a wallet: a name and number are required. Paid in by transfer and taken in cash: optional.
+  const payoutThroughBank = walletChange || channel === 'BROKER' || (channel === 'SPLIT' && legs.broker > 0n);
+  const needsContact = payoutThroughBank && (!named || !reachable);
 
   /** No price published for the way the teller has chosen to pay. */
   const noPrice = unpriced.length > 0;
@@ -1909,13 +1911,13 @@ export function MachineView({
               <div className="rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <p className="text-sm font-medium text-content">
-                    {throughBank
+                    {payoutThroughBank
                       ? t('machine.transferNeedsContact')
                       : quote?.requiresCustomer
                         ? t('machine.customerRequiredTitle')
                         : t('machine.customerOptional')}
                   </p>
-                  {!quote?.requiresCustomer && !throughBank && (
+                  {!quote?.requiresCustomer && !payoutThroughBank && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1941,11 +1943,11 @@ export function MachineView({
                       value={customer}
                       onChange={setCustomer}
                       permissions={permissions}
-                      required={quote?.requiresCustomer || throughBank}
+                      required={quote?.requiresCustomer || payoutThroughBank}
                     />
                   )}
                   {!customer && (
-                    <Field label={t('transactions.counterpartyName')} required={throughBank}>
+                    <Field label={t('transactions.counterpartyName')} required={payoutThroughBank}>
                       {(props) => (
                         <Input
                           {...props}
@@ -1962,7 +1964,7 @@ export function MachineView({
                     person is the one it will be asked about.
                   */}
                   {!customer?.phone && (
-                    <Field label={t('transactions.counterpartyPhone')} required={throughBank}>
+                    <Field label={t('transactions.counterpartyPhone')} required={payoutThroughBank}>
                       {(props) => (
                         <Input
                           {...props}

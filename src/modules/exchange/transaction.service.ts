@@ -220,7 +220,13 @@ export async function record(
    * and a USDT sale — and a rule enforced in four places is a rule with three
    * places left to forget it.
    */
-  const throughBroker = payout.broker > 0n || intake.broker > 0n;
+  /*
+   * Money the office sends out through a bank belongs to someone who can be
+   * named and reached. Money that only came in by transfer, handed back in
+   * cash at the counter, is the counter's cash trade: the name and number are
+   * taken when given, not demanded. Remittances and wallets keep the rule both ways.
+   */
+  const throughBroker = payout.broker > 0n || (intake.broker > 0n && isRemittance);
 
   const recorded = await withTransaction(async (tx) => {
     let customerPhone: string | null = null;
@@ -1133,11 +1139,13 @@ export async function changeIntake(
           { channel },
         );
       }
-      // A transfer belongs to someone who can be reached, as when it was recorded.
-      const customerPhone = original.customerId
+      // A transfer belongs to someone who can be reached, as when it was recorded —
+      // for remittances and wallets; a counter trade paid in by transfer goes without.
+      const keepsContact = isRemittanceType(original.type) || isWalletType(original.type);
+      const customerPhone = keepsContact && original.customerId
         ? (await tx.customer.findUnique({ where: { id: original.customerId } }))?.phone
         : null;
-      if (!customerPhone?.trim() && !original.counterpartyPhone?.trim()) {
+      if (keepsContact && !customerPhone?.trim() && !original.counterpartyPhone?.trim()) {
         throw errors.precondition(
           'A transfer needs a telephone number for the person it is for',
           'errors.transferNeedsPhone',
