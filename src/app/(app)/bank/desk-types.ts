@@ -31,8 +31,6 @@ export interface Line {
   messageId?: string | null;
   /** Recorded in the system, or asked in the group from outside the office — and by whom. */
   origin?: Origin;
-  /** Its account received too much today: how many transfers, and how many shekels (scaled). */
-  suspicious?: { count: number; total: string } | null;
   /** Handed to a teller's Jawwal Pay wallet: whose, and whether it was sent from there. */
   wallet?: { status: 'ASSIGNED' | 'DONE'; teller: string } | null;
   /** Passed on by a person, or to a group that carries transfers out. */

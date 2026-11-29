@@ -211,20 +211,6 @@ export const SETTINGS: SettingDefinition[] = [
     descriptionAr: 'الحركة الموجّهة لمجموعة ولم يصل إشعارها بعد هذه المدة يُنبَّه عليها المدير وموظف بنك. لا يُكتب شيء في المجموعة. صفر يوقف التنبيه.',
   },
   {
-    key: 'bank.suspiciousCount', category: 'operations', type: 'number', defaultValue: 3, min: 0, max: 100,
-    labelEn: 'Transfers to one account in a day before it is flagged',
-    labelAr: 'عدد الحوالات لنفس الحساب في اليوم قبل التنبيه',
-    descriptionEn: 'An account that receives this many transfers in a day is flagged on the bank desk and the manager is told. 0 turns it off.',
-    descriptionAr: 'الحساب الذي يستقبل هذا العدد من الحوالات في يوم واحد يُعلَّم في «بنك» ويُنبَّه المدير. صفر يوقف هذا التنبيه.',
-  },
-  {
-    key: 'bank.suspiciousAmount', category: 'operations', type: 'money', defaultValue: '5000',
-    labelEn: 'Shekels to one account in a day before it is flagged',
-    labelAr: 'مجموع الشيكل لنفس الحساب في اليوم قبل التنبيه',
-    descriptionEn: 'An account that receives this much in shekels in a day is flagged and the manager is told. 0 turns it off.',
-    descriptionAr: 'الحساب الذي يستقبل هذا المجموع بالشيكل في يوم واحد يُعلَّم ويُنبَّه المدير. صفر يوقف هذا التنبيه.',
-  },
-  {
     key: 'alerts.managerNumbers', category: 'operations', type: 'string', defaultValue: '',
     labelEn: 'WhatsApp numbers for the bot’s alerts', labelAr: 'أرقام واتساب لتنبيهات البوت',
     descriptionEn:

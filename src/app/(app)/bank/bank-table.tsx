@@ -667,17 +667,6 @@ export function BankTable({
     );
   };
 
-  /** Its account received too much today: said on the line, in red. */
-  const suspiciousChip = (line: Line) =>
-    line.suspicious && stateOf(line) !== 'reversed' ? (
-      <span
-        title={t('bankTable.suspiciousHint')}
-        className="inline-flex w-fit items-center gap-1 rounded-full bg-danger-subtle px-2 py-0.5 text-[10.5px] font-bold text-danger-text ring-1 ring-danger/30"
-      >
-        ⚠️ {t('bankTable.suspicious', { count: line.suspicious.count, total: (Number(line.suspicious.total) / 1e8).toLocaleString('en-US') })}
-      </span>
-    ) : null;
-
   /** Handed to a teller's wallet: whose — waiting there, or sent from it. */
   const walletChip = (line: Line) =>
     line.wallet && (inWallet(line) || line.wallet.status === 'DONE') ? (
@@ -947,7 +936,6 @@ export function BankTable({
                                     {line.account}
                                   </CopyCell>
                                 )}
-                                {suspiciousChip(line)}
                               </span>
                             </span>
                           </td>
@@ -1091,7 +1079,6 @@ export function BankTable({
                                     </CopyCell>
                                   </span>
                                 )}
-                                {suspiciousChip(line)}
                                 <span>{line.channel ?? '—'}</span>
                                 <span aria-hidden>·</span>
                                 <span className="tabular-nums">{clockOf(line.at)}</span>

@@ -859,8 +859,6 @@ const en = {
   },
   bankTable: {
     inWallets: 'In wallets',
-    suspicious: 'Repeated account: {count} transfers · {total} ILS today',
-    suspiciousHint: 'This account received more than the limit today — check it before sending',
     inWalletsHint: 'Transfers handed to Jawwal Pay wallets and not sent yet',
     inWallet: '{name}’s wallet',
     fromWallet: 'From {name}’s wallet',

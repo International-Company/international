@@ -861,8 +861,6 @@ const ar: Dictionary = {
   },
   bankTable: {
     inWallets: 'المحافظ',
-    suspicious: 'حساب متكرر: {count} حوالات · {total} ش اليوم',
-    suspiciousHint: 'هذا الحساب استقبل اليوم أكثر من الحد المسموح — راجعه قبل التنفيذ',
     inWalletsHint: 'حوالات أُسندت لمحافظ جوال باي ولم تُنفَّذ بعد',
     inWallet: 'محفظة {name}',
     fromWallet: 'من محفظة {name}',
