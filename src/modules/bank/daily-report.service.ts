@@ -22,40 +22,21 @@ const figure = (scaled: string) => {
 const sums = (list: { currency: string; amount: string }[]) =>
   list.map((sum) => `${figure(sum.amount)} ${UNIT[sum.currency] ?? sum.currency}`).join(' + ');
 
-const duration = (minutes: number) =>
-  minutes < 60 ? `${minutes} د` : `${Math.floor(minutes / 60)} س${minutes % 60 ? ` ${minutes % 60} د` : ''}`;
-
-/** The report's words, from the day's figures. */
-export function reportWords(day: string, groups: GroupPerformance[], lateMinutes: number): string {
-  const worked = groups.filter((group) => group.done || group.waiting);
-  const done = worked.reduce((sum, group) => sum + group.done, 0);
-  const late = worked.reduce((sum, group) => sum + group.late, 0);
-  const waiting = worked.reduce((sum, group) => sum + group.waiting, 0);
+/** The report's words: what each group sent today, and what that comes to in all. */
+export function reportWords(day: string, groups: GroupPerformance[]): string {
+  const worked = groups.filter((group) => group.sums.length > 0);
   const total = new Map<string, bigint>();
   for (const group of worked) {
     for (const sum of group.sums) total.set(sum.currency, (total.get(sum.currency) ?? 0n) + BigInt(sum.amount));
   }
-  const totalList = [...total.entries()].map(([currency, amount]) => ({ currency, amount: amount.toString() }));
+  const totalList = [...total.entries()]
+    .sort((a, b) => (a[1] > b[1] ? -1 : 1))
+    .map(([currency, amount]) => ({ currency, amount: amount.toString() }));
 
-  const lines = [
-    `📊 *تقرير نهاية اليوم* — ${day}`,
-    '',
-    `✅ المنفذة: *${done}*${totalList.length ? ` (${sums(totalList)})` : ''}`,
-    `⏰ المتأخرة (أكثر من ${lateMinutes} د): *${late}*`,
-    `⏳ بانتظار التنفيذ: *${waiting}*`,
-  ];
-  if (worked.length) {
-    lines.push('', '*المجموعات:*');
-    for (const group of worked) {
-      lines.push('', `▫️ *${group.name}*`);
-      lines.push(`   منفذة: ${group.done}${group.sums.length ? ` — ${sums(group.sums)}` : ''}`);
-      if (group.avgMinutes !== null) lines.push(`   متوسط التنفيذ: ${duration(group.avgMinutes)}`);
-      if (group.late) lines.push(`   متأخرة: ${group.late}`);
-      if (group.waiting) lines.push(`   معلقة: ${group.waiting} — ${sums(group.waitingSums)}`);
-    }
-  } else {
-    lines.push('', 'لم تُوجَّه حركات لأي مجموعة اليوم.');
-  }
+  const lines = [`📊 *تقرير نهاية اليوم* — ${day}`, ''];
+  if (worked.length === 0) return [...lines, 'لم يُنفَّذ شيء اليوم.'].join('\n');
+  for (const group of worked) lines.push(`▫️ *${group.name}*: ${sums(group.sums)}`);
+  lines.push('', `💰 *المجموع: ${sums(totalList)}*`);
   return lines.join('\n');
 }
 
@@ -101,8 +82,8 @@ export async function sendDailyReport(options: { force?: boolean } = {}): Promis
     const { isLinked, sendText } = await import('@/modules/whatsapp/whatsapp.service');
     if (!isLinked()) return false;
 
-    const { groups, lateMinutes } = await groupPerformance(startOfToday(), new Date());
-    const words = reportWords(day, groups, lateMinutes);
+    const { groups } = await groupPerformance(startOfToday(), new Date());
+    const words = reportWords(day, groups);
     let reached = 0;
     for (const jid of numbers) {
       await sendText(jid, words)
