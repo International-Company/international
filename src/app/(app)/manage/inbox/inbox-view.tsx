@@ -40,6 +40,9 @@ import {
   Trash2,
   Unlink,
   X,
+  MapPin,
+  Paperclip,
+  UserRound,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
@@ -101,7 +104,7 @@ interface Message {
   authorName: string | null;
   /** A file that came with it, and what kind. */
   imageId?: string | null;
-  mediaKind?: 'image' | 'audio' | 'video' | 'document' | null;
+  mediaKind?: 'image' | 'audio' | 'video' | 'document' | 'sticker' | null;
   /** The message of the conversation it answered. */
   quotedId?: string | null;
   /** Whether it can be answered by quoting it. */
@@ -144,6 +147,19 @@ function MediaView({
   const { t } = useLocale();
   const src = `/api/inbox/images/${message.imageId}`;
   switch (message.mediaKind) {
+    case 'sticker':
+      // As WhatsApp draws one: the sticker alone, the time on its corner.
+      return (
+        <span className="relative mb-0.5 block w-fit">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={t('inbox.kind.sticker')} loading="lazy" className="size-36 object-contain drop-shadow-sm" />
+          {meta && (
+            <span className="absolute bottom-1 end-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[11px] leading-none text-white">
+              {meta}
+            </span>
+          )}
+        </span>
+      );
     case 'audio':
       return <audio controls preload="none" src={src} className="mb-1 h-10 w-64 max-w-full" />;
     case 'video':
@@ -189,7 +205,104 @@ function MediaView({
   }
 }
 
-const KIND_ICON: Record<string, string> = { image: '📷', audio: '🎤', video: '🎥', document: '📄' };
+const KIND_ICON: Record<string, string> = { image: '📷', audio: '🎤', video: '🎥', document: '📄', sticker: '🏷️' };
+
+const MAP_LINK = /https:\/\/maps\.google\.com\/\?q=(-?[\d.]+),(-?[\d.]+)/;
+
+/**
+ * A message's words, drawn as WhatsApp draws what they stand for: a place as a
+ * map card, a contact as a card with its number, a file that never arrived as
+ * a plain note rather than a lone clip.
+ */
+function MessageWords({ text, term }: { text: string; term: string }) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const trimmed = text.trim();
+
+  // A file the phone had and this screen never got: said, not drawn as a clip.
+  if (trimmed === '📎') {
+    return (
+      <span className="inline-flex items-center gap-1.5 italic wa-meta">
+        <Paperclip className="size-3.5" />
+        {t('inbox.fileMissing')}
+      </span>
+    );
+  }
+  if (trimmed.startsWith('📎 ')) {
+    return (
+      <span className="whitespace-pre-wrap break-words">
+        <span className="mb-1 flex items-center gap-1.5 text-[12px] italic wa-meta">
+          <Paperclip className="size-3.5" />
+          {t('inbox.fileMissing')}
+        </span>
+        <Marked text={trimmed.slice(2).trim()} term={term} />
+      </span>
+    );
+  }
+
+  const place = trimmed.startsWith('📍') ? MAP_LINK.exec(trimmed) : null;
+  if (place) {
+    const name = trimmed.split('\n')[0]!.replace('📍', '').trim();
+    return (
+      <a
+        href={place[0]}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="-mx-1 -mt-0.5 mb-1 block w-[calc(100%+0.5rem)] min-w-[14rem] overflow-hidden rounded-md bg-black/5 hover:opacity-90 dark:bg-white/5"
+      >
+        <span className="flex h-24 items-center justify-center bg-[linear-gradient(135deg,#d7ecd9_0%,#cfe3f5_100%)] dark:bg-[linear-gradient(135deg,#1f3a2a_0%,#1d3047_100%)]">
+          <MapPin className="size-10 fill-red-500 text-red-700 drop-shadow" />
+        </span>
+        <span className="block px-2.5 py-2">
+          <span className="block truncate text-sm font-semibold">{name || t('inbox.location')}</span>
+          <span className="block text-[11px] text-sky-700 dark:text-sky-300">{t('inbox.openMap')}</span>
+        </span>
+      </a>
+    );
+  }
+
+  if (trimmed.startsWith('👤')) {
+    const cards = trimmed.split(/\n\s*\n/).map((block) => {
+      const [first = '', number = ''] = block.split('\n');
+      return { name: first.replace('👤', '').trim(), number: number.trim() };
+    });
+    return (
+      <span className="-mx-1 -mt-0.5 mb-1 block min-w-[14rem] space-y-1">
+        {cards.map((card, index) => (
+          <span key={index} className="flex items-center gap-2.5 rounded-md bg-black/5 px-2.5 py-2 dark:bg-white/5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#dfe5e7] text-[#8696a0] dark:bg-[#374248]">
+              <UserRound className="size-6" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{card.name || t('inbox.contact')}</span>
+              {card.number && <span className="block font-mono text-[12px] wa-meta ltr-content">+{card.number.replace(/^\+/, '')}</span>}
+            </span>
+            {card.number && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void navigator.clipboard?.writeText(card.number);
+                  toast.success(t('inbox.copied'));
+                }}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[#00a884] hover:bg-black/5 dark:hover:bg-white/10"
+                aria-label={t('inbox.copy')}
+              >
+                <Copy className="size-4" />
+              </button>
+            )}
+          </span>
+        ))}
+      </span>
+    );
+  }
+
+  return (
+    <span className="whitespace-pre-wrap break-words">
+      <Marked text={text} term={term} />
+    </span>
+  );
+}
 
 /** A quoted message, as WhatsApp shows one above an answer. */
 function QuoteLine({
@@ -1546,7 +1659,12 @@ function Conversations({
                       : undefined;
                   const writer = message.authorName ?? (message.role === 'bot' ? t('inbox.role.bot') : null);
                   const photoOnly =
-                    Boolean(message.imageId) && (message.mediaKind ?? 'image') === 'image' && !message.text && !message.deleted;
+                    Boolean(message.imageId) &&
+                    ((message.mediaKind ?? 'image') === 'image' || message.mediaKind === 'sticker') &&
+                    !message.text &&
+                    !message.deleted;
+                  // A sticker alone has no bubble, as on WhatsApp.
+                  const stickerOnly = photoOnly && message.mediaKind === 'sticker' && !message.quotedId;
                   return (
                     <Fragment key={message.id}>
                       {newDay && (
@@ -1562,9 +1680,9 @@ function Conversations({
                       >
                         <div
                           onClick={touch ? () => setTapped((current) => (current === message.id ? null : message.id)) : undefined}
-                          className={`wa-bubble max-w-[85%] rounded-lg px-2 pb-1 pt-1 text-[14.5px] leading-snug sm:max-w-[65%] ${
-                            mine ? 'wa-out' : 'wa-in'
-                          } ${firstOfRun ? (mine ? 'wa-tail-out rounded-se-none' : 'wa-tail-in rounded-ss-none') : ''} ${
+                          className={`${stickerOnly ? 'relative max-w-[85%]' : 'wa-bubble max-w-[85%] rounded-lg px-2 pb-1 pt-1 text-[14.5px] leading-snug sm:max-w-[65%]'} ${
+                            stickerOnly ? '' : mine ? 'wa-out' : 'wa-in'
+                          } ${firstOfRun && !stickerOnly ? (mine ? 'wa-tail-out rounded-se-none' : 'wa-tail-in rounded-ss-none') : ''} ${
                             shownHit?.id === message.id ? 'ring-2 ring-yellow-400' : ''
                           } ${flash === message.id ? 'wa-flash' : ''}`}
                         >
@@ -1591,7 +1709,7 @@ function Conversations({
                               }
                             />
                           )}
-                          {withNotices && message.imageId && message.role === 'customer' && !message.deleted && (
+                          {withNotices && message.imageId && message.role === 'customer' && !message.deleted && message.mediaKind !== 'sticker' && (
                             <button
                               type="button"
                               onClick={() => void takeNotice(message.id)}
@@ -1604,11 +1722,7 @@ function Conversations({
                           {message.deleted ? (
                             <span className="italic wa-meta">🚫 {t('inbox.deleted')}</span>
                           ) : (
-                            message.text && (
-                              <span className="whitespace-pre-wrap break-words">
-                                <Marked text={message.text} term={needle ? term.trim() : ''} />
-                              </span>
-                            )
+                            message.text && <MessageWords text={message.text} term={needle ? term.trim() : ''} />
                           )}
                           {/* Time and ticks sit at the end of the last line, as WhatsApp sets them. */}
                           {!photoOnly && (

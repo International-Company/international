@@ -245,6 +245,7 @@ async function keepIncomingMedia(
     content.videoMessage ??
     content.audioMessage ??
     content.documentMessage ??
+    content.stickerMessage ??
     null;
   if (!file || Number(file.fileLength ?? 0) > MAX_KEPT_MEDIA) return null;
   /*
@@ -275,14 +276,44 @@ async function keepIncomingMedia(
     });
     return null;
   }
-  return keepMedia(
+  const kept = await keepMedia(
     {
       bytes: data,
-      mimeType: file.mimetype ?? 'application/octet-stream',
+      mimeType: file.mimetype ?? (content.stickerMessage ? 'image/webp' : 'application/octet-stream'),
       fileName: content.documentMessage?.fileName ?? null,
     },
     ownerId,
   );
+  // A sticker is drawn as WhatsApp draws one: on its own, without a bubble.
+  return kept && content.stickerMessage ? { ...kept, kind: 'sticker' as MediaKind } : kept;
+}
+
+/**
+ * What WhatsApp sends without words or a file, said in words the screen draws
+ * as WhatsApp would: a place as a map link, a contact as its name and number.
+ */
+function spokenContent(content: NonNullable<ReturnType<typeof normalizeMessageContent>>): string | null {
+  const place = content.locationMessage ?? content.liveLocationMessage;
+  if (place?.degreesLatitude !== undefined && place?.degreesLatitude !== null && place.degreesLongitude !== undefined && place.degreesLongitude !== null) {
+    const named = 'name' in place ? [place.name, (place as { address?: string | null }).address].filter(Boolean).join(' — ') : '';
+    return `📍 ${named || 'الموقع'}\nhttps://maps.google.com/?q=${place.degreesLatitude},${place.degreesLongitude}`;
+  }
+  const cards = content.contactMessage
+    ? [content.contactMessage]
+    : (content.contactsArrayMessage?.contacts ?? []);
+  if (cards.length) {
+    return cards
+      .map((card) => {
+        const vcard = card.vcard ?? '';
+        const number =
+          /waid=(\d+)/.exec(vcard)?.[1] ??
+          /TEL[^:]*:([+\d\s-]+)/.exec(vcard)?.[1]?.replace(/[\s-]/g, '') ??
+          '';
+        return `👤 ${card.displayName ?? ''}${number ? `\n${number}` : ''}`.trim();
+      })
+      .join('\n\n');
+  }
+  return null;
 }
 
 /** A group's name, asked of WhatsApp once and kept. */
@@ -380,6 +411,8 @@ async function open(userId: string): Promise<void> {
         content.extendedTextMessage?.text ??
         content.imageMessage?.caption ??
         content.videoMessage?.caption ??
+        content.documentMessage?.caption ??
+        spokenContent(content) ??
         null;
       const media = Boolean(
         content.imageMessage ??
@@ -395,7 +428,7 @@ async function open(userId: string): Promise<void> {
         [message.key.remoteJidAlt, chat].find((jid) => jid?.endsWith('@s.whatsapp.net')) ?? null;
       const fromMe = Boolean(message.key.fromMe);
       void (async () => {
-        // A photo, voice note, video or document is shown; a sticker stays a clip.
+        // A photo, voice note, video, document or sticker is shown.
         let kept = media ? await keepIncomingMedia(message, content, sock, userId) : null;
         // Not fetched on the teller's number: the office's own number, in the same group, may have kept it.
         if (media && !kept && inGroup && message.key.id) {

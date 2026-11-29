@@ -15,7 +15,7 @@ import { readProofImage } from '@/modules/exchange/proof-image';
 /** Past this a file is left on the phone, and the conversation shows a clip. */
 export const MAX_KEPT_MEDIA = 16 * 1024 * 1024;
 
-export type MediaKind = 'image' | 'audio' | 'video' | 'document';
+export type MediaKind = 'image' | 'audio' | 'video' | 'document' | 'sticker';
 
 export function mediaKindOf(mimeType: string): MediaKind {
   if (mimeType.startsWith('image/')) return 'image';

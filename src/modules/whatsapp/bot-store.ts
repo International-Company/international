@@ -296,6 +296,8 @@ export function mediaMark(kind: string | null | undefined, mediaId?: string | nu
       return '📷';
     case 'audio':
       return '🎤';
+    case 'sticker':
+      return '🏷️';
     case 'video':
       return '🎬';
     case 'document':
