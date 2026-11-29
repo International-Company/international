@@ -12,6 +12,7 @@ import { shrinkPhoto } from '@/ui/proof-photo';
 import { AutoPrintToggle, printAfterRecording } from '@/ui/auto-print';
 import { tiktokPayout } from '@/modules/tiktok/tiktok-message';
 import { formatFigure } from '@/modules/whatsapp/report-command';
+import { TiktokAccounts } from './tiktok-accounts';
 
 /**
  * Writing down a TikTok withdrawal: a photo, then where it goes and to whom, the
@@ -253,6 +254,10 @@ export function TiktokView({
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-4">
+      {/* The office's TikTok accounts, to read out and copy: kept by the tellers' supervisor. */}
+      <TiktokAccounts
+        canManage={permissions.includes('treasury.supervise') || permissions.includes('settings.manage')}
+      />
       <form
         onSubmit={(event) => {
           event.preventDefault();

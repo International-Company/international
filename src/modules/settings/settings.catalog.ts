@@ -230,6 +230,13 @@ export const SETTINGS: SettingDefinition[] = [
       'مفصولة بفواصل. الجهات التي يجوز إرسال التسليم البنكي إليها — يختار التلر واحدة وتُثبَّت على العملية. حذف اسم يمنع عرضه دون أن يمسّ حوالات أُرسلت عبره.',
   },
   {
+    // The TikTok accounts withdrawals are made on: kept on the TikTok screen by the tellers' supervisor.
+    key: 'tiktok.accounts', category: 'machine', type: 'json', defaultValue: [],
+    labelEn: 'TikTok accounts', labelAr: 'أرقام حسابات تيك توك',
+    descriptionEn: 'Kept on the TikTok screen.', descriptionAr: 'تُدار من شاشة تيك توك.',
+    hidden: true,
+  },
+  {
     key: 'tiktok.usdRate', category: 'machine', type: 'money', defaultValue: '0',
     labelEn: 'TikTok dollar price', labelAr: 'سعر دولار تيكتوك',
     descriptionEn:
