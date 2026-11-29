@@ -13,7 +13,7 @@ import {
 import { markSent } from './bank.service';
 import { addReceipt, answerSentInGroup, relayReceipt } from './bank-receipts.service';
 import { coverOf, hasPartBefore, transferTarget } from './transfer-payments.service';
-import { readReceiptPhoto } from './receipt-reader';
+import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { parseMoney } from '@/core/money/money';
 import { bankGroup, executorGroups } from './group-feed.service';
 import { markedBy, markOf, wordsOf } from './group-marks';
@@ -395,6 +395,32 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
 
 /** A photo taken as the receipt of the message it answers — quoted, or matched. */
 async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo): Promise<void> {
+  const found = await transferOf({ chat: sighting.chat, waId: quoted });
+  /*
+   * Only the proof of the transfer is taken. An error screen ("mobile not
+   * found"), a refusal, a form still open, a receipt to another account, a
+   * photo of anything else: sent as a reply, it was taken as the receipt and
+   * the transfer closed. Now what is written in it is read against the transfer
+   * first, and anything but a completed transfer to its account is left alone —
+   * no answer, no mark, not even kept for a later look — and the transfer waits on.
+   */
+  if (found) {
+    const target = await transferTarget(found.kind, found.id);
+    const judged = await judgeReceiptPhoto(
+      file,
+      target
+        ? { account: target.account, amount: (Number(target.total) / 1e8).toString(), currency: target.currency }
+        : null,
+    );
+    if (judged.verdict !== 'SUCCESS' && judged.verdict !== 'UNKNOWN') {
+      log.info('A photo answering a transfer was not its receipt; left out', {
+        kind: found.kind,
+        verdict: judged.verdict,
+        reason: judged.reason,
+      });
+      return;
+    }
+  }
 
   const kept = await keepMedia(file, null);
   if (kept) {
@@ -404,8 +430,6 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         if (error?.code !== 'P2002') throw error;
       });
   }
-
-  const found = await transferOf({ chat: sighting.chat, waId: quoted });
   if (!found) return;
   const added = await addReceipt(found.kind, found.id, file, { sourceKey: `${sighting.chat}|${sighting.waId}` });
   if (!added) return;
