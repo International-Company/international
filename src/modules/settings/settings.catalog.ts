@@ -162,6 +162,20 @@ export const SETTINGS: SettingDefinition[] = [
   },
 
   {
+    key: 'reports.dailyEnabled', category: 'operations', type: 'boolean', defaultValue: true,
+    labelEn: 'Send the end-of-day report on WhatsApp',
+    labelAr: 'إرسال تقرير نهاية اليوم على واتساب',
+    descriptionEn: 'Each evening the day’s sent and late transfers, and each forwarding group’s totals, go to the alert numbers.',
+    descriptionAr: 'كل مساء تُرسل الحركات المنفذة والمتأخرة ومجموع كل مجموعة توجيه إلى أرقام تنبيهات البوت.',
+  },
+  {
+    key: 'reports.dailyHour', category: 'operations', type: 'number', defaultValue: 21, min: 0, max: 23,
+    labelEn: 'Hour of the end-of-day report (Palestine time)',
+    labelAr: 'ساعة إرسال تقرير نهاية اليوم (بتوقيت فلسطين)',
+    descriptionEn: 'From 0 to 23. 21 is 9 in the evening.',
+    descriptionAr: 'من 0 إلى 23. الرقم 21 يعني التاسعة مساءً.',
+  },
+  {
     key: 'bank.lateAlertMinutes', category: 'operations', type: 'number', defaultValue: 40, min: 0, max: 1440,
     labelEn: 'Minutes before a forwarded transfer is late',
     labelAr: 'الدقائق قبل التنبيه على حركة موجّهة متأخرة',

@@ -79,6 +79,11 @@ function registerJobHandlers(): void {
   });
 
   // --- Drawer integrity ----------------------------------------------------
+  registerJob('bank.dailyReport', async () => {
+    const { sendDailyReport } = await import('@/modules/bank/daily-report.service');
+    await sendDailyReport();
+  });
+
   registerJob('bank.lateCheck', async () => {
     const { checkLateTransfers } = await import('@/modules/bank/late-check.service');
     await checkLateTransfers();

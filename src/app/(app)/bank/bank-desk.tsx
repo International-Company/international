@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Ban, MessagesSquare, Workflow, X } from 'lucide-react';
+import { Activity, Ban, BarChart3, MessagesSquare, Workflow, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { cn } from '@/ui/utils';
@@ -12,6 +12,7 @@ import { ForwardSheet, type Group } from './forward-panel';
 import { MarkSentDialog } from './mark-sent-dialog';
 import { TrackView } from './track-view';
 import { CancelledView } from './cancelled-view';
+import { PerformanceView } from './performance/performance-view';
 import { keyOf, type Line } from './desk-types';
 
 /**
@@ -22,9 +23,13 @@ import { keyOf, type Line } from './desk-types';
  * the forward sheet for any other, and "sent". On a phone the list comes first
  * and a transfer opens over it. The other followed groups are a tab away.
  */
-export function BankDesk() {
+export function BankDesk({ canSendReport = false }: { canSendReport?: boolean }) {
   const { t } = useLocale();
-  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'cancelled'>('work');
+  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'cancelled' | 'performance'>('work');
+  // Opened on a tab by the link: the evening report's opens the groups' performance.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'performance') setMode('performance');
+  }, []);
   /** What is left of a transfer, being sent: with its receipt, or settled by hand. */
   const [executing, setExecuting] = useState<Line | null>(null);
   /** The floating window opened for what is left of one. */
@@ -112,6 +117,7 @@ export function BankDesk() {
             { key: 'track', icon: <Activity className="size-4" />, label: t('bankTrack.tab') },
             { key: 'watch', icon: <MessagesSquare className="size-4" />, label: t('bankDesk.watchTab') },
             { key: 'cancelled', icon: <Ban className="size-4" />, label: t('bankCancelled.tab') },
+            { key: 'performance', icon: <BarChart3 className="size-4" />, label: t('groupPerf.tab') },
           ] as const
         ).map((option) => (
           <button
@@ -133,7 +139,9 @@ export function BankDesk() {
         ))}
       </div>
 
-      {mode === 'cancelled' ? (
+      {mode === 'performance' ? (
+        <PerformanceView canSend={canSendReport} />
+      ) : mode === 'cancelled' ? (
         <CancelledView />
       ) : mode === 'watch' ? (
         <GroupFeed />

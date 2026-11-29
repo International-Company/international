@@ -94,6 +94,7 @@ export const NAVIGATION: NavSection[] = [
         icon: 'bank',
         permissions: ['bank.execute', 'exchange.transfer.confirm'],
       },
+
       {
         // The remittances taken from WhatsApp, each followed from notice to money paid.
         href: '/manage/remittance-board',

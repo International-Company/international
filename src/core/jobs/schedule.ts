@@ -44,6 +44,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 21_600,
   },
   {
+    key: 'bank-daily',
+    nameEn: 'Send the end-of-day report on WhatsApp',
+    nameAr: 'إرسال تقرير نهاية اليوم على واتساب',
+    jobName: 'bank.dailyReport',
+    intervalSeconds: 300,
+  },
+  {
     key: 'bank-late',
     nameEn: 'Tell of late forwarded transfers',
     nameAr: 'التنبيه على الحركات الموجّهة المتأخرة',
