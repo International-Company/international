@@ -358,64 +358,132 @@ function sameAccount(a: string | null | undefined, b: string | null | undefined)
  */
 const LOOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** How far back a receipt sent on its own may be for: two days. */
+const OPEN_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * The transfers of the last two days a receipt may still be for: those waiting
+ * to be sent, and those marked sent by hand with no receipt kept — someone
+ * pressed «تم التنفيذ» and the receipt came after, or on its own.
+ */
+async function openTransfers(): Promise<Found[]> {
+  const since = new Date(Date.now() - OPEN_WINDOW_MS);
+  const [requests, deals, tiktoks] = await Promise.all([
+    prisma.bankRequest.findMany({
+      where: { createdAt: { gte: since }, OR: [{ status: 'PENDING' }, { status: 'SENT', receiptId: null }] },
+      select: { id: true, chat: true, waId: true, status: true },
+      take: 300,
+    }),
+    prisma.transaction.findMany({
+      where: {
+        createdAt: { gte: since },
+        payoutBankAmount: { gt: 0n },
+        status: { in: ['PENDING_TRANSFER', 'POSTED'] },
+        copyChat: { not: null },
+        copyMessageId: { not: null },
+      },
+      select: { id: true, status: true, copyChat: true, copyMessageId: true, proofs: { where: { kind: 'TRANSFER' }, select: { id: true }, take: 1 } },
+      take: 300,
+    }),
+    prisma.tiktokWithdrawal.findMany({
+      where: { createdAt: { gte: since }, deletedAt: null, receiptId: null, bankChat: { not: null }, bankMessageId: { not: null } },
+      select: { id: true, sentAt: true, bankChat: true, bankMessageId: true },
+      take: 300,
+    }),
+  ]);
+  return [
+    ...requests.map((row) => ({ kind: 'request' as const, id: row.id, waiting: row.status === 'PENDING', ref: { chat: row.chat, waId: row.waId } })),
+    ...deals
+      .filter((row) => row.status === 'PENDING_TRANSFER' || row.proofs.length === 0)
+      .map((row) => ({
+        kind: 'deal' as const,
+        id: row.id,
+        waiting: row.status === 'PENDING_TRANSFER',
+        ref: { chat: row.copyChat!, waId: row.copyMessageId! },
+      })),
+    ...tiktoks.map((row) => ({ kind: 'tiktok' as const, id: row.id, waiting: !row.sentAt, ref: { chat: row.bankChat!, waId: row.bankMessageId! } })),
+  ];
+}
+
+/** The one candidate a receipt reads as: by its account, told apart by the sum when two share it; else, where allowed, by the sum alone. */
+export function pickOne<T extends { target: { account: string | null; total: bigint; currency: string } | null }>(
+  candidates: T[],
+  reading: { account: string | null; amount: string | null; currency: string | null },
+  bySumAlone: boolean,
+): T | undefined {
+  const sum = reading.amount ? parseMoney(reading.amount) : null;
+  const sumFits = (entry: T) =>
+    Boolean(sum && sum > 0n && entry.target?.total === sum && (!reading.currency || entry.target.currency === reading.currency.toUpperCase()));
+  const byAccount = reading.account ? candidates.filter((entry) => sameAccount(entry.target?.account, reading.account)) : [];
+  if (byAccount.length === 1) return byAccount[0];
+  if (byAccount.length > 1) {
+    const both = byAccount.filter(sumFits);
+    return both.length === 1 ? both[0] : undefined;
+  }
+  if (!bySumAlone) return undefined;
+  const bySum = candidates.filter(sumFits);
+  return bySum.length === 1 ? bySum[0] : undefined;
+}
+
+/**
+ * A receipt put in a group on its own, quoting nothing: in the transfers group,
+ * or a group transfers are passed on to. Matched first to a transfer passed on
+ * to that very group — by its account, else its sum — and failing that to any
+ * transfer of the last two days still open, by its account alone: one exact
+ * match, never a guess. Taken then as though it had quoted the transfer, the
+ * judge and every check on the way, as a reply is.
+ */
 async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   if (sighting.quoted || sighting.fromMe || !isPicture(sighting) || !sighting.download) return;
-  const bank = await bankGroup();
-  // In the transfers group itself a photo is a request's or nobody's: only the groups passed on to.
-  if (!bank || bank.id === sighting.chat) return;
+  if (!(await transferGroup(sighting.chat))) return;
+
+  // Passed on to this very group: matched by account, or by the sum alone.
   const copies = await prisma.groupForward.findMany({
     where: { targetChat: sighting.chat, targetWaId: { not: null }, createdAt: { gte: new Date(Date.now() - LOOSE_WINDOW_MS) } },
     orderBy: { createdAt: 'desc' },
     take: 30,
     select: { targetWaId: true },
   });
-  if (copies.length === 0) return;
-
-  const waiting = new Map<string, { found: Found; waId: string }>();
+  const here = new Map<string, { found: Found; waId: string }>();
   for (const copy of copies) {
     const found = await transferOf({ chat: sighting.chat, waId: copy.targetWaId! });
     const key = found ? `${found.kind}:${found.id}` : null;
-    if (found?.waiting && key && !waiting.has(key)) waiting.set(key, { found, waId: copy.targetWaId! });
+    if (found?.waiting && key && !here.has(key)) here.set(key, { found, waId: copy.targetWaId! });
   }
-  if (waiting.size === 0) return;
+  const open = (await openTransfers()).filter((found) => !here.has(`${found.kind}:${found.id}`));
+  if (here.size === 0 && open.length === 0) return;
 
   const file = await fetchPhoto(sighting);
   if (!file) return;
   const reading = await readReceiptPhoto(file);
   if (!reading.available || (!reading.account && !reading.amount)) return;
 
-  const candidates = await Promise.all(
-    [...waiting.values()].map(async (entry) => ({ ...entry, target: await transferTarget(entry.found.kind, entry.found.id) })),
+  const near = await Promise.all(
+    [...here.values()].map(async (entry) => ({ ...entry, target: await transferTarget(entry.found.kind, entry.found.id) })),
   );
-  const sum = reading.amount ? parseMoney(reading.amount) : null;
-  const byAccount = reading.account ? candidates.filter((entry) => sameAccount(entry.target?.account, reading.account)) : [];
-  const bySum =
-    sum && sum > 0n
-      ? candidates.filter(
-          (entry) =>
-            entry.target?.total === sum &&
-            (!reading.currency || entry.target.currency === reading.currency.toUpperCase()),
-        )
-      : [];
-  // The account first: two transfers of the same sum are told apart by it.
-  const match =
-    byAccount.length === 1
-      ? byAccount[0]
-      : byAccount.length > 1
-        ? (byAccount.filter((entry) => bySum.includes(entry)).length === 1 ? byAccount.find((entry) => bySum.includes(entry)) : undefined)
-        : bySum.length === 1
-          ? bySum[0]
-          : undefined;
-  if (!match) {
-    log.info('A receipt in a forwarding group matched no single transfer; left alone', {
-      waiting: candidates.length,
-      byAccount: byAccount.length,
-      bySum: bySum.length,
+  const matched = pickOne(near, reading, true);
+  if (matched) {
+    log.info('A receipt put in a group without a quote was matched to a transfer passed on there', { kind: matched.found.kind });
+    await takeReceipt(sighting, matched.waId, file, undefined, true);
+    return;
+  }
+
+  // Any open transfer of the last two days — by its account only, which a sum shared by many cannot be.
+  if (!reading.account) return;
+  const wide = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
+  const one = pickOne(wide, reading, false);
+  if (!one) {
+    log.info('A receipt put in a group without a quote matched no single transfer; left alone', {
+      near: near.length,
+      open: wide.length,
     });
     return;
   }
-  log.info('A receipt put in a forwarding group without a quote was matched to its transfer', { kind: match.found.kind });
-  await takeReceipt(sighting, match.waId, file);
+  log.info('A receipt put in a group without a quote was matched to an open transfer by its account', {
+    kind: one.found.kind,
+    waiting: one.found.waiting,
+  });
+  await takeReceipt(sighting, one.found.ref.waId, file, one.found, true);
 }
 
 /** Where a photo came from, for an alert: the group's name when it is known. */
@@ -481,8 +549,19 @@ async function keepRejected(
 }
 
 /** A photo taken as the receipt of the message it answers — quoted, or matched. */
-async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo): Promise<void> {
-  const found = await transferOf({ chat: sighting.chat, waId: quoted });
+async function takeReceipt(
+  sighting: GroupSighting,
+  quoted: string,
+  file: Photo,
+  known?: Found,
+  /** Sent on its own and matched, not quoted: refused in silence, as such a photo always was. */
+  loose = false,
+): Promise<void> {
+  // Quoted here, it is found by the message; matched from elsewhere, it is given.
+  const found = known ?? (await transferOf({ chat: sighting.chat, waId: quoted }));
+  // A photo nobody tied to the transfer is not the desk's to hear about when it is turned away.
+  const alert: typeof alertManager = (input) => (loose ? Promise.resolve(false) : alertManager(input));
+  const refuse: typeof keepRejected = (...args) => (loose ? Promise.resolve() : keepRejected(...args));
   /*
    * Only the proof of the transfer is taken. An error screen ("mobile not
    * found"), a refusal, a form still open, a receipt to another account, a
@@ -503,7 +582,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
     const samePhoto = await usedElsewhere(found.kind, found.id, hash, null);
     if (samePhoto) {
       log.warn('A receipt already used for another transfer was refused', { kind: found.kind });
-      await alertManager({
+      await alert({
         key: `dup:${hash}:${found.kind}:${found.id}`,
         titleAr: 'إشعار مكرر — لم يُقبل',
         bodyAr: `أُرسل نفس الإشعار ردّاً على ${name}${where}، وهو مستخدم مسبقاً لـ ${await transferName(samePhoto.kind, samePhoto.refId)}. لم تُعلَّم الحركة منفّذة.`,
@@ -527,13 +606,13 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
     }
     // A completed transfer, but to another account: refused, and said.
     if (judged.verdict === 'OTHER_TRANSFER') {
-      await alertManager({
+      await alert({
         key: `other:${hash}`,
         titleAr: 'إشعار برقم حساب مختلف — لم يُقبل',
         bodyAr: `الإشعار المرسل ردّاً على ${name}${where} محوَّل إلى ${judged.account ?? 'رقم آخر'}، والمطلوب ${target?.account ?? '—'}. لم تُعلَّم الحركة منفّذة.`,
         photo: file,
       });
-      await keepRejected(sighting, quoted, file, found, { verdict: 'OTHER_TRANSFER', reason: `محوَّل إلى ${judged.account ?? 'رقم آخر'}`, account: judged.account, amount: judged.amount, reference: judged.reference });
+      await refuse(sighting, quoted, file, found, { verdict: 'OTHER_TRANSFER', reason: `محوَّل إلى ${judged.account ?? 'رقم آخر'}`, account: judged.account, amount: judged.amount, reference: judged.reference });
       return;
     }
     // Anything else that is not a completed transfer is left alone, without a word.
@@ -543,7 +622,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         verdict: judged.verdict,
         reason: judged.reason,
       });
-      await keepRejected(sighting, quoted, file, found, { verdict: judged.verdict, reason: judged.reason, account: judged.account, amount: judged.amount, reference: judged.reference });
+      await refuse(sighting, quoted, file, found, { verdict: judged.verdict, reason: judged.reason, account: judged.account, amount: judged.amount, reference: judged.reference });
       return;
     }
 
@@ -552,13 +631,13 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
       const read = judged.amount ? Number(judged.amount) : null;
       const asked = target ? Number(target.total) / 1e8 : null;
       if (read !== null && asked !== null && asked > 0 && read > asked + 1) {
-        await alertManager({
+        await alert({
           key: `over:${hash}`,
           titleAr: 'إشعار بمبلغ أكبر من المطلوب — لم يُقبل',
           bodyAr: `الإشعار المرسل ردّاً على ${name}${where} بمبلغ ${read} ${target?.currency ?? ''}، والمطلوب ${asked}. لم تُعلَّم الحركة منفّذة.`,
           photo: file,
         });
-        await keepRejected(sighting, quoted, file, found, { verdict: 'OVER_AMOUNT', reason: `بمبلغ ${read} والمطلوب ${asked}`, account: judged.account, amount: judged.amount, reference: judged.reference });
+        await refuse(sighting, quoted, file, found, { verdict: 'OVER_AMOUNT', reason: `بمبلغ ${read} والمطلوب ${asked}`, account: judged.account, amount: judged.amount, reference: judged.reference });
         return;
       }
       reading = { amount: judged.amount, account: judged.account };
@@ -567,13 +646,13 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
       const key = referenceKey(reference);
       const sameTransaction = key ? await usedElsewhere(found.kind, found.id, hash, key) : null;
       if (sameTransaction && sameTransaction.by === 'reference') {
-        await alertManager({
+        await alert({
           key: `dupref:${key}:${found.kind}:${found.id}`,
           titleAr: 'إشعار مكرر (نفس رقم العملية) — لم يُقبل',
           bodyAr: `الإشعار المرسل ردّاً على ${name}${where} يحمل رقم العملية ${reference}، وهو مستخدم مسبقاً لـ ${await transferName(sameTransaction.kind, sameTransaction.refId)}. لم تُعلَّم الحركة منفّذة.`,
           photo: file,
         });
-        await keepRejected(sighting, quoted, file, found, { verdict: 'DUP_REFERENCE', reason: `رقم العملية ${reference} مستخدم لحركة أخرى`, account: judged.account, amount: judged.amount, reference });
+        await refuse(sighting, quoted, file, found, { verdict: 'DUP_REFERENCE', reason: `رقم العملية ${reference} مستخدم لحركة أخرى`, account: judged.account, amount: judged.amount, reference });
         return;
       }
     }
