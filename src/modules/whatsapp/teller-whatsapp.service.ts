@@ -8,6 +8,7 @@ import makeWASocket, {
   isJidGroup,
   isJidNewsletter,
   normalizeMessageContent,
+  proto,
   type BinaryNode,
   type WASocket,
 } from '@whiskeysockets/baileys';
@@ -381,7 +382,15 @@ async function open(userId: string): Promise<void> {
       Boolean(
         (isJidGroup(jid) && !holder.followed?.has(jid)) || isJidBroadcast(jid) || isJidNewsletter(jid),
       ),
-    shouldSyncHistoryMessage: () => false,
+    /*
+     * No history of messages at all — a teller's number carries years of it.
+     * Only the two small kinds that say which hidden (@lid) number is which
+     * phone, and the names: without them the library warns of unstable
+     * sessions, and a customer's number stays hidden.
+     */
+    shouldSyncHistoryMessage: ({ syncType }) =>
+      syncType === proto.HistorySync.HistorySyncType.PUSH_NAME ||
+      syncType === proto.HistorySync.HistorySyncType.NON_BLOCKING_DATA,
     defaultQueryTimeoutMs: 15_000,
     ...(version ? { version } : {}),
   });

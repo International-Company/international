@@ -9,6 +9,7 @@ import makeWASocket, {
   isJidGroup,
   isJidNewsletter,
   normalizeMessageContent,
+  proto,
   toNumber,
   type BinaryNode,
   type WAMessage,
@@ -283,10 +284,16 @@ async function open(account: Account): Promise<void> {
     /*
      * Old chat history is sent again in chunks after every reconnect — a deploy
      * is one — and unpacking it kept the server busy for minutes while people
-     * worked. Nothing here reads it: messages missed while the server was down
-     * still arrive as messages. The teller numbers have never taken it.
+     * worked; nothing here reads it, and messages missed while the server was
+     * down still arrive as messages. So the chunks of messages are refused —
+     * recent and full — but not the small ones that carry which hidden (@lid)
+     * number is which phone, and the names: refusing every kind left the
+     * library without them, and it warns that sessions then go unstable.
      */
-    shouldSyncHistoryMessage: () => false,
+    shouldSyncHistoryMessage: ({ syncType }) =>
+      syncType === proto.HistorySync.HistorySyncType.INITIAL_BOOTSTRAP ||
+      syncType === proto.HistorySync.HistorySyncType.PUSH_NAME ||
+      syncType === proto.HistorySync.HistorySyncType.NON_BLOCKING_DATA,
     /*
      * The library reads messages one at a time and, for one it cannot open,
      * asks WhatsApp about the sender. Unanswered, each question held every
