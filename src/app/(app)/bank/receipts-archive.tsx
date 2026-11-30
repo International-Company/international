@@ -11,7 +11,9 @@ import {
   Forward,
   Images,
   Inbox,
+  LayoutGrid,
   Layers,
+  List,
   Megaphone,
   Monitor,
   Search,
@@ -41,6 +43,7 @@ interface Item {
   thumb: string;
   fromGroup: boolean;
   transfer: { reference: string | null; name: string | null; account: string | null; amount: string; currency: string; bank: string | null };
+  sent: boolean;
   origin: { type: string | null; by: string | null; group: string | null };
   read: { amount: string | null; account: string | null; reference: string | null };
 }
@@ -81,6 +84,23 @@ const lastWeek = (): DayRange => {
   return { from: keyOf(start), to: keyOf(new Date()) };
 };
 
+/** Each kind in its own colour, the same on every row, card and chip. */
+const CATEGORY_STYLE: Record<Category, string> = {
+  machine: 'bg-sky-100 text-sky-800 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-400/30',
+  remittance: 'bg-violet-100 text-violet-800 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-400/30',
+  request: 'bg-amber-100 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30',
+  tiktok: 'bg-pink-100 text-pink-800 ring-pink-200 dark:bg-pink-500/15 dark:text-pink-300 dark:ring-pink-400/30',
+};
+
+/** The day a moment falls on, as Palestine counts it. */
+const dayOfMoment = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hebron' }).format(new Date(iso));
+
+const VIEW_KEY = 'ifms.bankArchive.view';
+
+/** The hour and minute, as Palestine's clock read then. */
+const clock = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Hebron' }).format(new Date(iso));
+
 const money = (amount: string | number, currency: string) =>
   `${Number(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${UNIT[currency] ?? currency}`;
 
@@ -104,6 +124,23 @@ export function ReceiptsArchive() {
   const [data, setData] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Item | null>(null);
+  /** Shown beside the list on a wide screen. */
+  const [selected, setSelected] = useState<Item | null>(null);
+  const [view, setView] = useState<'list' | 'photos'>(() => {
+    try {
+      return window.localStorage.getItem(VIEW_KEY) === 'photos' ? 'photos' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  const chooseView = (next: 'list' | 'photos') => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Not kept: this visit still shows it.
+    }
+  };
   const [viewing, setViewing] = useState<string | null>(null);
   /** Answers already had, by what was asked: going back to one is instant. */
   const cache = useRef(new Map<string, Result>());
@@ -151,6 +188,26 @@ export function ReceiptsArchive() {
       () => toast.success(t('bankArchive.copied')),
       () => undefined,
     );
+  };
+
+  // The receipts by day, newest first, each day with its count and what it came to.
+  const byDay = useMemo(() => {
+    const out: DayGroup[] = [];
+    for (const item of data?.items ?? []) {
+      const day = dayOfMoment(item.at);
+      let group = out[out.length - 1];
+      if (!group || group.day !== day) out.push((group = { day, items: [], sums: {} }));
+      group.items.push(item);
+      group.sums[item.transfer.currency] = (group.sums[item.transfer.currency] ?? 0) + Number(item.transfer.amount || 0);
+    }
+    return out;
+  }, [data]);
+  // On a wide screen the first is open beside the list until another is chosen.
+  const current =
+    selected && data?.items.some((item) => item.id === selected.id && item.kind === selected.kind) ? selected : (data?.items[0] ?? null);
+  const openItem = (item: Item) => {
+    if (window.matchMedia('(min-width: 1024px)').matches) setSelected(item);
+    else setOpen(item);
   };
 
   const originLine = (item: Item) =>
@@ -246,74 +303,92 @@ export function ReceiptsArchive() {
 
       {/* --- The receipts --- */}
       {!data ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {Array.from({ length: 10 }, (_, index) => (
-            <Skeleton key={index} className="h-80 rounded-2xl" />
-          ))}
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="space-y-2">
+            {Array.from({ length: 7 }, (_, index) => (
+              <Skeleton key={index} className="h-[76px] rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="hidden h-[520px] rounded-2xl lg:block" />
         </div>
       ) : data.items.length === 0 ? (
         <EmptyState title={asked ? t('bankArchive.noMatch') : t('bankArchive.empty')} />
       ) : (
         <>
-          <div className={cn('grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5', loading && 'opacity-70')}>
-            {data.items.map((item, index) => {
-              const differs = item.read.amount !== null && Math.abs(Number(item.read.amount) - Number(item.transfer.amount)) >= 1;
-              return (
-                <article
-                  key={`${item.kind}:${item.id}`}
-                  style={{ animationDelay: `${Math.min(index, 15) * 25}ms` }}
-                  className="perf-rise group overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle transition-shadow hover:shadow-[var(--shadow-md)]"
-                >
-                  <button type="button" onClick={() => setOpen(item)} className="relative block w-full bg-surface-sunken" aria-label={t('bankArchive.follow')}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.thumb} alt="" loading="lazy" decoding="async" className="h-44 w-full object-cover object-top" />
-                    <span className="absolute top-1.5 start-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
-                      {t(`bankArchive.kind.${item.category}` as never)}
-                    </span>
-                    {item.fromGroup && (
-                      <span className="absolute bottom-1.5 start-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
-                        <Users className="size-3" />
-                        {t('bankArchive.fromGroup')}
-                      </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-content-tertiary">
+              {t('bankArchive.showing', { shown: data.items.length, total: data.total })}
+            </span>
+            <div className="inline-flex rounded-xl bg-surface-sunken p-1" role="tablist">
+              {(['list', 'photos'] as const).map((option) => {
+                const Icon = option === 'list' ? List : LayoutGrid;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === option}
+                    onClick={() => chooseView(option)}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition',
+                      view === option ? 'bg-surface text-content shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
                     )}
-                    <span className="absolute inset-0 grid place-items-center bg-black/0 text-sm font-bold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-                      {t('bankArchive.follow')}
-                    </span>
+                  >
+                    <Icon className="size-4" />
+                    {t(`bankArchive.view.${option}` as never)}
                   </button>
-                  <div className="space-y-1 p-2.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-base font-black tabular-nums" dir="ltr">
-                        {money(item.transfer.amount, item.transfer.currency)}
-                      </span>
-                      {item.transfer.bank && <span className="truncate text-[11px] text-content-tertiary">{item.transfer.bank}</span>}
-                    </div>
-                    {differs && (
-                      <div className="text-[11px] font-semibold text-warning-text">
-                        {t('bankArchive.readAs', { amount: Number(item.read.amount).toLocaleString('en-US') })}
-                      </div>
-                    )}
-                    {item.transfer.name && <div className="truncate text-sm font-semibold">{item.transfer.name}</div>}
-                    {item.transfer.account && (
-                      <button
-                        type="button"
-                        onClick={() => copy(item.transfer.account!)}
-                        className="flex w-full items-center gap-1 text-start font-mono text-xs text-content-secondary hover:text-content"
-                        dir="ltr"
-                      >
-                        <Copy className="size-3 shrink-0" />
-                        <span className="truncate">{item.transfer.account}</span>
-                      </button>
-                    )}
-                    <div className="truncate text-[11px] text-content-secondary">{originLine(item)}</div>
-                    <div className="flex flex-wrap items-center gap-x-2 text-[10.5px] text-content-tertiary">
-                      <span>{formatDateTime(item.at, locale)}</span>
-                      {item.transfer.reference && <span className="font-mono" dir="ltr">{item.transfer.reference}</span>}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
+
+          {view === 'list' ? (
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+              <div className={cn('space-y-4 transition-opacity', loading && 'opacity-70')}>
+                {byDay.map((day) => (
+                  <section key={day.day} className="overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle">
+                    <DayHeader day={day} />
+                    <ul className="divide-y divide-border-subtle">
+                      {day.items.map((item) => (
+                        <li key={`${item.kind}:${item.id}`}>
+                          <Row item={item} active={current?.id === item.id && current.kind === item.kind} onOpen={() => openItem(item)} origin={originLine(item)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+              <aside className="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle lg:flex lg:flex-col">
+                {current ? (
+                  <>
+                    <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-3">
+                      <ArrowLeftRight className="size-5 text-primary-text" />
+                      <h3 className="flex-1 font-black">{t('bankArchive.trailTitle')}</h3>
+                    </header>
+                    <div className="flex-1 overflow-y-auto p-4">
+                      <TrailBody item={current} onView={setViewing} onCopy={copy} />
+                    </div>
+                  </>
+                ) : (
+                  <p className="p-6 text-center text-sm text-content-tertiary">{t('bankArchive.pickOne')}</p>
+                )}
+              </aside>
+            </div>
+          ) : (
+            <div className={cn('space-y-5 transition-opacity', loading && 'opacity-70')}>
+              {byDay.map((day) => (
+                <section key={day.day} className="space-y-2">
+                  <DayHeader day={day} bare />
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                    {day.items.map((item, index) => (
+                      <Card key={`${item.kind}:${item.id}`} item={item} index={index} onOpen={() => setOpen(item)} origin={originLine(item)} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
           {data.total > data.items.length && (
             <div className="flex justify-center">
               <button
@@ -332,6 +407,160 @@ export function ReceiptsArchive() {
       {open && <TrailPanel item={open} onClose={() => setOpen(null)} onView={setViewing} onCopy={copy} />}
       <Lightbox src={viewing} onClose={() => setViewing(null)} label={t('bankArchive.title')} />
     </div>
+  );
+}
+
+interface DayGroup {
+  day: string;
+  items: Item[];
+  sums: Record<string, number>;
+}
+
+/** A day's heading: its name, how many receipts, and what they came to. */
+function DayHeader({ day, bare = false }: { day: DayGroup; bare?: boolean }) {
+  const { t, locale } = useLocale();
+  const tag = locale === 'ar' ? 'ar-u-nu-latn' : 'en-GB';
+  const name =
+    day.day === hebronDay(0)
+      ? t('bankArchive.today')
+      : day.day === hebronDay(-1)
+        ? t('bankArchive.yesterday')
+        : new Intl.DateTimeFormat(tag, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day.day}T12:00:00Z`));
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5',
+        bare ? 'px-1' : 'border-b border-border-subtle bg-surface-sunken/60',
+      )}
+    >
+      <CalendarDays className="size-4 text-primary-text" />
+      <span className="font-black">{name}</span>
+      <span className="rounded-full bg-primary-subtle px-2 py-0.5 text-[11px] font-bold text-primary-text">
+        {t('bankArchive.count', { count: day.items.length })}
+      </span>
+      <span className="ms-auto flex flex-wrap gap-x-3 text-sm font-bold tabular-nums text-content-secondary">
+        {Object.entries(day.sums).map(([currency, amount]) => (
+          <span key={currency} dir="ltr">
+            {money(amount, currency)}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function KindChip({ category }: { category: Category }) {
+  const { t } = useLocale();
+  return (
+    <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ring-1', CATEGORY_STYLE[category])}>
+      {t(`bankArchive.kind.${category}` as never)}
+    </span>
+  );
+}
+
+function StatusMark({ sent }: { sent: boolean }) {
+  const { t } = useLocale();
+  return (
+    <span className={cn('inline-flex items-center gap-1 text-[11px] font-semibold', sent ? 'text-success-text' : 'text-warning-text')}>
+      {sent ? <CheckCircle2 className="size-3.5" /> : <Clock className="size-3.5" />}
+      {sent ? t('bankArchive.sent') : t('bankArchive.waiting')}
+    </span>
+  );
+}
+
+/** One receipt as a line of the list: its picture, who and where, the sum, the time and whether it went. */
+function Row({ item, active, onOpen, origin }: { item: Item; active: boolean; onOpen: () => void; origin: string }) {
+  const { locale } = useLocale();
+  const differs = item.read.amount !== null && Math.abs(Number(item.read.amount) - Number(item.transfer.amount)) >= 1;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-pressed={active}
+      className={cn(
+        'relative flex w-full items-center gap-3 px-3 py-2.5 text-start transition sm:px-4',
+        active ? 'hover:bg-surface-sunken/70 lg:bg-primary-subtle/70' : 'hover:bg-surface-sunken/70',
+      )}
+    >
+      {active && <span className="absolute inset-y-2 start-0 hidden w-1 rounded-e-full bg-primary lg:block" aria-hidden />}
+      <span className="relative shrink-0">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.thumb} alt="" loading="lazy" decoding="async" className="size-14 rounded-xl object-cover ring-1 ring-border-subtle" />
+        {item.fromGroup && (
+          <span className="absolute -bottom-1 -end-1 grid size-5 place-items-center rounded-full bg-surface text-content-secondary ring-1 ring-border-subtle">
+            <Users className="size-3" />
+          </span>
+        )}
+      </span>
+      <span className="min-w-0 flex-1 space-y-0.5">
+        <span className="flex items-center gap-2">
+          <span className="truncate font-bold">{item.transfer.name ?? '—'}</span>
+          <KindChip category={item.category} />
+        </span>
+        <span className="flex items-center gap-2 text-xs text-content-secondary">
+          {item.transfer.account && (
+            <span className="truncate font-mono" dir="ltr">
+              {item.transfer.account}
+            </span>
+          )}
+          {item.transfer.bank && <span className="shrink-0 text-content-tertiary">· {item.transfer.bank}</span>}
+        </span>
+        <span className="block truncate text-[11px] text-content-tertiary">{origin}</span>
+      </span>
+      <span className="shrink-0 space-y-0.5 text-end">
+        <span className="block text-base font-black tabular-nums" dir="ltr">
+          {money(item.transfer.amount, item.transfer.currency)}
+        </span>
+        {differs && <span className="block text-[10.5px] font-bold text-warning-text" dir="ltr">≠ {Number(item.read.amount).toLocaleString('en-US')}</span>}
+        <span className="block text-[11px] tabular-nums text-content-tertiary">{clock(item.at, locale)}</span>
+        <StatusMark sent={item.sent} />
+      </span>
+    </button>
+  );
+}
+
+/** One receipt as a card, for looking over the pictures. */
+function Card({ item, index, onOpen, origin }: { item: Item; index: number; onOpen: () => void; origin: string }) {
+  const { t, locale } = useLocale();
+  const differs = item.read.amount !== null && Math.abs(Number(item.read.amount) - Number(item.transfer.amount)) >= 1;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      style={{ animationDelay: `${Math.min(index, 15) * 25}ms` }}
+      className="perf-rise group overflow-hidden rounded-2xl bg-surface text-start ring-1 ring-border-subtle transition hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)]"
+    >
+      <span className="relative block aspect-square w-full bg-surface-sunken">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.thumb} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+        <span className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/60 to-transparent" />
+        <span className="absolute top-2 start-2">
+          <KindChip category={item.category} />
+        </span>
+        <span className="absolute bottom-2 start-2 text-lg font-black text-white drop-shadow" dir="ltr">
+          {money(item.transfer.amount, item.transfer.currency)}
+        </span>
+        <span className="absolute inset-0 grid place-items-center text-sm font-bold text-white opacity-0 transition group-hover:bg-black/25 group-hover:opacity-100">
+          {t('bankArchive.follow')}
+        </span>
+      </span>
+      <span className="block space-y-1 p-2.5">
+        <span className="block truncate font-bold">{item.transfer.name ?? '—'}</span>
+        {differs && (
+          <span className="block text-[11px] font-semibold text-warning-text">
+            {t('bankArchive.readAs', { amount: Number(item.read.amount).toLocaleString('en-US') })}
+          </span>
+        )}
+        <span className="block truncate font-mono text-xs text-content-secondary" dir="ltr">
+          {item.transfer.account}
+        </span>
+        <span className="block truncate text-[11px] text-content-tertiary">{origin}</span>
+        <span className="flex items-center justify-between gap-2">
+          <span className="text-[11px] tabular-nums text-content-tertiary">{clock(item.at, locale)}</span>
+          <StatusMark sent={item.sent} />
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -370,18 +599,8 @@ const STEP_ICON: Record<string, typeof Inbox> = {
   WAITING: Clock,
 };
 
-/** A transfer followed along its way: a side panel, its receipt above and each step below. */
-function TrailPanel({
-  item,
-  onClose,
-  onView,
-  onCopy,
-}: {
-  item: Item;
-  onClose: () => void;
-  onView: (url: string) => void;
-  onCopy: (text: string) => void;
-}) {
+/** A transfer followed along its way: its receipt above and each step below. */
+function TrailBody({ item, onView, onCopy }: { item: Item; onView: (url: string) => void; onCopy: (text: string) => void }) {
   const { t, locale } = useLocale();
   const [trail, setTrail] = useState<Trail | null>(null);
   const [failed, setFailed] = useState(false);
@@ -394,13 +613,10 @@ function TrailPanel({
       .get<Trail>(`/api/bank/receipts/trail?kind=${item.kind}&refId=${encodeURIComponent(item.refId)}&receiptId=${encodeURIComponent(item.id)}`)
       .then((found) => live && setTrail(found))
       .catch(() => live && setFailed(true));
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
-    window.addEventListener('keydown', escape);
     return () => {
       live = false;
-      window.removeEventListener('keydown', escape);
     };
-  }, [item, onClose]);
+  }, [item]);
 
   const sentence = (step: Step) => {
     const how = step.how ?? '';
@@ -434,6 +650,101 @@ function TrailPanel({
   };
 
   return (
+    <div className="space-y-4">
+      <button type="button" onClick={() => onView(item.url)} className="block w-full overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-border-subtle">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.url} alt="" className="max-h-80 w-full object-contain" />
+      </button>
+
+      <div className="space-y-1.5 rounded-xl bg-surface-sunken p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-2xl font-black tabular-nums" dir="ltr">
+            {money(item.transfer.amount, item.transfer.currency)}
+          </span>
+          <KindChip category={item.category} />
+        </div>
+        {item.transfer.name && <div className="text-base font-bold">{item.transfer.name}</div>}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-content-secondary">
+          {item.transfer.account && (
+            <button type="button" onClick={() => onCopy(item.transfer.account!)} className="inline-flex items-center gap-1 font-mono hover:text-content" dir="ltr">
+              <Copy className="size-3.5" />
+              {item.transfer.account}
+            </button>
+          )}
+          {item.transfer.bank && <span>{item.transfer.bank}</span>}
+          <StatusMark sent={item.sent} />
+        </div>
+        <div className="flex flex-wrap gap-x-3 text-xs text-content-tertiary">
+          {item.transfer.reference && <span className="font-mono" dir="ltr">{item.transfer.reference}</span>}
+          {item.read.reference && (
+            <span className="font-mono" dir="ltr">
+              {t('bankArchive.receiptNumber')}: {item.read.reference}
+            </span>
+          )}
+          {item.read.amount && <span>{t('bankArchive.readAs', { amount: Number(item.read.amount).toLocaleString('en-US') })}</span>}
+        </div>
+      </div>
+
+      {failed ? (
+        <p className="text-sm text-content-secondary">{t('errors.generic')}</p>
+      ) : !trail ? (
+        <div className="space-y-3">
+          {[0, 1, 2, 3].map((index) => (
+            <Skeleton key={index} className="h-12 rounded-xl" />
+          ))}
+        </div>
+      ) : (
+        <ol className="relative space-y-3 ps-1">
+          <span className="absolute inset-y-2 start-[19px] w-px bg-border-subtle" aria-hidden />
+          {trail.steps.map((step, index) => {
+            const Icon = STEP_ICON[step.step] ?? Monitor;
+            const done = step.step === 'SENT';
+            const warn = step.step === 'REFUSED' || step.step === 'WAITING';
+            return (
+              <li key={`${step.step}:${index}`} className="perf-rise relative flex gap-3" style={{ animationDelay: `${index * 50}ms` }}>
+                <span
+                  className={cn(
+                    'relative z-10 grid size-10 shrink-0 place-items-center rounded-xl ring-4 ring-surface',
+                    done ? 'bg-success-subtle text-success-text' : warn ? 'bg-warning-subtle text-warning-text' : 'bg-primary-subtle text-primary-text',
+                  )}
+                >
+                  <Icon className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <div className="text-sm font-semibold leading-snug">{sentence(step)}</div>
+                  {step.at && <div className="text-[11px] text-content-tertiary">{formatDateTime(step.at, locale)}</div>}
+                  {step.text && (
+                    <p className="mt-1 whitespace-pre-line rounded-lg bg-surface-sunken px-2.5 py-1.5 text-xs text-content-secondary">{step.text}</p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** On a narrow screen: the same, in a panel over the page. */
+function TrailPanel({
+  item,
+  onClose,
+  onView,
+  onCopy,
+}: {
+  item: Item;
+  onClose: () => void;
+  onView: (url: string) => void;
+  onCopy: (text: string) => void;
+}) {
+  const { t } = useLocale();
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [onClose]);
+  return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <aside className="flex h-full w-full max-w-md flex-col bg-surface shadow-2xl animate-in" role="dialog" aria-modal="true">
         <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-3">
@@ -443,70 +754,8 @@ function TrailPanel({
             <X className="size-4" />
           </button>
         </header>
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          <button type="button" onClick={() => onView(item.url)} className="block w-full overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-border-subtle">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={item.url} alt="" className="max-h-80 w-full object-contain" />
-          </button>
-
-          <div className="space-y-1 rounded-xl bg-surface-sunken p-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xl font-black tabular-nums" dir="ltr">
-                {money(item.transfer.amount, item.transfer.currency)}
-              </span>
-              <span className="text-xs text-content-tertiary">{item.transfer.bank}</span>
-            </div>
-            {item.transfer.name && <div className="font-semibold">{item.transfer.name}</div>}
-            {item.transfer.account && (
-              <button type="button" onClick={() => onCopy(item.transfer.account!)} className="flex items-center gap-1 font-mono text-sm text-content-secondary" dir="ltr">
-                <Copy className="size-3.5" />
-                {item.transfer.account}
-              </button>
-            )}
-            <div className="flex flex-wrap gap-x-3 text-xs text-content-tertiary">
-              {item.transfer.reference && <span className="font-mono" dir="ltr">{item.transfer.reference}</span>}
-              {item.read.reference && <span className="font-mono" dir="ltr">{t('bankArchive.receiptNumber')}: {item.read.reference}</span>}
-              {item.read.amount && <span>{t('bankArchive.readAs', { amount: Number(item.read.amount).toLocaleString('en-US') })}</span>}
-            </div>
-          </div>
-
-          {failed ? (
-            <p className="text-sm text-content-secondary">{t('errors.generic')}</p>
-          ) : !trail ? (
-            <div className="space-y-3">
-              {[0, 1, 2, 3].map((index) => (
-                <Skeleton key={index} className="h-12 rounded-xl" />
-              ))}
-            </div>
-          ) : (
-            <ol className="relative space-y-3 ps-1">
-              <span className="absolute inset-y-2 start-[19px] w-px bg-border-subtle" aria-hidden />
-              {trail.steps.map((step, index) => {
-                const Icon = STEP_ICON[step.step] ?? Monitor;
-                const done = step.step === 'SENT';
-                const warn = step.step === 'REFUSED' || step.step === 'WAITING';
-                return (
-                  <li key={`${step.step}:${index}`} className="perf-rise relative flex gap-3" style={{ animationDelay: `${index * 60}ms` }}>
-                    <span
-                      className={cn(
-                        'relative z-10 grid size-10 shrink-0 place-items-center rounded-xl ring-4 ring-surface',
-                        done ? 'bg-success-subtle text-success-text' : warn ? 'bg-warning-subtle text-warning-text' : 'bg-primary-subtle text-primary-text',
-                      )}
-                    >
-                      <Icon className="size-5" />
-                    </span>
-                    <div className="min-w-0 flex-1 pt-0.5">
-                      <div className="text-sm font-semibold leading-snug">{sentence(step)}</div>
-                      {step.at && <div className="text-[11px] text-content-tertiary">{formatDateTime(step.at, locale)}</div>}
-                      {step.text && (
-                        <p className="mt-1 whitespace-pre-line rounded-lg bg-surface-sunken px-2.5 py-1.5 text-xs text-content-secondary">{step.text}</p>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+        <div className="flex-1 overflow-y-auto p-4">
+          <TrailBody item={item} onView={onView} onCopy={onCopy} />
         </div>
       </aside>
     </div>

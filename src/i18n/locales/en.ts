@@ -891,6 +891,13 @@ const en = {
     backToToday: 'Back to today',
   },
   bankArchive: {
+    view: { list: 'List', photos: 'Photos' },
+    today: 'Today',
+    yesterday: 'Yesterday',
+    sent: 'Sent',
+    waiting: 'Waiting',
+    pickOne: 'Choose a receipt from the list to see it and follow its transfer.',
+    showing: 'Showing {shown} of {total}',
     tab: 'Bank receipts',
     title: 'Bank receipts',
     subtitle: 'Every transfer receipt attached to a transfer. Search by any name, account, sum or number, and open one to follow its transfer.',

@@ -32,6 +32,7 @@ describe('searching the bank receipts', () => {
     url: '',
     thumb: '',
     fromGroup: true,
+    sent: true,
     transfer: { reference: 'TXN-20261130-00012', name: 'فاطمة محمد عوض', account: '0446-2285567', amount: '340', currency: 'ILS', bank: 'بنك فلسطين' },
     origin: { type: null, by: 'وسيم ابو الاعور', group: 'تحويلات بنك' },
     read: { amount: '340', account: '0446-2285567', reference: '420069515' },

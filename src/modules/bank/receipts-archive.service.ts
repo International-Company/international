@@ -37,6 +37,8 @@ export interface ArchivedReceipt {
     currency: string;
     bank: string | null;
   };
+  /** Whether the transfer is marked sent. */
+  sent: boolean;
   /** Where the transfer came from: a deal's type and teller, a request's group and sender, a TikTok's teller. */
   origin: { type: string | null; by: string | null; group: string | null };
   /** What the receipt itself was read to say, when it was. */
@@ -213,7 +215,7 @@ export async function receiptsArchive(input: {
       refId: row.transactionId,
       at: row.createdAt,
       url: `/api/bank/${row.transactionId}/proofs/${row.id}`,
-      thumb: `/api/bank/receipts/thumb?src=proof:${row.transactionId}:${row.id}`,
+      thumb: `/api/bank/receipts/thumb?v=2&src=proof:${row.transactionId}:${row.id}`,
       fromGroup: Boolean(row.sourceKey),
     })),
     ...receipts.map((row) => ({
@@ -222,7 +224,7 @@ export async function receiptsArchive(input: {
       refId: row.refId,
       at: row.createdAt,
       url: `/api/bank/groups/media/${row.imageId}`,
-      thumb: `/api/bank/receipts/thumb?src=media:${row.imageId}`,
+      thumb: `/api/bank/receipts/thumb?v=2&src=media:${row.imageId}`,
       fromGroup: Boolean(row.sourceKey),
     })),
     ...[...olderRequests.map((row) => ({ ...row, kind: 'request' as const })), ...olderTiktoks.map((row) => ({ ...row, kind: 'tiktok' as const }))]
@@ -233,7 +235,7 @@ export async function receiptsArchive(input: {
         refId: row.id,
         at: row.sentAt!,
         url: `/api/bank/groups/media/${row.receiptId}`,
-        thumb: `/api/bank/receipts/thumb?src=media:${row.receiptId}`,
+        thumb: `/api/bank/receipts/thumb?v=2&src=media:${row.receiptId}`,
         fromGroup: false,
       })),
   ].filter((row) => !input.source || (input.source === 'group') === row.fromGroup);
@@ -255,11 +257,12 @@ export async function receiptsArchive(input: {
         payoutBankAmount: true,
         toCurrency: true,
         payoutBankChannel: true,
+        transferConfirmedAt: true,
       },
     }),
     prisma.bankRequest.findMany({
       where: { id: { in: idsOf('request') } },
-      select: { id: true, chat: true, name: true, account: true, amount: true, currency: true, channel: true, senderName: true, addedByName: true },
+      select: { id: true, status: true, chat: true, name: true, account: true, amount: true, currency: true, channel: true, senderName: true, addedByName: true },
     }),
     prisma.tiktokWithdrawal.findMany({
       where: { id: { in: idsOf('tiktok') } },
@@ -270,6 +273,7 @@ export async function receiptsArchive(input: {
         payoutAmount: true,
         cashAmount: true,
         channel: true,
+        sentAt: true,
         createdBy: { select: { fullNameAr: true } },
       },
     }),
@@ -294,6 +298,7 @@ export async function receiptsArchive(input: {
     let transfer: ArchivedReceipt['transfer'] | null = null;
     let origin: ArchivedReceipt['origin'] = { type: null, by: null, group: null };
     let category: ArchiveCategory = row.kind === 'deal' ? 'machine' : row.kind;
+    let sent = false;
     if (row.kind === 'deal') {
       const deal = dealOf.get(row.refId);
       if (deal) {
@@ -307,6 +312,7 @@ export async function receiptsArchive(input: {
         };
         origin = { type: deal.type, by: nameOf(deal.createdBy), group: null };
         category = isRemittanceType(deal.type) ? 'remittance' : 'machine';
+        sent = Boolean(deal.transferConfirmedAt);
       }
     } else if (row.kind === 'request') {
       const request = requestOf.get(row.refId);
@@ -320,6 +326,7 @@ export async function receiptsArchive(input: {
           bank: request.channel,
         };
         origin = { type: null, by: request.senderName?.trim() || request.addedByName, group: groups.get(request.chat) ?? null };
+        sent = request.status === 'SENT';
       }
     } else {
       const tiktok = tiktokOf.get(row.refId);
@@ -333,6 +340,7 @@ export async function receiptsArchive(input: {
           bank: tiktok.channel,
         };
         origin = { type: null, by: nameOf(tiktok.createdBy), group: null };
+        sent = Boolean(tiktok.sentAt);
       }
     }
     if (!transfer) continue;
@@ -348,6 +356,7 @@ export async function receiptsArchive(input: {
       thumb: row.thumb,
       fromGroup: row.fromGroup,
       transfer,
+      sent,
       origin,
       read: {
         amount: payment?.amount ? figure(payment.amount) : null,

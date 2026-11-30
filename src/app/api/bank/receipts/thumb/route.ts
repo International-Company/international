@@ -4,7 +4,7 @@ import { errors } from '@/core/errors/app-error';
 import { prisma } from '@/core/db/prisma';
 import { media } from '@/modules/bank/group-feed.service';
 
-const querySchema = z.object({ src: z.string().min(5).max(140) });
+const querySchema = z.object({ src: z.string().min(5).max(140), v: z.string().max(4).optional() });
 
 /** The last few hundred small pictures, kept in memory: a receipt never changes. */
 const kept = new Map<string, { bytes: Buffer; type: string }>();
@@ -38,7 +38,8 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
         small = {
           bytes: await sharp(whole)
             .rotate()
-            .resize({ width: 360, height: 480, fit: 'cover', position: 'top', withoutEnlargement: true })
+            // Cut to what matters in it — the sum and the words — rather than the phone's edge at the top.
+            .resize({ width: 360, height: 360, fit: 'cover', position: sharp.strategy.attention, withoutEnlargement: true })
             .webp({ quality: 68 })
             .toBuffer(),
           type: 'image/webp',
