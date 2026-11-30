@@ -39,10 +39,16 @@ interface Leg {
   to: string;
   paid: string;
   edited: boolean;
-  mode: 'cash' | 'bank';
+  mode: 'cash' | 'bank' | 'split';
   channel: string;
   account: string;
+  /** Both ways: how much of it goes to the account; the rest is paid in notes. */
+  bankPart: string;
 }
+
+/** Paid both ways: the bank's share is set, and less than the whole. */
+const bankPartBad = (leg: Leg) =>
+  leg.mode === 'split' && (!(Number(leg.bankPart) > 0) || Number(leg.bankPart) >= Number(leg.paid));
 
 const plain = (scaled: string | number) => {
   const value = typeof scaled === 'string' ? Number(scaled) / 1e8 : scaled;
@@ -138,8 +144,8 @@ function LegFields({
         </button>
       )}
 
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-sunken p-1">
-        {(['bank', 'cash'] as const).map((entry) => (
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-sunken p-1">
+        {(['bank', 'split', 'cash'] as const).map((entry) => (
           <button
             key={entry}
             type="button"
@@ -150,13 +156,35 @@ function LegFields({
               leg.mode === entry ? 'bg-surface text-content shadow-sm' : 'text-content-secondary',
             )}
           >
-            {entry === 'bank' ? <Building2 className="size-3.5" /> : <Banknote className="size-3.5" />}
+            {entry === 'bank' ? <Building2 className="size-3.5" /> : entry === 'split' ? <Split className="size-3.5" /> : <Banknote className="size-3.5" />}
             {t(`inbox.remit.${entry}`)}
           </button>
         ))}
       </div>
-      {leg.mode === 'bank' && (
+      {leg.mode !== 'cash' && (
         <div className="space-y-2">
+          {leg.mode === 'split' && (
+            <div>
+              <span className={label}>{t('inbox.remit.bankShare')}</span>
+              <Input
+                value={leg.bankPart}
+                onChange={(event) => onChange({ bankPart: event.target.value.replace(/[^d.]/g, '') })}
+                inputMode="decimal"
+                dir="ltr"
+                className="font-bold"
+              />
+              {Number(leg.paid) > 0 && Number(leg.bankPart) > 0 && (
+                <p className={cn('mt-1 text-[11px] font-semibold', bankPartBad(leg) ? 'text-danger-text' : 'text-success-text')}>
+                  {bankPartBad(leg)
+                    ? t('inbox.remit.bankShareBad')
+                    : t('inbox.remit.cashRest', {
+                        amount: String(Math.round((Number(leg.paid) - Number(leg.bankPart)) * 100) / 100),
+                        currency: leg.to,
+                      })}
+                </p>
+              )}
+            </div>
+          )}
           {saved.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {saved.map((entry) => {
@@ -225,10 +253,10 @@ export function RemitForm({
   const [destination, setDestination] = useState('');
   const [from, setFrom] = useState((currency || 'USD').toUpperCase());
   const [credited, setCredited] = useState(amount ? plain(amount) : '');
-  const [first, setFirst] = useState<Leg>({ to: 'ILS', paid: '', edited: false, mode: 'bank', channel: '', account: '' });
+  const [first, setFirst] = useState<Leg>({ to: 'ILS', paid: '', edited: false, mode: 'bank', channel: '', account: '', bankPart: '' });
   const [split, setSplit] = useState(false);
   const [secondShare, setSecondShare] = useState('');
-  const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '' });
+  const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '', bankPart: '' });
   const [recipient, setRecipient] = useState(customerName ?? '');
   const [idNumber, setIdNumber] = useState('');
   const [saving, setSaving] = useState(false);
@@ -273,7 +301,8 @@ export function RemitForm({
   const secondPart = split ? Number(secondShare) || 0 : 0;
   const firstShare = split ? String(Math.round((total - secondPart) * 100) / 100) : credited;
   const legReady = (leg: Leg) =>
-    Number(leg.paid) > 0 && (leg.mode === 'cash' || (Boolean(leg.channel) && Boolean(leg.account.trim())));
+    Number(leg.paid) > 0 &&
+    (leg.mode === 'cash' || (Boolean(leg.channel) && Boolean(leg.account.trim()) && !bankPartBad(leg)));
   const ready =
     total > 0 &&
     legReady(first) &&
@@ -291,8 +320,9 @@ export function RemitForm({
         credited,
         payCurrency: first.to,
         paid: first.paid,
-        payoutChannel: first.mode === 'bank' ? first.channel : null,
-        payoutAccount: first.mode === 'bank' ? first.account : null,
+        payoutChannel: first.mode !== 'cash' ? first.channel : null,
+        payoutAccount: first.mode !== 'cash' ? first.account : null,
+        payoutBank: first.mode === 'split' ? first.bankPart : null,
         recipientName: recipient,
         recipientIdNumber: idNumber || null,
         second: split
@@ -300,8 +330,9 @@ export function RemitForm({
               credited: secondShare,
               payCurrency: second.to,
               paid: second.paid,
-              payoutChannel: second.mode === 'bank' ? second.channel : null,
-              payoutAccount: second.mode === 'bank' ? second.account : null,
+              payoutChannel: second.mode !== 'cash' ? second.channel : null,
+              payoutAccount: second.mode !== 'cash' ? second.account : null,
+              payoutBank: second.mode === 'split' ? second.bankPart : null,
             }
           : null,
       });
@@ -445,7 +476,7 @@ export function RemitForm({
         {split && Number(second.paid) > 0 && ` + ${second.paid} ${second.to}`}
       </Button>
       <p className="text-[11px] text-content-tertiary">
-        {first.mode === 'bank' || (split && second.mode === 'bank') ? t('inbox.remit.bankHint') : t('inbox.remit.cashHint')}
+        {first.mode !== 'cash' || (split && second.mode !== 'cash') ? t('inbox.remit.bankHint') : t('inbox.remit.cashHint')}
       </p>
     </section>
   );

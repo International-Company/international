@@ -107,6 +107,8 @@ const actionSchema = z.discriminatedUnion('action', [
     paid: z.string().max(30),
     payoutChannel: z.string().max(80).nullish(),
     payoutAccount: z.string().max(80).nullish(),
+    /** Both ways: this much to the account, the rest in notes. */
+    payoutBank: z.string().max(30).nullish(),
     recipientName: z.string().max(200).nullish(),
     recipientIdNumber: z.string().max(40).nullish(),
     /** Paid in a second currency too. */
@@ -117,6 +119,7 @@ const actionSchema = z.discriminatedUnion('action', [
         paid: z.string().max(30),
         payoutChannel: z.string().max(80).nullish(),
         payoutAccount: z.string().max(80).nullish(),
+        payoutBank: z.string().max(30).nullish(),
       })
       .nullish(),
   }),
@@ -171,6 +174,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
             paid: parseMoney(body.paid),
             payoutChannel: body.payoutChannel ?? null,
             payoutAccount: body.payoutAccount ?? null,
+            payoutBank: body.payoutBank ? parseMoney(body.payoutBank) : null,
             recipientName: body.recipientName ?? null,
             recipientIdNumber: body.recipientIdNumber ?? null,
             second: body.second
@@ -180,6 +184,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
                   paid: parseMoney(body.second.paid),
                   payoutChannel: body.second.payoutChannel ?? null,
                   payoutAccount: body.second.payoutAccount ?? null,
+                  payoutBank: body.second.payoutBank ? parseMoney(body.second.payoutBank) : null,
                 }
               : null,
           },

@@ -467,6 +467,8 @@ export interface RemitInput {
   /** Paid by transfer to the customer's bank or wallet; otherwise in notes at the counter. */
   payoutChannel?: string | null;
   payoutAccount?: string | null;
+  /** Both ways: only this much of it to the account, the rest in notes. */
+  payoutBank?: bigint | null;
   recipientName?: string | null;
   recipientIdNumber?: string | null;
   /**
@@ -483,6 +485,8 @@ export interface RemitPart {
   paid: bigint;
   payoutChannel?: string | null;
   payoutAccount?: string | null;
+  /** Both ways: only this much of it to the account, the rest in notes. */
+  payoutBank?: bigint | null;
 }
 
 const figure = (value: bigint) => toDecimalString(value, 2).replace(/\.00$/, '');
@@ -514,7 +518,14 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
     paid: input.paid,
     payoutChannel: input.payoutChannel,
     payoutAccount: input.payoutAccount,
+    payoutBank: input.payoutBank ?? null,
   };
+  // Both ways: the bank's share is less than the whole — the rest is the notes.
+  for (const part of [first, second]) {
+    if (part?.payoutBank != null && (part.payoutBank <= 0n || part.payoutBank >= part.paid || !part.payoutChannel?.trim())) {
+      throw errors.precondition('The bank share must be less than what is paid', 'errors.remitBankShareInvalid');
+    }
+  }
 
   const image = notice.imageId
     ? await prisma.chatImage.findUnique({ where: { id: notice.imageId }, select: { data: true } })
@@ -546,6 +557,8 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
 
     const post = (part: RemitPart, index: number) => {
       const bank = Boolean(part.payoutChannel?.trim());
+      // To the account: all of it, or only its share when the rest is paid in notes.
+      const toBank = bank ? (part.payoutBank && part.payoutBank > 0n ? part.payoutBank : part.paid) : null;
       return remittances.receive(
         {
           currency: input.currency.toUpperCase(),
@@ -567,7 +580,7 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
           recipientName,
           recipientPhone: notice.customerPhone,
           recipientIdNumber: idNumber,
-          payoutBank: bank ? part.paid : null,
+          payoutBank: toBank,
           payoutChannel: bank ? part.payoutChannel!.trim() : null,
           payoutAccount: bank ? part.payoutAccount?.trim() || null : null,
         },
@@ -603,7 +616,13 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
   log.info('A notice was paid out as a remittance', { notice: notice.id, parts: result.two ? 2 : 1 });
 
   const line = (part: RemitPart) => {
-    const paidText = `${figure(part.paid)} ${part.payCurrency.toUpperCase()}`;
+    const unit = part.payCurrency.toUpperCase();
+    const paidText = `${figure(part.paid)} ${unit}`;
+    if (part.payoutChannel?.trim() && part.payoutBank && part.payoutBank > 0n && part.payoutBank < part.paid) {
+      const account = part.payoutAccount?.trim() ? ` (${part.payoutAccount.trim()})` : '';
+      return `سيتم تحويل ${figure(part.payoutBank)} ${unit} إلى حسابك في ${part.payoutChannel.trim()}${account}
+والباقي ${figure(part.paid - part.payoutBank)} ${unit} جاهز للاستلام نقداً من المكتب`;
+    }
     return part.payoutChannel?.trim()
       ? `سيتم تحويل ${paidText} إلى حسابك في ${part.payoutChannel.trim()}${part.payoutAccount?.trim() ? ` (${part.payoutAccount.trim()})` : ''}`
       : `المبلغ ${paidText} جاهز للاستلام من المكتب`;
