@@ -82,6 +82,8 @@ function LegFields({
   const { t } = useLocale();
   /** What one of the received money comes to at the board: the price the teller may change. */
   const [board, setBoard] = useState<number | null>(null);
+  /** The price as it is being typed: free to be emptied on the way to a new one. */
+  const [draft, setDraft] = useState<string | null>(null);
   const asked = useRef(0);
   const sum = Number(share);
   const same = from === leg.to;
@@ -163,12 +165,20 @@ function LegFields({
               1 {bigger} =
             </span>
             <Input
-              value={leg.rate || (actual !== null ? String(actual) : String(shown(board)))}
+              value={draft ?? (leg.rate || (actual !== null ? String(actual) : String(shown(board))))}
+              // Pressed: the whole price chosen, so the new one is simply typed over it.
+              onFocus={(event) => {
+                setDraft(event.target.value);
+                event.target.select();
+              }}
               onChange={(event) => {
                 const typed = event.target.value.replace(/[^\d.]/g, '');
+                setDraft(typed);
                 const price = Number(typed);
-                onChange(price > 0 ? { rate: typed, edited: true, paid: String(paidAt(price)) } : { rate: typed, edited: true });
+                // The sum follows a price as soon as there is one; an empty box changes nothing yet.
+                if (price > 0) onChange({ rate: typed, edited: true, paid: String(paidAt(price)) });
               }}
+              onBlur={() => setDraft(null)}
               inputMode="decimal"
               dir="ltr"
               className="h-8 w-28 text-center font-bold"
