@@ -891,6 +891,21 @@ const en = {
     backToToday: 'Back to today',
   },
   bankDesk: {
+    rejected: {
+      title: 'Photos sent in reply that were not taken ({count})',
+      hint: 'Open the photo and check it. If it is the right receipt, take it: the transfer is marked sent and the bot answers in the group.',
+      accept: 'Take as receipt',
+      dismiss: 'Dismiss',
+      taken: 'Receipt taken',
+      gone: 'That photo is no longer waiting',
+      verdict: {
+        FAILED: 'An error screen or an unfinished transfer',
+        NOT_A_RECEIPT: 'Not a transfer receipt',
+        OTHER_TRANSFER: 'To another account',
+        OVER_AMOUNT: 'For more than asked',
+        DUP_REFERENCE: 'A transaction number used for another transfer',
+      },
+    },
     unforward: 'Take back the forward',
     unforwardTitle: 'Take back this transfer’s forward?',
     unforwardHint: 'It waits again as though it had never been forwarded, and can be forwarded anew.',

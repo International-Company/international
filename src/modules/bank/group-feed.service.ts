@@ -526,6 +526,8 @@ export async function media(id: string, actor: Actor) {
           prisma.groupReply.count({ where: { mediaId: id } }),
           prisma.bankRequest.count({ where: { receiptId: id } }),
           prisma.tiktokWithdrawal.count({ where: { receiptId: id } }),
+          // A photo answering a transfer that was not taken: shown under it to be looked at.
+          prisma.receiptRejection.count({ where: { mediaId: id } }),
         ])
       ).some((count) => count > 0)
     : false;

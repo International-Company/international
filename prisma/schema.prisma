@@ -2934,3 +2934,33 @@ model AuditReview {
   @@index([reviewedAt])
   @@map("audit_reviews")
 }
+
+/// A photo sent in reply to a transfer and not taken as its receipt: an error
+/// screen, another account, more than asked, a transaction number already
+/// used. Kept with why, under the transfer on the bank desk, so a person
+/// can look at it and take it after all — nothing is turned away unseen.
+model ReceiptRejection {
+  id         String @id @default(cuid())
+  kind       String /// deal | request | tiktok
+  refId      String
+  chat       String
+  waId       String
+  quotedWaId String
+  mediaId    String
+  /// FAILED | NOT_A_RECEIPT | OTHER_TRANSFER | OVER_AMOUNT | DUP_REFERENCE
+  verdict    String
+  reason     String?
+  account    String?
+  amount     String?
+  reference  String?
+  senderName String?
+  status      String    @default("OPEN") /// OPEN | ACCEPTED | DISMISSED
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([kind, refId])
+  @@index([chat, waId])
+  @@index([status, createdAt])
+  @@map("receipt_rejections")
+}

@@ -304,19 +304,34 @@ async function transferGroup(chat: string): Promise<boolean> {
  */
 /**
  * The bot's own answer under a transfer — the receipt it carried there, the
- * number and "تم التحويل" under it — is never a receipt of its own: by the id
- * it went with, or, sent before a restart, by its words.
+ * number and "تم التحويل" under it — is never a receipt of its own: known by
+ * the id every picture the bot sends goes with. Not by its words: a person
+ * sending the receipt from the office's own phone writes "تم التحويل" too,
+ * and that receipt was being dropped.
  */
-const BOT_WORDS = /تم التحويل|تم تحويل دفعة/;
-const fromBot = (sighting: GroupSighting) =>
-  sighting.fromMe && (sentByBot(sighting.waId) || BOT_WORDS.test(sighting.text ?? ''));
+const fromBot = (sighting: GroupSighting) => sighting.fromMe && sentByBot(sighting.waId);
+
+/** A picture, sent as a photo or as a file (as HD photos and some bank apps send them). */
+const isPicture = (sighting: GroupSighting) => sighting.mediaKind === 'image' || sighting.mediaKind === 'document';
+
+/** The photo, fetched once more if the first try failed: a receipt is not lost to one bad download. */
+async function fetchPhoto(sighting: GroupSighting): Promise<Photo | null> {
+  if (!sighting.download) return null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const file = await sighting.download().catch(() => null);
+    if (file) return file.mimeType.startsWith('image/') ? file : null;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  log.warn('A photo answering a transfer could not be downloaded');
+  return null;
+}
 
 async function onReply(sighting: GroupSighting): Promise<void> {
-  if (!sighting.quoted || sighting.mediaKind !== 'image' || !sighting.download) return;
+  if (!sighting.quoted || !isPicture(sighting) || !sighting.download) return;
   if (fromBot(sighting)) return;
   if (!(await transferGroup(sighting.chat))) return;
-  const file = await sighting.download().catch(() => null);
-  if (!file || !file.mimeType.startsWith('image/')) return;
+  const file = await fetchPhoto(sighting);
+  if (!file) return;
   await takeReceipt(sighting, sighting.quoted, file);
 }
 
@@ -344,7 +359,7 @@ function sameAccount(a: string | null | undefined, b: string | null | undefined)
 const LOOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
-  if (sighting.quoted || sighting.fromMe || sighting.mediaKind !== 'image' || !sighting.download) return;
+  if (sighting.quoted || sighting.fromMe || !isPicture(sighting) || !sighting.download) return;
   const bank = await bankGroup();
   // In the transfers group itself a photo is a request's or nobody's: only the groups passed on to.
   if (!bank || bank.id === sighting.chat) return;
@@ -364,8 +379,8 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   }
   if (waiting.size === 0) return;
 
-  const file = await sighting.download().catch(() => null);
-  if (!file || !file.mimeType.startsWith('image/')) return;
+  const file = await fetchPhoto(sighting);
+  if (!file) return;
   const reading = await readReceiptPhoto(file);
   if (!reading.available || (!reading.account && !reading.amount)) return;
 
@@ -407,6 +422,62 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
 function groupWord(sighting: GroupSighting): string {
   const name = sighting.name?.trim();
   return name ? ` (من ${name})` : '';
+}
+
+/**
+ * A photo answering a transfer that was not taken: kept, with why, under the
+ * transfer on the desk — where a person can look and take it after all. The
+ * group is told nothing; the desk is told in the system's bell.
+ */
+async function keepRejected(
+  sighting: GroupSighting,
+  quoted: string,
+  file: Photo,
+  found: Found,
+  why: { verdict: string; reason?: string | null; account?: string | null; amount?: string | null; reference?: string | null },
+): Promise<void> {
+  try {
+    const again = await prisma.receiptRejection.findFirst({ where: { chat: sighting.chat, waId: sighting.waId }, select: { id: true } });
+    if (again) return;
+    const kept = await keepMedia(file, null);
+    if (!kept) return;
+    await prisma.receiptRejection.create({
+      data: {
+        kind: found.kind,
+        refId: found.id,
+        chat: sighting.chat,
+        waId: sighting.waId,
+        quotedWaId: quoted,
+        mediaId: kept.id,
+        verdict: why.verdict,
+        reason: why.reason ?? null,
+        account: why.account ?? null,
+        amount: why.amount ?? null,
+        reference: why.reference ?? null,
+        senderName: sighting.name?.trim() || (sighting.phone ? `+${sighting.phone.split('@')[0]}` : null),
+      },
+    });
+    // The ones not already alerted: the desk told in the bell, never in the group.
+    if (why.verdict === 'FAILED' || why.verdict === 'NOT_A_RECEIPT') {
+      const notifications = await import('@/modules/notifications/notifications.service');
+      const name = await transferName(found.kind, found.id);
+      const input = {
+        severity: 'WARNING' as const,
+        eventKey: 'bank.receiptRejected',
+        module: 'bank',
+        titleEn: 'A photo answering a transfer was not taken as its receipt',
+        titleAr: 'صورة رُدّ بها على حركة ولم تُقبل كإشعار',
+        bodyEn: `${name}: ${why.reason ?? why.verdict}`,
+        bodyAr: `${name}${groupWord(sighting)}: ${why.reason ?? 'ليست إشعار تحويل ناجح'}. افتح الحركة لتراها وتعتمدها إن كانت صحيحة.`,
+        entityType: 'ReceiptRejection',
+        entityId: `${sighting.chat}|${sighting.waId}`,
+        link: '/bank',
+      };
+      await notifications.notify(input, { permission: 'bank.execute' }).catch(() => undefined);
+    }
+  } catch (error) {
+    log.warn('Could not keep a refused receipt', { error });
+  }
 }
 
 /** A photo taken as the receipt of the message it answers — quoted, or matched. */
@@ -460,6 +531,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         bodyAr: `الإشعار المرسل ردّاً على ${name}${where} محوَّل إلى ${judged.account ?? 'رقم آخر'}، والمطلوب ${target?.account ?? '—'}. لم تُعلَّم الحركة منفّذة.`,
         photo: file,
       });
+      await keepRejected(sighting, quoted, file, found, { verdict: 'OTHER_TRANSFER', reason: `محوَّل إلى ${judged.account ?? 'رقم آخر'}`, account: judged.account, amount: judged.amount, reference: judged.reference });
       return;
     }
     // Anything else that is not a completed transfer is left alone, without a word.
@@ -469,6 +541,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         verdict: judged.verdict,
         reason: judged.reason,
       });
+      await keepRejected(sighting, quoted, file, found, { verdict: judged.verdict, reason: judged.reason, account: judged.account, amount: judged.amount, reference: judged.reference });
       return;
     }
 
@@ -483,6 +556,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
           bodyAr: `الإشعار المرسل ردّاً على ${name}${where} بمبلغ ${read} ${target?.currency ?? ''}، والمطلوب ${asked}. لم تُعلَّم الحركة منفّذة.`,
           photo: file,
         });
+        await keepRejected(sighting, quoted, file, found, { verdict: 'OVER_AMOUNT', reason: `بمبلغ ${read} والمطلوب ${asked}`, account: judged.account, amount: judged.amount, reference: judged.reference });
         return;
       }
       // The same transaction, photographed again for another transfer: refused, and said.
@@ -496,11 +570,24 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
           bodyAr: `الإشعار المرسل ردّاً على ${name}${where} يحمل رقم العملية ${reference}، وهو مستخدم مسبقاً لـ ${await transferName(sameTransaction.kind, sameTransaction.refId)}. لم تُعلَّم الحركة منفّذة.`,
           photo: file,
         });
+        await keepRejected(sighting, quoted, file, found, { verdict: 'DUP_REFERENCE', reason: `رقم العملية ${reference} مستخدم لحركة أخرى`, account: judged.account, amount: judged.amount, reference });
         return;
       }
     }
   }
 
+  await takeAccepted(sighting, quoted, file, found, reference);
+}
+
+/** A receipt taken — by the reader, or by a person at the desk: kept, added, and the transfer closed as it covers it. */
+async function takeAccepted(
+  sighting: Pick<GroupSighting, 'chat' | 'waId' | 'name' | 'phone' | 'fromMe'>,
+  quoted: string,
+  file: Photo,
+  found: Found | null,
+  reference: string | null,
+  by?: { actorId: string; who: string },
+): Promise<boolean> {
   const kept = await keepMedia(file, null);
   if (kept) {
     await prisma.groupReply
@@ -509,10 +596,14 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         if (error?.code !== 'P2002') throw error;
       });
   }
-  if (!found) return;
-  const added = await addReceipt(found.kind, found.id, file, { sourceKey: `${sighting.chat}|${sighting.waId}`, reference });
-  if (!added) return;
-  log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind });
+  if (!found) return false;
+  const added = await addReceipt(found.kind, found.id, file, {
+    sourceKey: `${sighting.chat}|${sighting.waId}`,
+    reference,
+    ...(by ? { actorId: by.actorId } : {}),
+  });
+  if (!added) return false;
+  log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind, byHand: Boolean(by) });
 
   /*
    * Paid in parts: the receipt is read before it closes anything. One sent in
@@ -529,25 +620,76 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
   if (await hasPartBefore(found.kind, found.id, added)) {
     log.info('A part of a transfer came from a group; the desk closes it');
     if (elsewhere) await relayReceipt(found.kind, found.id, file, true);
-    return;
+    return true;
   }
   const cover = found.waiting ? await coverOf(found.kind, found.id, added) : null;
   if (cover === 'short') {
     log.info('A receipt from a group covers only part of its transfer; left open');
     if (elsewhere) await relayReceipt(found.kind, found.id, file, true);
-    return;
+    return true;
   }
   if (!found.waiting) {
     if (elsewhere) await relayReceipt(found.kind, found.id, file, false);
-    return;
+    return true;
   }
 
   // The bank's receipt is the transfer done: sent, without waiting on a 👍.
   const who =
+    by?.who ||
     sighting.name?.trim() ||
     (sighting.phone ? `+${sighting.phone.split('@')[0]}` : null) ||
     (sighting.fromMe ? 'المكتب' : 'واتساب');
   await markDone(found, who, '📎', sighting.chat);
+  return true;
+}
+
+/** The refused photos under a transfer, the latest first. */
+export async function rejectedFor(kind: string, refId: string) {
+  const rows = await prisma.receiptRejection.findMany({
+    where: { kind, refId, status: 'OPEN' },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    mediaId: row.mediaId,
+    verdict: row.verdict,
+    reason: row.reason,
+    account: row.account,
+    amount: row.amount,
+    reference: row.reference,
+    senderName: row.senderName,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * A person at the desk looked at a refused photo and takes it: it becomes the
+ * transfer's receipt as though the reader had, the group answered and the
+ * transfer closed as it covers it. Or puts it aside, for good.
+ */
+export async function decideRejected(id: string, action: 'ACCEPT' | 'DISMISS', actor: { id: string; name: string }) {
+  const row = await prisma.receiptRejection.findUnique({ where: { id } });
+  if (!row || row.status !== 'OPEN') return { ok: false };
+  if (action === 'DISMISS') {
+    await prisma.receiptRejection.update({ where: { id }, data: { status: 'DISMISSED', decidedById: actor.id, decidedAt: new Date() } });
+    return { ok: true };
+  }
+  const media = await prisma.chatImage.findUnique({ where: { id: row.mediaId }, select: { data: true, mimeType: true } });
+  if (!media) return { ok: false };
+  const found = await transferOf({ chat: row.chat, waId: row.quotedWaId });
+  if (!found || found.kind !== row.kind || found.id !== row.refId) return { ok: false };
+  await prisma.receiptRejection.update({ where: { id }, data: { status: 'ACCEPTED', decidedById: actor.id, decidedAt: new Date() } });
+  await takeAccepted(
+    { chat: row.chat, waId: row.waId, name: row.senderName, phone: null, fromMe: false },
+    row.quotedWaId,
+    { bytes: Buffer.from(media.data), mimeType: media.mimeType },
+    found,
+    row.reference,
+    { actorId: actor.id, who: actor.name },
+  );
+  log.info('A refused receipt was taken by hand', { kind: row.kind });
+  return { ok: true };
 }
 
 let registered = false;

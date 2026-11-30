@@ -12,6 +12,7 @@ import { Money } from '@/ui/display';
 import { cn } from '@/ui/utils';
 import { PartsBar } from './parts';
 import { Lightbox } from '../manage/inbox/chat-ui';
+import { RejectedPhotos } from './rejected-photos';
 
 interface Receipt {
   id: string;
@@ -71,6 +72,8 @@ export function ReceiptsPanel({
   const [removing, setRemoving] = useState<Receipt | null>(null);
   /** A receipt opened over everything. */
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Bumped when a refused photo is taken: the receipts are asked again. */
+  const [taken, setTaken] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
 
   const failure = useCallback(
@@ -87,7 +90,7 @@ export function ReceiptsPanel({
       .get<Receipt[]>(`/api/bank/receipts?kind=${kind}&id=${encodeURIComponent(id)}`)
       .then(setReceipts)
       .catch(() => setReceipts([]));
-  }, [kind, id, version]);
+  }, [kind, id, version, taken]);
 
   // What each receipt shows was sent, and what is left.
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -394,6 +397,17 @@ export function ReceiptsPanel({
           </button>
         </div>
       )}
+
+      <RejectedPhotos
+        kind={kind}
+        id={id}
+        version={version + taken}
+        onView={setViewing}
+        onTaken={() => {
+          setTaken((value) => value + 1);
+          onChanged?.();
+        }}
+      />
 
       <Lightbox src={viewing} onClose={() => setViewing(null)} label={t('bankReceipts.title')} />
 

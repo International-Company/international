@@ -41,13 +41,14 @@ export async function checkLateTransfers(): Promise<number> {
     const found = await transferOf({ chat: entry.sourceChat, waId: entry.sourceWaId }).catch(() => null);
     if (!found?.waiting) continue;
     const late = Math.round((Date.now() - entry.createdAt.getTime()) / 60_000);
-    await alertManager({
+    // Said once a transfer: only the ones told now are counted.
+    const said = await alertManager({
       key: `late:${found.kind}:${found.id}`,
       titleAr: 'حركة موجّهة متأخرة',
       bodyAr: `${await transferName(found.kind, found.id)} موجّهة إلى ${entry.targetName ?? 'مجموعة'} منذ ${late} دقيقة ولم يصل إشعارها بعد.`,
       link: '/bank',
     });
-    told += 1;
+    if (said) told += 1;
   }
   if (told) log.info('Late transfers told', { count: told });
   return told;

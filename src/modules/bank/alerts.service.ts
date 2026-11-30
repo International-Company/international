@@ -34,14 +34,15 @@ function jidOf(raw: string): string | null {
   return digits.length >= 10 ? `${digits}@s.whatsapp.net` : null;
 }
 
-export async function alertManager(alert: Alert): Promise<void> {
+/** Said, or not: false when it was said already, or could not be. */
+export async function alertManager(alert: Alert): Promise<boolean> {
   try {
     // Said already: once is enough.
     const said = await prisma.notification.findFirst({
       where: { eventKey: EVENT, entityId: alert.key },
       select: { id: true },
     });
-    if (said) return;
+    if (said) return false;
 
     const executor = (await settings.getString(BANK_EXECUTOR_SETTING)).trim();
     const input = {
@@ -63,9 +64,9 @@ export async function alertManager(alert: Alert): Promise<void> {
       .split(',')
       .map((entry) => jidOf(entry))
       .filter((jid): jid is string => Boolean(jid));
-    if (numbers.length === 0 || !(await settings.getBoolean('whatsapp.enabled'))) return;
+    if (numbers.length === 0 || !(await settings.getBoolean('whatsapp.enabled'))) return true;
     const { isLinked, sendImage, sendText } = await import('@/modules/whatsapp/whatsapp.service');
-    if (!isLinked()) return;
+    if (!isLinked()) return true;
     const text = `🚨 *${alert.titleAr}*\n\n${alert.bodyAr}`;
     for (const jid of numbers) {
       await (alert.photo
@@ -73,7 +74,9 @@ export async function alertManager(alert: Alert): Promise<void> {
         : sendText(jid, text)
       ).catch((error) => log.warn('Could not send an alert on WhatsApp', { error }));
     }
+    return true;
   } catch (error) {
     log.warn('Could not raise an alert', { error });
+    return false;
   }
 }
