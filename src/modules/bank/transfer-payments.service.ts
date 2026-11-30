@@ -125,6 +125,19 @@ export function syncPayments(kind: ReceiptKind, id: string): Promise<void> {
       prisma.transferPayment.findMany({ where: { kind, refId: id } }),
     ]);
     const ids = new Set(receipts.map((receipt) => receipt.id));
+    // One row a receipt: a second, written alongside the first, is removed — a person's sum before a read one.
+    const rank: Record<string, number> = { EDITED: 0, READ: 1, UNREAD: 2, READING: 3 };
+    const best = new Map<string, (typeof rows)[number]>();
+    const twins: string[] = [];
+    for (const row of [...rows].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || a.createdAt.getTime() - b.createdAt.getTime())) {
+      if (best.has(row.receiptId)) twins.push(row.id);
+      else best.set(row.receiptId, row);
+    }
+    if (twins.length) {
+      await prisma.transferPayment.deleteMany({ where: { id: { in: twins } } });
+      log.warn('Payments written twice for one receipt were made one', { count: twins.length });
+      rows.splice(0, rows.length, ...best.values());
+    }
     // A part settled by hand has no receipt: it stays.
     const gone = rows.filter((row) => !row.receiptId.startsWith('manual:') && !ids.has(row.receiptId));
     if (gone.length) await prisma.transferPayment.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
@@ -149,6 +162,24 @@ export function syncPayments(kind: ReceiptKind, id: string): Promise<void> {
  * its payment at once, so closing the transfer waits on no second reading.
  */
 export async function notePaymentRead(
+  kind: ReceiptKind,
+  id: string,
+  receiptId: string,
+  reading: { amount: string | null; account?: string | null; currency?: string | null },
+): Promise<void> {
+  const key = `${kind}:${id}`;
+  // After any look at this transfer's receipts already running, and holding off the next one meanwhile.
+  while (syncing.has(key)) await syncing.get(key)!.catch(() => undefined);
+  const work = writeRead(kind, id, receiptId, reading);
+  syncing.set(key, work);
+  try {
+    await work;
+  } finally {
+    if (syncing.get(key) === work) syncing.delete(key);
+  }
+}
+
+async function writeRead(
   kind: ReceiptKind,
   id: string,
   receiptId: string,
@@ -205,8 +236,16 @@ export function leftOf(total: bigint, paid: bigint): bigint {
 }
 
 /** What the payments add up to, counted in the transfer's money: one in other money is not added. */
-function paidOf(rows: { amount: bigint | null; currency: string | null }[], currency: string) {
-  return rows.reduce((sum, row) => (row.amount && (!row.currency || row.currency === currency) ? sum + row.amount : sum), 0n);
+export function paidOf(rows: { amount: bigint | null; currency: string | null; receiptId?: string }[], currency: string) {
+  // One receipt is one payment: a second row for it (two writers at once) is never added again.
+  const counted = new Set<string>();
+  return rows.reduce((sum, row) => {
+    if (row.receiptId) {
+      if (counted.has(row.receiptId)) return sum;
+      counted.add(row.receiptId);
+    }
+    return row.amount && (!row.currency || row.currency === currency) ? sum + row.amount : sum;
+  }, 0n);
 }
 
 /**
@@ -307,7 +346,7 @@ export async function paidSoFar(lines: { kind: ReceiptKind; id: string; currency
   if (lines.length === 0) return paid;
   const rows = await prisma.transferPayment.findMany({
     where: { OR: lines.map((line) => ({ kind: line.kind, refId: line.id })), amount: { not: null } },
-    select: { kind: true, refId: true, amount: true, currency: true },
+    select: { kind: true, refId: true, amount: true, currency: true, receiptId: true },
   });
   for (const line of lines) {
     const sum = paidOf(rows.filter((row) => row.kind === line.kind && row.refId === line.id), line.currency);
