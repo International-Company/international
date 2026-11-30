@@ -123,6 +123,8 @@ const ar: Dictionary = {
   },
 
   nav: {
+    tuck: 'إخفاء القائمة',
+    untuck: 'إظهار القائمة',
     privateBot: 'بوت الرقم الخاص',
     inbox: 'واتساب العملاء',
     remittanceBoard: 'لوحة الحوالات',

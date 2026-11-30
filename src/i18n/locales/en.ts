@@ -121,6 +121,8 @@ const en = {
   },
 
   nav: {
+    tuck: 'Hide the menu',
+    untuck: 'Show the menu',
     privateBot: 'Private number bot',
     inbox: 'Customer WhatsApp',
     remittanceBoard: 'Remittance board',

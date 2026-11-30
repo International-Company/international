@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -69,6 +69,8 @@ export function AppShell({
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  /** Put away altogether on a computer, the page given its whole width; a tab at the edge brings it back. */
+  const [tucked, setTucked] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -80,7 +82,38 @@ export function AppShell({
   // lives in localStorage rather than on the user profile.
   useEffect(() => {
     setCollapsed(localStorage.getItem('ifms.sidebar') === 'collapsed');
+    setTucked(localStorage.getItem('ifms.sidebarTucked') === '1');
   }, []);
+
+  const tuck = useCallback((next: boolean) => {
+    setTucked(next);
+    try {
+      localStorage.setItem('ifms.sidebarTucked', next ? '1' : '0');
+    } catch {
+      // Not remembered: this visit still keeps it.
+    }
+  }, []);
+
+  /*
+   * On a phone the open menu is swiped back to its edge with a finger, as
+   * messaging apps let it be: a sideways stroke toward the edge it came from
+   * closes it; an up-and-down one is left to scroll.
+   */
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (event: React.TouchEvent) => {
+    const touch = event.touches[0];
+    swipe.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  };
+  const onTouchEnd = (event: React.TouchEvent) => {
+    const start = swipe.current;
+    const touch = event.changedTouches[0];
+    swipe.current = null;
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const towardEdge = isRtl ? dx > 0 : dx < 0;
+    if (towardEdge && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) setMobileOpen(false);
+  };
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((current) => {
@@ -154,8 +187,10 @@ export function AppShell({
           // reclaim it, because a fixed element's containing block is the
           // viewport. The result was a page that could be dragged sideways to
           // reveal a menu that was supposed to be shut.
-          mobileOpen ? 'flex animate-in' : 'hidden lg:flex',
+          mobileOpen ? 'flex animate-in' : cn('hidden', !tucked && 'lg:flex'),
         )}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
       >
         <div className="flex h-14 items-center gap-2.5 border-b border-border-base px-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- the emblem
@@ -181,6 +216,17 @@ export function AppShell({
           >
             <X className="size-4" />
           </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => tuck(true)}
+              className="ms-auto hidden size-7 place-items-center rounded-lg text-content-tertiary ring-1 ring-border-subtle transition hover:bg-surface-hover hover:text-content lg:grid"
+              aria-label={t('nav.tuck')}
+              title={t('nav.tuck')}
+            >
+              <ChevronsRight className="size-4 rtl:rotate-0 ltr:rotate-180" />
+            </button>
+          )}
         </div>
 
         {/*
@@ -237,9 +283,20 @@ export function AppShell({
       <div
         className={cn(
           'flex min-w-0 flex-1 flex-col pt-8 transition-[padding] duration-200',
-          collapsed ? 'lg:ps-16' : 'lg:ps-60',
+          tucked ? 'lg:ps-0' : collapsed ? 'lg:ps-16' : 'lg:ps-60',
         )}
       >
+        {tucked && (
+          <button
+            type="button"
+            onClick={() => tuck(false)}
+            className="fixed start-0 top-1/2 z-40 hidden h-16 w-5 -translate-y-1/2 place-items-center rounded-e-xl bg-primary text-white shadow-lg transition-[width] hover:w-7 lg:grid"
+            aria-label={t('nav.untuck')}
+            title={t('nav.untuck')}
+          >
+            <ChevronsLeft className="size-3.5 rtl:rotate-0 ltr:rotate-180" />
+          </button>
+        )}
         <header className="sticky top-8 z-20 flex h-14 items-center gap-2 border-b border-border-base bg-surface/95 px-3 backdrop-blur sm:px-4">
           <button
             type="button"
