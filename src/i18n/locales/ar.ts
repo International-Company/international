@@ -907,6 +907,7 @@ const ar: Dictionary = {
     backToToday: 'العودة لحركات اليوم',
   },
   bankArchive: {
+    last90: 'آخر 90 يوماً',
     view: { list: 'قائمة', photos: 'صور' },
     today: 'اليوم',
     yesterday: 'أمس',

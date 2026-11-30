@@ -25,6 +25,7 @@ export function SearchTypeahead<T>({
   local,
   remote,
   className,
+  boxClassName,
 }: {
   /** What the page's list is filtered by. */
   applied: string;
@@ -42,6 +43,8 @@ export function SearchTypeahead<T>({
   /** Every record, from the server: asked a moment after the typing stops. */
   remote?: { fetch: (term: string) => Promise<T[]>; label: string; limit?: number; min?: number };
   className?: string;
+  /** The box itself, where the page around it calls for another look. */
+  boxClassName?: string;
 }) {
   const { t } = useLocale();
   const [text, setText] = useState(applied);
@@ -171,6 +174,7 @@ export function SearchTypeahead<T>({
         className={cn(
           'flex h-10 w-full items-center gap-2 rounded-xl bg-surface-sunken px-3 ring-1 transition',
           open ? 'bg-surface ring-2 ring-primary/50 shadow-sm' : 'ring-border-subtle',
+          boxClassName,
         )}
       >
         <Search className="size-4 shrink-0 text-content-tertiary" />

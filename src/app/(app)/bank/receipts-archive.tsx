@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarDays,
@@ -29,6 +29,25 @@ import { EmptyState, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { Lightbox } from '../manage/inbox/chat-ui';
+import { SearchTypeahead } from '@/ui/search-typeahead';
+import { Marked } from '@/ui/marked';
+import { typedDigits, wordsMatch } from '@/lib/arabic-search';
+
+/** A receipt on the screen answering what was typed: any name or number on it, however it is spelt. */
+function receiptMatches(item: Item, term: string): boolean {
+  const digits = typedDigits(term);
+  if (digits) {
+    const sums = [item.transfer.amount, item.read.amount].filter(Boolean).map((value) => String(Number(value)));
+    if (sums.includes(String(Number(term.replace(/[^\d.]/g, ''))))) return true;
+    return [item.transfer.account, item.read.account, item.transfer.reference, item.read.reference].some((value) =>
+      (value ?? '').replace(/\D/g, '').includes(digits),
+    );
+  }
+  return wordsMatch(
+    [item.transfer.name, item.origin.by, item.origin.group, item.transfer.bank, item.transfer.reference, item.read.reference].filter(Boolean).join(' '),
+    term,
+  );
+}
 import { DateRangePicker, keyOf, type DayRange } from '@/ui/date-range-picker';
 
 type Kind = 'deal' | 'request' | 'tiktok';
@@ -118,7 +137,6 @@ export function ReceiptsArchive() {
   const to = days.to ?? hebronDay(0);
   const [category, setCategory] = useState<Category | null>(null);
   const [source, setSource] = useState<'group' | 'desk' | null>(null);
-  const [query, setQuery] = useState('');
   const [asked, setAsked] = useState('');
   const [limit, setLimit] = useState(60);
   const [data, setData] = useState<Result | null>(null);
@@ -144,18 +162,19 @@ export function ReceiptsArchive() {
   const [viewing, setViewing] = useState<string | null>(null);
   /** Answers already had, by what was asked: going back to one is instant. */
   const cache = useRef(new Map<string, Result>());
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      setAsked(query.trim());
-      setLimit(60);
-    }, 250);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, [query]);
+  /** The list filtered by a search, when the box is asked to show everything found. */
+  const applySearch = useCallback((term: string) => {
+    setAsked(term.trim());
+    setLimit(60);
+  }, []);
+  /** Every receipt of the last three months, by what was typed: the first few, for the box's results. */
+  const findRemote = useCallback(
+    (term: string) =>
+      api
+        .get<Result>(`/api/bank/receipts/archive?${new URLSearchParams({ from: hebronDay(-89), to: hebronDay(0), q: term, limit: '8' }).toString()}`)
+        .then((found) => found.items),
+    [],
+  );
 
   const key = useMemo(() => {
     const params = new URLSearchParams({ from, to, limit: String(limit) });
@@ -249,26 +268,40 @@ export function ReceiptsArchive() {
         </div>
 
         <div className="relative flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('bankArchive.search')}
-              className="h-10 w-full rounded-xl bg-white ps-9 pe-9 text-sm text-gray-900 shadow-sm outline-none ring-1 ring-white/60 focus:ring-2 focus:ring-white"
-            />
-            {loading && <span className="absolute end-9 top-1/2 size-3 -translate-y-1/2 animate-spin rounded-full border-2 border-[#2563eb] border-t-transparent" />}
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label={t('common.cancel')}
-                className="absolute end-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
-              >
-                <X className="size-4" />
-              </button>
+          <SearchTypeahead<Item>
+            applied={asked}
+            onApply={applySearch}
+            onOpen={openItem}
+            placeholder={t('bankArchive.search')}
+            recentKey="ifms.bankArchive.recentSearches"
+            keyOf={(item) => `${item.kind}:${item.id}`}
+            local={{ items: data?.items ?? [], match: receiptMatches, label: t('typeahead.onScreen') }}
+            remote={{ fetch: findRemote, label: t('bankArchive.last90') }}
+            className="flex-1 text-content"
+            boxClassName="bg-white text-gray-900 shadow-sm ring-white/60"
+            render={(item, term) => (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={item.thumb} alt="" loading="lazy" className="size-11 shrink-0 rounded-lg object-cover ring-1 ring-border-subtle" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <Marked text={item.transfer.name ?? '—'} query={term} className="truncate text-sm font-bold" />
+                    <KindChip category={item.category} />
+                  </span>
+                  <span className="block truncate text-xs text-content-secondary">
+                    {item.transfer.account && <Marked text={item.transfer.account} query={term} className="font-mono" />}
+                    {item.transfer.bank && <span className="text-content-tertiary"> · {item.transfer.bank}</span>}
+                  </span>
+                </span>
+                <span className="shrink-0 space-y-0.5 text-end">
+                  <span className="block text-sm font-black tabular-nums" dir="ltr">
+                    {money(item.transfer.amount, item.transfer.currency)}
+                  </span>
+                  <StatusMark sent={item.sent} />
+                </span>
+              </>
             )}
-          </div>
+          />
           <div className="rounded-xl bg-white text-gray-900 shadow-sm">
             <DateRangePicker
               value={days}

@@ -905,6 +905,7 @@ const en = {
     backToToday: 'Back to today',
   },
   bankArchive: {
+    last90: 'Last 90 days',
     view: { list: 'List', photos: 'Photos' },
     today: 'Today',
     yesterday: 'Yesterday',
