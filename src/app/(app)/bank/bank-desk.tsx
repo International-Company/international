@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Ban, BarChart3, MessagesSquare, Workflow, X } from 'lucide-react';
+import { Activity, Ban, BarChart3, Images, MessagesSquare, Workflow, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { cn } from '@/ui/utils';
@@ -13,6 +13,7 @@ import { MarkSentDialog } from './mark-sent-dialog';
 import { TrackView } from './track-view';
 import { CancelledView } from './cancelled-view';
 import { PerformanceView } from './performance/performance-view';
+import { ReceiptsArchive } from './receipts-archive';
 import { keyOf, type Line } from './desk-types';
 
 /**
@@ -25,7 +26,7 @@ import { keyOf, type Line } from './desk-types';
  */
 export function BankDesk({ canSendReport = false }: { canSendReport?: boolean }) {
   const { t } = useLocale();
-  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'cancelled' | 'performance'>('work');
+  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'cancelled' | 'performance' | 'receipts'>('work');
   // Opened on a tab by the link: the evening report's opens the groups' performance.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('tab') === 'performance') setMode('performance');
@@ -117,6 +118,7 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
             { key: 'track', icon: <Activity className="size-4" />, label: t('bankTrack.tab') },
             { key: 'watch', icon: <MessagesSquare className="size-4" />, label: t('bankDesk.watchTab') },
             { key: 'cancelled', icon: <Ban className="size-4" />, label: t('bankCancelled.tab') },
+            { key: 'receipts', icon: <Images className="size-4" />, label: t('bankArchive.tab') },
             { key: 'performance', icon: <BarChart3 className="size-4" />, label: t('groupPerf.tab') },
           ] as const
         ).map((option) => (
@@ -139,7 +141,9 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
         ))}
       </div>
 
-      {mode === 'performance' ? (
+      {mode === 'receipts' ? (
+        <ReceiptsArchive />
+      ) : mode === 'performance' ? (
         <PerformanceView canSend={canSendReport} />
       ) : mode === 'cancelled' ? (
         <CancelledView />

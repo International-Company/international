@@ -890,6 +890,23 @@ const en = {
     sentMany: '{count} transfers marked done',
     backToToday: 'Back to today',
   },
+  bankArchive: {
+    tab: 'Bank receipts',
+    title: 'Bank receipts',
+    subtitle: 'Every transfer receipt attached to a transfer, in one place. Search by name, account, sum or transfer number.',
+    period: { 1: 'Today', 7: '7 days', 30: '30 days', 90: '90 days' },
+    search: 'Search: beneficiary, account or phone, sum, transfer or receipt number',
+    count: '{count} receipts',
+    found: '{count} found (last 90 days)',
+    empty: 'No receipts in this period',
+    noMatch: 'No receipt matches',
+    fromGroup: 'From a group',
+    readAs: 'On the receipt: {amount}',
+    receiptNumber: 'Transaction number on the receipt',
+    copied: 'Account copied',
+    more: 'Show more ({count})',
+    narrow: 'Narrow the search to see the rest',
+  },
   bankDesk: {
     rejected: {
       title: 'Photos sent in reply that were not taken ({count})',
