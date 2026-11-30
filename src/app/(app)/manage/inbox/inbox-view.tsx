@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ChevronsLeft,
+  ChevronsRight,
   ArrowLeft,
   BadgeDollarSign,
   ChevronDown,
@@ -422,6 +424,31 @@ function Conversations({
   /** The remittance notices, and the one open beside the conversation. */
   const [noticeRows, setNoticeRows] = useState<NoticeLine[]>([]);
   const [activeNotice, setActiveNoticeRaw] = useState<string | null>(null);
+  /** The list of chats put away by the teller, to give the conversation the room; remembered. */
+  const [listFolded, setListFolded] = useState(false);
+  /** Put away by itself while a remittance is open beside the conversation on a screen without room for three. */
+  const [autoFolded, setAutoFolded] = useState(false);
+  useEffect(() => {
+    try {
+      setListFolded(window.localStorage.getItem('ifms.inbox.listFolded') === '1');
+    } catch {
+      // Not remembered: open, as before.
+    }
+  }, []);
+  // A remittance opened where three columns do not fit: the list steps aside, and comes back when it closes.
+  useEffect(() => {
+    if (activeNotice && window.innerWidth < 1536) setAutoFolded(true);
+    if (!activeNotice) setAutoFolded(false);
+  }, [activeNotice]);
+  const foldList = (folded: boolean) => {
+    setListFolded(folded);
+    setAutoFolded(false);
+    try {
+      window.localStorage.setItem('ifms.inbox.listFolded', folded ? '1' : '0');
+    } catch {
+      // Not remembered: this visit still keeps it.
+    }
+  };
   /** Who the open conversation is with, beside it. */
   const [profileOpen, setProfileOpen] = useState(false);
   const setActiveNotice = (id: string | null) => {
@@ -1184,26 +1211,48 @@ function Conversations({
     .map((entry) => entry.row);
   const archivedUnread = archivedRows.filter((row) => row.unread > 0 || org.marks[row.id]?.markedUnread).length;
 
+  /*
+   * Three columns when a remittance or a customer's file is open: the list, the
+   * conversation and the panel side by side from a laptop's width. Where the
+   * three do not fit, the list steps aside by itself while the panel is open.
+   */
+  const sidePanel = Boolean(activeNotice || (profileOpen && thread));
+  const folded = listFolded || autoFolded;
+  const columns = folded
+    ? `md:grid-cols-[minmax(0,1fr)] ${sidePanel ? 'xl:grid-cols-[minmax(0,1fr)_26rem]' : ''}`
+    : `md:grid-cols-[20rem_minmax(0,1fr)] lg:grid-cols-[21rem_minmax(0,1fr)] ${
+        sidePanel ? 'xl:grid-cols-[19rem_minmax(0,1fr)_24rem] 2xl:grid-cols-[21rem_minmax(0,1fr)_26rem]' : ''
+      }`;
+
   return (
     <div className="space-y-4">
       {header}
-      <div
-        className={`grid gap-4 md:grid-cols-[20rem_minmax(0,1fr)] lg:grid-cols-[21rem_minmax(0,1fr)] ${
-          activeNotice || (profileOpen && thread) ? '2xl:grid-cols-[21rem_minmax(0,1fr)_24rem]' : ''
-        }`}
-      >
+      <div className={`grid gap-4 transition-[grid-template-columns] duration-300 ${columns}`}>
         {/* The list: the whole page on a phone, a column beside the conversation from a tablet. */}
         <Card
-          className={`${selected ? 'hidden' : 'flex'} flex-col overflow-hidden md:flex md:h-[calc(100dvh-13.5rem)] md:min-h-[24rem]`}
+          className={`${selected ? 'hidden' : 'flex'} flex-col overflow-hidden ${folded ? 'md:hidden' : 'md:flex'} md:h-[calc(100dvh-13.5rem)] md:min-h-[24rem]`}
         >
           {listTop}
           <div className="shrink-0 space-y-2 border-b border-border-subtle p-3">
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('inbox.search')}
-              iconStart={<Search className="size-4" />}
-            />
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('inbox.search')}
+                  iconStart={<Search className="size-4" />}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => foldList(true)}
+                aria-label={t('inbox.foldList')}
+                title={t('inbox.foldList')}
+                className="hidden size-10 shrink-0 place-items-center rounded-xl text-content-tertiary ring-1 ring-border-subtle transition hover:bg-surface-sunken hover:text-content md:grid"
+              >
+                <ChevronsRight className="size-4 rtl:rotate-0 ltr:rotate-180" />
+              </button>
+            </div>
             <div className="flex gap-1 overflow-x-auto rounded-xl bg-surface-sunken p-1 text-sm [scrollbar-width:none]">
               {(['people', 'waiting', 'groups', ...(withNotices ? (['notices'] as const) : [])] as const).map((view) => (
                 <button
@@ -1497,8 +1546,19 @@ function Conversations({
 
         {/* The conversation: under the top bar on a phone, beside the list from a tablet. */}
         <Card
-          className={`${selected ? 'flex' : 'hidden md:flex'} h-[calc(100dvh-7.75rem)] min-h-[24rem] flex-col overflow-hidden md:h-[calc(100dvh-13.5rem)]`}
+          className={`${selected ? 'flex' : 'hidden md:flex'} relative h-[calc(100dvh-7.75rem)] min-h-[24rem] flex-col overflow-hidden md:h-[calc(100dvh-13.5rem)]`}
         >
+          {folded && (
+            <button
+              type="button"
+              onClick={() => foldList(false)}
+              aria-label={t('inbox.unfoldList')}
+              title={t('inbox.unfoldList')}
+              className="absolute start-0 top-1/2 z-20 hidden h-14 w-5 -translate-y-1/2 place-items-center rounded-e-xl bg-primary text-white shadow-md transition hover:w-6 md:grid"
+            >
+              <ChevronsLeft className="size-3.5 rtl:rotate-0 ltr:rotate-180" />
+            </button>
+          )}
           {!selected ? (
             <div className="flex flex-1 items-center justify-center p-6">
               <EmptyState title={t('inbox.choose')} />
@@ -2042,14 +2102,14 @@ function Conversations({
         </Card>
         {!activeNotice && profileOpen && thread && scope && (
           // As the notice: a drawer over the page until the screen has room for a third column.
-          <div className="fixed inset-0 z-50 flex justify-end 2xl:static 2xl:z-auto 2xl:block" role="dialog" aria-label={t('inbox.profile.title')}>
+          <div className="fixed inset-0 z-50 flex justify-end xl:static xl:z-auto xl:block" role="dialog" aria-label={t('inbox.profile.title')}>
             <button
               type="button"
               aria-label={t('common.close')}
               onClick={() => setProfileOpen(false)}
-              className="absolute inset-0 bg-black/30 backdrop-blur-[1px] 2xl:hidden"
+              className="absolute inset-0 bg-black/30 backdrop-blur-[1px] xl:hidden"
             />
-            <Card className="relative flex h-full w-full flex-col overflow-hidden rounded-none p-0 pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-lg)] sm:max-w-md 2xl:h-[calc(100dvh-13.5rem)] 2xl:max-w-none 2xl:rounded-2xl 2xl:pb-0 2xl:shadow-none">
+            <Card className="relative flex h-full w-full flex-col overflow-hidden rounded-none p-0 pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-lg)] sm:max-w-md xl:h-[calc(100dvh-13.5rem)] xl:max-w-none xl:rounded-2xl xl:pb-0 xl:shadow-none animate-in">
               <CustomerPanel
                 scope={scope}
                 chatId={thread.id}
@@ -2066,7 +2126,7 @@ function Conversations({
         {activeNotice && (
           // A drawer over the page (above the ticker) until the screen is wide enough for a third column.
           <div
-            className="fixed inset-0 z-50 flex justify-end 2xl:static 2xl:z-auto 2xl:block"
+            className="fixed inset-0 z-50 flex justify-end xl:static xl:z-auto xl:block"
             role="dialog"
             aria-label={t('inbox.notice.tab')}
           >
@@ -2074,9 +2134,9 @@ function Conversations({
               type="button"
               aria-label={t('common.close')}
               onClick={() => setActiveNotice(null)}
-              className="absolute inset-0 bg-black/30 backdrop-blur-[1px] 2xl:hidden"
+              className="absolute inset-0 bg-black/30 backdrop-blur-[1px] xl:hidden"
             />
-            <Card className="relative flex h-full w-full flex-col overflow-hidden rounded-none p-0 pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-lg)] sm:max-w-md 2xl:h-[calc(100dvh-13.5rem)] 2xl:max-w-none 2xl:rounded-2xl 2xl:pb-0 2xl:shadow-none">
+            <Card className="relative flex h-full w-full flex-col overflow-hidden rounded-none p-0 pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-lg)] sm:max-w-md xl:h-[calc(100dvh-13.5rem)] xl:max-w-none xl:rounded-2xl xl:pb-0 xl:shadow-none animate-in">
               <NoticePanel
                 noticeId={activeNotice}
                 photos={

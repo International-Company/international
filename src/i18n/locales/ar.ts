@@ -1150,6 +1150,8 @@ const ar: Dictionary = {
     emptyBody: 'لرؤية حركات يوم سابق، اختر اليوم من زر التاريخ أعلاه.',
   },
   inbox: {
+    foldList: 'إخفاء القائمة',
+    unfoldList: 'إظهار القائمة',
     notice: {
       tab: 'الحوالات',
       take: 'إشعار حوالة',

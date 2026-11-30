@@ -1148,6 +1148,8 @@ const en = {
     emptyBody: 'To see an earlier day, pick it from the date button above.',
   },
   inbox: {
+    foldList: 'Hide the list',
+    unfoldList: 'Show the list',
     notice: {
       tab: 'Remittances',
       take: 'Remittance notice',
