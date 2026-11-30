@@ -27,6 +27,7 @@ import { cn } from '@/ui/utils';
 import { BankMark, lateness } from './bank-view';
 import { clockOf, dayKey, dayLabel } from './days';
 import { keyOf, plainFigure, stateOf, type Desk, type Line, type LineState } from './desk-types';
+import { DeskSearch, lineMatches } from './desk-search';
 import { GroupsMenu, type GroupFigure } from './groups-menu';
 import { STATE_STYLE } from './transfer-detail';
 import type { Group } from './forward-panel';
@@ -147,10 +148,9 @@ export function BankTable({
     return () => clearInterval(timer);
   }, []);
 
-  // A search a moment after the typing stops: every day, whatever day is chosen.
+  // A search asked to be shown in the list: every day, whatever day is chosen.
   useEffect(() => {
-    const timer = setTimeout(() => setSearched(query.trim().length >= 2 ? query.trim() : ''), 400);
-    return () => clearTimeout(timer);
+    setSearched(query.trim().length >= 2 ? query.trim() : '');
   }, [query]);
 
   const load = useCallback(async () => {
@@ -326,8 +326,7 @@ export function BankTable({
     return [...totals.entries()].sort((a, b) => b[1] - a[1]);
   }, [everything]);
 
-  const needle = query.trim().toLowerCase();
-  const digits = needle.replace(/\D/g, '');
+  const needle = query.trim();
   const rows = (show === 'remain' ? (remains ?? []).filter((line) => remainingOf(line.amount, line.paid) > 0n) : everything)
     .filter((line) => show === 'remain' || SHOWN[show].includes(stateOf(line)) && (show !== 'partial' || Boolean(line.paid)) && (show !== 'short' || remainingOf(line.amount, line.paid) > 0n && Boolean(line.paid)))
     .filter((line) => show !== 'unsorted' || unsorted(line))
@@ -335,12 +334,8 @@ export function BankTable({
     .filter((line) => (show === 'wallet' ? inWallet(line) : show === 'waiting' || show === 'forwarded' ? !inWallet(line) : true))
     .filter((line) => !channel || (line.channel ?? '—') === channel)
     .filter((line) => !group || (line.forwardedTo ?? []).some((entry) => entry.group === group))
-    .filter((line) => {
-      if (!needle) return true;
-      const words = [line.name, line.reference, line.channel, line.kind, line.text, line.by].filter(Boolean).join(' ').toLowerCase();
-      if (words.includes(needle)) return true;
-      return Boolean(digits) && [line.account, line.phone, plainFigure(line.amount)].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
-    })
+    // Matched as the search box matches: any name or number, however it is spelt.
+    .filter((line) => !needle || lineMatches(line, needle))
     // What waits first, the longest waiting at the top; then what was sent, newest first.
     .sort((a, b) => {
       const openA = stateOf(a) === 'waiting' || stateOf(a) === 'forwarded';
@@ -748,20 +743,8 @@ export function BankTable({
       <Card className="overflow-hidden p-0">
         {/* --- Finding: the search, the days, the bank, the rest of the group's talk --- */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-2.5">
-          <label className="flex h-10 w-full min-w-0 items-center gap-2 rounded-xl bg-surface-sunken px-3 ring-1 ring-border-subtle focus-within:ring-primary/40 sm:w-auto sm:min-w-[14rem] sm:flex-1">
-            <Search className="size-4 shrink-0 text-content-tertiary" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('bankTable.search')}
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-content-tertiary"
-            />
-            {query && (
-              <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}>
-                <X className="size-4 text-content-tertiary" />
-              </button>
-            )}
-          </label>
+          {/* Results under the box as it is typed; the list below only when asked to show them all. */}
+          <DeskSearch lines={everything} applied={query} onApply={setQuery} onOpen={onOpen} />
           <DateRangePicker value={days} onChange={setDays} className="h-10" />
           <select
             value={channel ?? ''}

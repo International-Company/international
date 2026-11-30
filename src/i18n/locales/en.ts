@@ -857,6 +857,15 @@ const en = {
     empty: 'Nothing passed on now',
     none: 'No transfers passed on to a group yet',
   },
+  bankSearch: {
+    recent: 'Recent searches',
+    hint: 'Search by beneficiary, account or phone, sum or transfer number.',
+    onScreen: 'On the list now',
+    earlier: 'From earlier days',
+    looking: 'Looking in every day…',
+    none: 'No results',
+    showAll: 'Show every result for «{term}» in the list',
+  },
   bankTable: {
     inWallets: 'In wallets',
     inWalletsHint: 'Transfers handed to Jawwal Pay wallets and not sent yet',
