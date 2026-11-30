@@ -85,7 +85,8 @@ export async function addReceipt(
   kind: ReceiptKind,
   id: string,
   file: ReceiptFile,
-  options: { sourceKey?: string | null; actorId?: string | null; reference?: string | null } = {},
+  /** readAlready: its sum was read by the judge that took it, so it is not read again. */
+  options: { sourceKey?: string | null; actorId?: string | null; reference?: string | null; readAlready?: boolean } = {},
 ): Promise<string | null> {
   const added = await addReceiptRow(kind, id, file, options);
   if (added) await fingerprintReceipt(kind, id, added, file, options);
@@ -127,7 +128,7 @@ async function addReceiptRow(
   kind: ReceiptKind,
   id: string,
   file: ReceiptFile,
-  options: { sourceKey?: string | null; actorId?: string | null },
+  options: { sourceKey?: string | null; actorId?: string | null; readAlready?: boolean },
 ): Promise<string | null> {
   const sourceKey = options.sourceKey ?? null;
   if (sourceKey) {
@@ -150,7 +151,7 @@ async function addReceiptRow(
       },
       select: { id: true },
     });
-    readLater(kind, id);
+    if (!options.readAlready) readLater(kind, id);
     markReceipted(kind, id);
     tellCopies(kind, id, proof.id, file);
     // Its customer, if they talk to the office on WhatsApp, sent it there too.
@@ -171,7 +172,7 @@ async function addReceiptRow(
   } else {
     await prisma.tiktokWithdrawal.updateMany({ where: { id, receiptId: null }, data: { receiptId: kept.id } });
   }
-  readLater(kind, id);
+  if (!options.readAlready) readLater(kind, id);
   markReceipted(kind, id);
   tellCopies(kind, id, row.id, file);
   return row.id;

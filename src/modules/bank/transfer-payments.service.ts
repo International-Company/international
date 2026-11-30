@@ -144,6 +144,30 @@ export function syncPayments(kind: ReceiptKind, id: string): Promise<void> {
   return work;
 }
 
+/**
+ * A receipt whose sum was read already — by the judge that took it — kept as
+ * its payment at once, so closing the transfer waits on no second reading.
+ */
+export async function notePaymentRead(
+  kind: ReceiptKind,
+  id: string,
+  receiptId: string,
+  reading: { amount: string | null; account?: string | null; currency?: string | null },
+): Promise<void> {
+  try {
+    const amount = reading.amount ? parseMoney(reading.amount) : null;
+    if (!amount || amount <= 0n) return;
+    const existing = await prisma.transferPayment.findFirst({ where: { kind, refId: id, receiptId } });
+    if (existing && existing.status !== 'READING') return;
+    const data = { status: 'READ', amount, currency: reading.currency ?? null, account: reading.account ?? null };
+    if (existing) await prisma.transferPayment.update({ where: { id: existing.id }, data });
+    else await prisma.transferPayment.create({ data: { kind, refId: id, receiptId, ...data } });
+    await announce(kind, id);
+  } catch (error) {
+    log.warn('Could not keep the sum a receipt was read for', { error });
+  }
+}
+
 /** One receipt read for its sum, then the group told what is left. */
 async function readPayment(paymentId: string) {
   try {

@@ -21,7 +21,7 @@ import {
   usedElsewhere,
 } from './bank-receipts.service';
 import { alertManager } from './alerts.service';
-import { coverOf, hasPartBefore, transferTarget } from './transfer-payments.service';
+import { coverOf, hasPartBefore, notePaymentRead, transferTarget } from './transfer-payments.service';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { sentToLinkedAccount } from './account-match';
 import { parseMoney } from '@/core/money/money';
@@ -492,6 +492,8 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
    * no answer, no mark, not even kept for a later look — and the transfer waits on.
    */
   let reference: string | null = null;
+  /** What the judge read, handed on so the sum is not read a second time. */
+  let reading: { amount: string | null; account: string | null } | null = null;
   if (found) {
     const name = await transferName(found.kind, found.id);
     const where = groupWord(sighting);
@@ -559,6 +561,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
         await keepRejected(sighting, quoted, file, found, { verdict: 'OVER_AMOUNT', reason: `بمبلغ ${read} والمطلوب ${asked}`, account: judged.account, amount: judged.amount, reference: judged.reference });
         return;
       }
+      reading = { amount: judged.amount, account: judged.account };
       // The same transaction, photographed again for another transfer: refused, and said.
       reference = judged.reference;
       const key = referenceKey(reference);
@@ -576,7 +579,7 @@ async function takeReceipt(sighting: GroupSighting, quoted: string, file: Photo)
     }
   }
 
-  await takeAccepted(sighting, quoted, file, found, reference);
+  await takeAccepted(sighting, quoted, file, found, reference, undefined, reading);
 }
 
 /** A receipt taken — by the reader, or by a person at the desk: kept, added, and the transfer closed as it covers it. */
@@ -587,6 +590,7 @@ async function takeAccepted(
   found: Found | null,
   reference: string | null,
   by?: { actorId: string; who: string },
+  reading?: { amount: string | null; account: string | null } | null,
 ): Promise<boolean> {
   const kept = await keepMedia(file, null);
   if (kept) {
@@ -600,10 +604,13 @@ async function takeAccepted(
   const added = await addReceipt(found.kind, found.id, file, {
     sourceKey: `${sighting.chat}|${sighting.waId}`,
     reference,
+    readAlready: Boolean(reading?.amount),
     ...(by ? { actorId: by.actorId } : {}),
   });
   if (!added) return false;
   log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind, byHand: Boolean(by) });
+  // Its sum, as read already: the transfer closes without a second reading.
+  if (reading?.amount) await notePaymentRead(found.kind, found.id, added, reading);
 
   /*
    * Paid in parts: the receipt is read before it closes anything. One sent in
@@ -687,6 +694,7 @@ export async function decideRejected(id: string, action: 'ACCEPT' | 'DISMISS', a
     found,
     row.reference,
     { actorId: actor.id, who: actor.name },
+    { amount: row.amount, account: row.account },
   );
   log.info('A refused receipt was taken by hand', { kind: row.kind });
   return { ok: true };

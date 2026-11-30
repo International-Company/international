@@ -144,7 +144,8 @@ export async function judgeReceiptPhoto(
   if (!env.ANTHROPIC_API_KEY) return unknown;
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimeType)) return unknown;
   try {
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 30_000, maxRetries: 1 });
+    // One try, twenty seconds at most: the bot answers the group without waiting longer — past it the photo is taken unjudged.
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 20_000, maxRetries: 0 });
     const response = await client.beta.messages.parse({
       model: 'claude-opus-5-5',
       max_tokens: 1000,
