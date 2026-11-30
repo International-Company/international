@@ -900,7 +900,7 @@ function MiniButton({ icon: Icon, tone, label, disabled, onClick }: { icon: type
 }
 
 /** How sound, as a ring: green from 90, amber from 60, red below. */
-function ScoreRing({ score, size }: { score: number; size: number }) {
+export function ScoreRing({ score, size }: { score: number; size: number }) {
   const stroke = size >= 50 ? 5 : 4;
   const radius = (size - stroke) / 2;
   const length = 2 * Math.PI * radius;

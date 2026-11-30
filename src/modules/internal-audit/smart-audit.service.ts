@@ -105,6 +105,10 @@ export interface TellerLine {
   violations: number;
   /** The teller's whole day audited by the supervisor: how sound, and when. */
   audit?: { score: number; deals: number; clean: number; by: string; at: string } | null;
+  /** How sound the day's deals are on average, as the audit reads them now; null without deals. */
+  score?: number | null;
+  /** The findings on the teller, by question. */
+  byArea?: Record<Area, number>;
 }
 
 export interface SmartAuditDay {
@@ -879,6 +883,31 @@ async function workOut(day: string, rowsFor?: string): Promise<Worked> {
     tellers.set(key, line);
   }
 
+  // How sound each teller's day is: every live deal scored by what was found on it.
+  const issuesOf = new Map<string, { severity: Severity; verdict: Verdict | null }[]>();
+  for (const finding of findings) {
+    if (finding.refKind !== 'deal') continue;
+    for (const id of finding.related ?? [finding.refId]) {
+      const list = issuesOf.get(id) ?? [];
+      list.push({ severity: finding.severity, verdict: finding.verdict?.verdict ?? null });
+      issuesOf.set(id, list);
+    }
+  }
+  const scoreSum = new Map<string, { sum: number; count: number }>();
+  for (const deal of live) {
+    const entry = scoreSum.get(deal.createdById) ?? { sum: 0, count: 0 };
+    entry.sum += dealScore(issuesOf.get(deal.id) ?? []);
+    entry.count += 1;
+    scoreSum.set(deal.createdById, entry);
+  }
+  const areasOf = new Map<string, Record<Area, number>>();
+  for (const finding of findings) {
+    const key = finding.tellerId ?? `name:${finding.tellerName}`;
+    const areas = areasOf.get(key) ?? { DUPLICATE: 0, AMOUNT: 0, RATE: 0, RECEIPT: 0 };
+    areas[finding.area] += 1;
+    areasOf.set(key, areas);
+  }
+
   const byArea = { DUPLICATE: 0, AMOUNT: 0, RATE: 0, RECEIPT: 0 } as Record<Area, number>;
   const verdictCount = { OK: 0, FIXED: 0, VIOLATION: 0 } as Record<Verdict, number>;
   for (const finding of findings) {
@@ -887,7 +916,7 @@ async function workOut(day: string, rowsFor?: string): Promise<Worked> {
   }
   const decided = new Set(findings.filter((finding) => finding.verdict).map((finding) => finding.key));
 
-  return {
+  const worked = {
     day,
     figures: {
       deals: live.length,
@@ -904,6 +933,8 @@ async function workOut(day: string, rowsFor?: string): Promise<Worked> {
       .map(({ sums, ...line }) => ({
         ...line,
         audit: stamps.get(line.id) ?? null,
+        score: scoreSum.has(line.id) ? Math.round(scoreSum.get(line.id)!.sum / scoreSum.get(line.id)!.count) : null,
+        byArea: areasOf.get(line.id) ?? { DUPLICATE: 0, AMOUNT: 0, RATE: 0, RECEIPT: 0 },
         volume: [...sums.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1)).map(([currency, amount]) => ({ currency, amount: amount.toString() })),
       }))
       .sort((a, b) => b.high - a.high || b.findings - a.findings || b.deals - a.deals),
@@ -951,6 +982,44 @@ async function workOut(day: string, rowsFor?: string): Promise<Worked> {
         }
       : {}),
   };
+  await keepTellerDays(worked);
+  return worked;
+}
+
+/**
+ * Each teller's day kept as read, so the month and the teller's file are drawn
+ * from it. A failure here costs only freshness: the day is read again next time.
+ */
+async function keepTellerDays(audit: Omit<SmartAuditDay, 'report'>): Promise<void> {
+  try {
+    for (const line of audit.tellers) {
+      if (line.id.startsWith('name:') || (line.deals === 0 && line.reversed === 0)) continue;
+      const data = {
+        name: line.name,
+        deals: line.deals,
+        reversed: line.reversed,
+        findings: line.findings,
+        high: line.high,
+        violations: line.violations,
+        score: line.score ?? 100,
+        byArea: JSON.stringify(line.byArea ?? {}),
+        volume: JSON.stringify(line.volume),
+        computedAt: new Date(),
+      };
+      await prisma.auditTellerDay.upsert({
+        where: { day_tellerId: { day: audit.day, tellerId: line.id } },
+        create: { day: audit.day, tellerId: line.id, ...data },
+        update: data,
+      });
+    }
+  } catch (error) {
+    log.warn('Could not keep the tellers\' day', { reason: error instanceof Error ? error.message : 'unknown' });
+  }
+}
+
+/** Reads a day through, keeping each teller's result: for the month, where a day was never opened. */
+export async function readDay(day: string): Promise<void> {
+  await workOut(day);
 }
 
 /** A teller's day, deal by deal, as the smart audit reads it — without stamping it. */
@@ -1131,7 +1200,7 @@ async function writeSummary(audit: Omit<SmartAuditDay, 'report'>): Promise<{ tex
 }
 
 /** A number as WhatsApp addresses it: digits, a local 05… taken as +972. */
-function jidOf(raw: string): string | null {
+export function jidOf(raw: string): string | null {
   let digits = raw.replace(/[^0-9]/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (digits.startsWith('0')) digits = `972${digits.slice(1)}`;

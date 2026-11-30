@@ -3007,3 +3007,30 @@ model AuditDayReport {
 
   @@map("audit_day_reports")
 }
+
+/// One teller's day as the smart audit last read it, kept so a month is drawn
+/// without reading every day again: how many deals, what was found, and how
+/// sound the day was. Written each time the day is read; never the record itself.
+model AuditTellerDay {
+  id         String   @id @default(cuid())
+  day        String
+  tellerId   String
+  name       String
+  deals      Int      @default(0)
+  reversed   Int      @default(0)
+  findings   Int      @default(0)
+  high       Int      @default(0)
+  violations Int      @default(0)
+  /// The average soundness of the day's deals, 0–100.
+  score      Int      @default(100)
+  /// JSON {DUPLICATE, AMOUNT, RATE, RECEIPT}: findings by question.
+  byArea     String   @default("{}")
+  /// JSON [{currency, amount}]: what the teller took in, scaled 1e8.
+  volume     String   @default("[]")
+  computedAt DateTime @default(now())
+
+  @@unique([day, tellerId])
+  @@index([tellerId, day])
+  @@index([day])
+  @@map("audit_teller_days")
+}

@@ -2769,7 +2769,7 @@ const en = {
     },
     title: 'Internal audit',
     subtitle: 'The supervisor over the teller: a daily review of risky deals, surprise blind counts, and each teller’s record.',
-    tabs: { smart: 'Smart audit', review: 'Daily review', counts: 'Blind counts', integrity: 'Integrity record', notes: 'Open notes' },
+    tabs: { smart: 'Smart audit', monthly: 'Monthly reports', profiles: 'Teller files', review: 'Daily review', counts: 'Blind counts', integrity: 'Integrity record', notes: 'Open notes' },
     reason: {
       REVERSED_AFTER_CASH: 'Deleted after cash',
       SPLIT: 'Split',
