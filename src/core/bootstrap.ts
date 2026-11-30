@@ -53,8 +53,10 @@ export function bootstrap(): void {
   startWorker();
   // The linked WhatsApp number, back on after a restart or a deploy.
   void resumeWhatsapp().catch((error) => log.warn('WhatsApp did not resume', { error }));
-  // Each teller's own number, linked from the inbox.
-  void resumeTellerNumbers().catch((error) => log.warn('Teller numbers did not resume', { error }));
+  // Each teller's own number, linked from the inbox — after the office's own numbers have settled.
+  setTimeout(() => {
+    void resumeTellerNumbers().catch((error) => log.warn('Teller numbers did not resume', { error }));
+  }, 20_000).unref?.();
 
   log.info('Application bootstrapped');
 }

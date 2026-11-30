@@ -281,6 +281,13 @@ async function open(account: Account): Promise<void> {
         isJidBroadcast(jid) || isJidNewsletter(jid) || (account === 'private' && isJidGroup(jid)),
       ),
     /*
+     * Old chat history is sent again in chunks after every reconnect — a deploy
+     * is one — and unpacking it kept the server busy for minutes while people
+     * worked. Nothing here reads it: messages missed while the server was down
+     * still arrive as messages. The teller numbers have never taken it.
+     */
+    shouldSyncHistoryMessage: () => false,
+    /*
      * The library reads messages one at a time and, for one it cannot open,
      * asks WhatsApp about the sender. Unanswered, each question held every
      * message behind it for a minute; a shorter wait keeps customers moving.
@@ -694,10 +701,14 @@ export async function connect(account: Account = 'main'): Promise<void> {
 
 /** At server start: resumes every linked number, and does nothing for one that is not. */
 export async function resume(): Promise<void> {
+  let first = true;
   for (const account of ACCOUNTS) {
     const holder = shared.sessions[account];
     if (holder.sock || holder.status !== 'OFF') continue;
     if (!(await hasSession(prisma, prefixOf(account)))) continue;
+    // One number at a time after a restart: all of them catching up at once is what slows the server then.
+    if (!first) await new Promise((resolve) => setTimeout(resolve, 3_000));
+    first = false;
     await open(account).catch((error) => fail(account, error));
   }
 }

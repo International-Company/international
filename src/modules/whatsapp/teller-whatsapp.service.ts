@@ -643,11 +643,15 @@ export async function resumeTellerNumbers(): Promise<void> {
     where: { key: { startsWith: TELLER_SESSION_PREFIX, endsWith: ':creds' } },
     select: { key: true },
   });
+  let first = true;
   for (const { key } of rows) {
     const userId = key.slice(TELLER_SESSION_PREFIX.length, -':creds'.length);
     if (!userId || holderOf(userId).status !== 'OFF') continue;
     await mergeTwins(userId).catch((error) => log.warn('Could not merge conversations', { error }));
     if (!(await hasSession(prisma, tellerSessionPrefix(userId)))) continue;
+    // One teller at a time, a few seconds apart: catching up together is what slows the server after a restart.
+    if (!first) await new Promise((resolve) => setTimeout(resolve, 3_000));
+    first = false;
     await open(userId).catch((error) => fail(userId, error));
   }
 }
