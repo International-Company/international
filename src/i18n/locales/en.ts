@@ -1263,6 +1263,8 @@ const en = {
       cash: 'Cash',
       split: 'Both',
       bankShare: 'Transferred to their account',
+      phone: 'Beneficiary phone',
+      phoneHidden: 'WhatsApp hid the number — type it, or the wallet number is used',
       cashRest: 'The rest in cash: {amount} {currency}',
       bankShareBad: 'The transfer must be less than the whole sum',
       account: 'Account or wallet number',

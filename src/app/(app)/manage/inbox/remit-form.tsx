@@ -238,6 +238,7 @@ export function RemitForm({
   amount,
   currency,
   customerName,
+  customerPhone = null,
   onDone,
 }: {
   noticeId: string;
@@ -245,6 +246,8 @@ export function RemitForm({
   amount: string | null;
   currency: string | null;
   customerName: string | null;
+  /** The chat's number, when WhatsApp gives it. */
+  customerPhone?: string | null;
   onDone: (result: Remitted) => void;
 }) {
   const { t } = useLocale();
@@ -259,6 +262,7 @@ export function RemitForm({
   const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '', bankPart: '' });
   const [recipient, setRecipient] = useState(customerName ?? '');
   const [idNumber, setIdNumber] = useState('');
+  const [phone, setPhone] = useState(customerPhone ? `+${customerPhone.replace(/\D/g, '')}` : '');
   const [saving, setSaving] = useState(false);
   const paypal = network === 'PAYPAL';
 
@@ -325,6 +329,7 @@ export function RemitForm({
         payoutBank: first.mode === 'split' ? first.bankPart : null,
         recipientName: recipient,
         recipientIdNumber: idNumber || null,
+        recipientPhone: phone.trim() || null,
         second: split
           ? {
               credited: secondShare,
@@ -468,6 +473,14 @@ export function RemitForm({
           <span className={label}>{t('inbox.remit.idNumber')}</span>
           <Input value={idNumber} onChange={(event) => setIdNumber(event.target.value)} dir="ltr" />
         </div>
+      </div>
+
+      <div>
+        <span className={label}>
+          {t('inbox.remit.phone')}
+          {!customerPhone && <span className="ms-1 font-normal text-warning-text">· {t('inbox.remit.phoneHidden')}</span>}
+        </span>
+        <Input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" dir="ltr" placeholder="05…" />
       </div>
 
       <Button className="w-full" loading={saving} disabled={!ready} onClick={() => void submit()}>

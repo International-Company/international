@@ -1265,6 +1265,8 @@ const ar: Dictionary = {
       cash: 'نقدي',
       split: 'مزدوج',
       bankShare: 'المبلغ المحوّل لحسابه',
+      phone: 'هاتف المستفيد',
+      phoneHidden: 'واتساب أخفى رقمه — اكتبه، أو يُؤخذ من رقم المحفظة',
       cashRest: 'والباقي نقداً: {amount} {currency}',
       bankShareBad: 'المحوّل يجب أن يكون أقل من المبلغ كله',
       account: 'رقم الحساب أو المحفظة',

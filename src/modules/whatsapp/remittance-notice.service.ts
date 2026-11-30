@@ -471,6 +471,8 @@ export interface RemitInput {
   payoutBank?: bigint | null;
   recipientName?: string | null;
   recipientIdNumber?: string | null;
+  /** The beneficiary's phone, when the chat hides it (a hidden WhatsApp number). */
+  recipientPhone?: string | null;
   /**
    * Paid in a second currency too: this much of what was received is paid in
    * other money — in notes or to an account — and the rest as above.
@@ -532,6 +534,22 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
     : null;
   const paypal = notice.network === 'PAYPAL';
   const recipientName = input.recipientName?.trim() || notice.customerName;
+  /*
+   * Whose number it is: typed on the form, else the chat's, else the mobile the
+   * money goes to — a wallet's account is its owner's phone. A chat WhatsApp
+   * hides the number of has none, and a transfer cannot go without one.
+   */
+  const mobileOf = (value: string | null | undefined) => {
+    const digits = (value ?? '').replace(/\D/g, '');
+    return /^05\d{8}$/.test(digits) ? `970${digits.slice(1)}` : /^(970|972)5\d{8}$/.test(digits) ? digits : null;
+  };
+  const typed = (input.recipientPhone ?? '').replace(/\D/g, '');
+  const phone =
+    (typed.length >= 9 ? (typed.startsWith('0') ? `970${typed.slice(1)}` : typed) : null) ||
+    notice.customerPhone ||
+    mobileOf(first.payoutAccount) ||
+    mobileOf(second?.payoutAccount) ||
+    null;
   const idNumber = input.recipientIdNumber?.trim() || null;
 
   const result = await withTransaction(async (tx) => {
@@ -539,11 +557,11 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
      * The customer's file: the one their phone is already on, or a new one in
      * their name — so every remittance they receive is found in one place.
      */
-    let customer = await customerOf(notice.customerPhone, tx);
-    if (!customer && notice.customerPhone) {
-      const name = recipientName?.trim() || `+${notice.customerPhone}`;
+    let customer = await customerOf(phone, tx);
+    if (!customer && phone) {
+      const name = recipientName?.trim() || `+${phone}`;
       const made = await createCustomer(
-        { fullNameEn: name, fullNameAr: name, phone: notice.customerPhone, branchId },
+        { fullNameEn: name, fullNameAr: name, phone, branchId },
         actor,
         tx,
       );
@@ -568,7 +586,7 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
           branchId,
           customerId: customer?.id ?? null,
           counterpartyName: notice.customerName,
-          counterpartyPhone: notice.customerPhone,
+          counterpartyPhone: phone,
           notes: [`إشعار واتساب — ${networkWord(notice.network)}`, second ? `جزء ${index} من 2` : null]
             .filter(Boolean)
             .join(' — '),
@@ -578,7 +596,7 @@ export async function remitNotice(ownerId: string, id: string, input: RemitInput
           // The photo once, with the first.
           notice: index === 1 && image ? Buffer.from(image.data).toString('base64') : null,
           recipientName,
-          recipientPhone: notice.customerPhone,
+          recipientPhone: phone,
           recipientIdNumber: idNumber,
           payoutBank: toBank,
           payoutChannel: bank ? part.payoutChannel!.trim() : null,

@@ -111,6 +111,7 @@ const actionSchema = z.discriminatedUnion('action', [
     payoutBank: z.string().max(30).nullish(),
     recipientName: z.string().max(200).nullish(),
     recipientIdNumber: z.string().max(40).nullish(),
+    recipientPhone: z.string().max(30).nullish(),
     /** Paid in a second currency too. */
     second: z
       .object({
@@ -177,6 +178,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
             payoutBank: body.payoutBank ? parseMoney(body.payoutBank) : null,
             recipientName: body.recipientName ?? null,
             recipientIdNumber: body.recipientIdNumber ?? null,
+            recipientPhone: body.recipientPhone ?? null,
             second: body.second
               ? {
                   credited: parseMoney(body.second.credited),

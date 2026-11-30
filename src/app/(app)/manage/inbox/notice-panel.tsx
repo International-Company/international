@@ -779,6 +779,7 @@ export function NoticePanel({
             amount={notice.amount}
             currency={notice.currency}
             customerName={notice.customerName}
+            customerPhone={notice.customerPhone}
             onDone={(result) => {
               setNotice(result.notice as NoticeDetail);
               onChanged();
