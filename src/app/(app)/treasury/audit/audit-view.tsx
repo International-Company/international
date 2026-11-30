@@ -1,17 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ClipboardList, Fingerprint, MessagesSquare, ShieldCheck } from 'lucide-react';
+import { Brain, ClipboardList, Fingerprint, MessagesSquare, ShieldCheck } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { cn } from '@/ui/utils';
 import { ReviewTab } from './review-tab';
 import { CountsTab } from './counts-tab';
 import { IntegrityTab } from './integrity-tab';
 import { NotesTab } from './notes-tab';
+import { SmartTab } from './smart-tab';
 
-type Tab = 'review' | 'counts' | 'integrity' | 'notes';
+type Tab = 'smart' | 'review' | 'counts' | 'integrity' | 'notes';
 
 const TABS: { key: Tab; icon: typeof ShieldCheck }[] = [
+  { key: 'smart', icon: Brain },
   { key: 'review', icon: ShieldCheck },
   { key: 'counts', icon: ClipboardList },
   { key: 'integrity', icon: Fingerprint },
@@ -20,7 +22,7 @@ const TABS: { key: Tab; icon: typeof ShieldCheck }[] = [
 
 export function AuditView() {
   const { t } = useLocale();
-  const [tab, setTab] = useState<Tab>('review');
+  const [tab, setTab] = useState<Tab>('smart');
 
   // Opened on a tab by a link: a blind count's alert opens the counts.
   useEffect(() => {
@@ -48,7 +50,7 @@ export function AuditView() {
           </button>
         ))}
       </div>
-      {tab === 'review' ? <ReviewTab /> : tab === 'counts' ? <CountsTab /> : tab === 'integrity' ? <IntegrityTab /> : <NotesTab />}
+      {tab === 'smart' ? <SmartTab /> : tab === 'review' ? <ReviewTab /> : tab === 'counts' ? <CountsTab /> : tab === 'integrity' ? <IntegrityTab /> : <NotesTab />}
     </div>
   );
 }

@@ -2758,6 +2758,8 @@ const en = {
   internalAudit: {
     err: {
       ownDeal: 'You do not review your own deal',
+      signed: 'This day is signed and handed over; it cannot be changed',
+      unsigned: '{count} serious findings still have no verdict',
       answered: 'The teller answered; close it from Open notes',
       nothingToAnswer: 'Nothing to answer here',
       self: 'Not for your own count',
@@ -2767,7 +2769,7 @@ const en = {
     },
     title: 'Internal audit',
     subtitle: 'The supervisor over the teller: a daily review of risky deals, surprise blind counts, and each teller’s record.',
-    tabs: { review: 'Daily review', counts: 'Blind counts', integrity: 'Integrity record', notes: 'Open notes' },
+    tabs: { smart: 'Smart audit', review: 'Daily review', counts: 'Blind counts', integrity: 'Integrity record', notes: 'Open notes' },
     reason: {
       REVERSED_AFTER_CASH: 'Deleted after cash',
       SPLIT: 'Split',

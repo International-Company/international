@@ -2964,3 +2964,46 @@ model ReceiptRejection {
   @@index([status, createdAt])
   @@map("receipt_rejections")
 }
+
+/// The supervisor's word on one finding of the smart audit, for one day: sound,
+/// a mistake already put right, or a breach. The finding itself is worked out
+/// again from the day's deals each time; only the word on it is kept here.
+model AuditFindingVerdict {
+  id            String   @id @default(cuid())
+  /// The day audited, YYYY-MM-DD, Palestine time.
+  day           String
+  /// What the finding is about, stable across readings: "CODE:kind:id".
+  key           String
+  code          String
+  severity      String /// HIGH | MEDIUM | LOW
+  tellerId      String?
+  verdict       String /// OK | FIXED | VIOLATION
+  note          String?
+  decidedById   String
+  decidedByName String?
+  decidedAt     DateTime @default(now())
+
+  @@unique([day, key])
+  @@index([day])
+  @@index([tellerId, verdict])
+  @@map("audit_finding_verdicts")
+}
+
+/// A day's smart audit, signed by the supervisor and handed to management: the
+/// findings and the word on each, as they stood when it was signed.
+model AuditDayReport {
+  id           String    @id @default(cuid())
+  day          String    @unique
+  /// The summary for management, written by the AI or, without it, by the rules.
+  summary      String
+  aiWritten    Boolean   @default(false)
+  /// JSON: the figures, the tellers and the findings, as signed.
+  snapshot     String
+  signedById   String
+  signedByName String?
+  signedAt     DateTime  @default(now())
+  /// When the WhatsApp summary reached management.
+  sentAt       DateTime?
+
+  @@map("audit_day_reports")
+}
