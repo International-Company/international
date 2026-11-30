@@ -1,7 +1,25 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Copy, Images, Search, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  Copy,
+  FileImage,
+  Forward,
+  Images,
+  Inbox,
+  Layers,
+  Megaphone,
+  Monitor,
+  Search,
+  ShieldAlert,
+  UserPen,
+  Users,
+  X,
+} from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { formatDateTime } from '@/i18n/format';
 import { api } from '@/lib/api-client';
@@ -10,62 +28,120 @@ import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { Lightbox } from '../manage/inbox/chat-ui';
 
+type Kind = 'deal' | 'request' | 'tiktok';
+
 interface Item {
   id: string;
-  kind: 'deal' | 'request' | 'tiktok';
+  kind: Kind;
   refId: string;
   at: string;
   url: string;
+  thumb: string;
   fromGroup: boolean;
   transfer: { reference: string | null; name: string | null; account: string | null; amount: string; currency: string; bank: string | null };
+  origin: { type: string | null; by: string | null; group: string | null };
   read: { amount: string | null; account: string | null; reference: string | null };
 }
 
-const PERIODS = [1, 7, 30, 90] as const;
+interface Result {
+  total: number;
+  sums: { currency: string; amount: number }[];
+  items: Item[];
+}
+
+interface Step {
+  step: string;
+  at: string | null;
+  who?: string | null;
+  group?: string | null;
+  how?: string | null;
+  count?: number;
+  text?: string | null;
+}
+
+interface Trail {
+  summary: { reference: string | null; name: string | null; account: string | null; amount: string; currency: string; bank: string | null; type: string | null };
+  steps: Step[];
+}
+
 const UNIT: Record<string, string> = { ILS: '₪', USD: '$', JOD: 'JD', EUR: '€' };
+const KINDS: (Kind | null)[] = [null, 'deal', 'request', 'tiktok'];
+const SOURCES: ('group' | 'desk' | null)[] = [null, 'group', 'desk'];
+
+/** Today and other days as Palestine counts them: YYYY-MM-DD. */
+const hebronDay = (offset = 0) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hebron' }).format(new Date(Date.now() + offset * 86_400_000));
+const QUICK = [
+  { key: 'today', from: 0, to: 0 },
+  { key: 'yesterday', from: -1, to: -1 },
+  { key: 'week', from: -6, to: 0 },
+  { key: 'month', from: -29, to: 0 },
+  { key: 'quarter', from: -89, to: 0 },
+] as const;
+
+const money = (amount: string | number, currency: string) =>
+  `${Number(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${UNIT[currency] ?? currency}`;
 
 /**
  * إشعارات بنك — the receipts every transfer carries, together, newest first:
- * searched by a name, an account, a sum or a number, and opened full size.
- * Only for looking: nothing here changes a transfer or what the bot does.
+ * found by any name, an account, a sum, a number or the days, and each one
+ * followed back along its way. Only for looking: nothing here changes a
+ * transfer or what the bot does.
  */
 export function ReceiptsArchive() {
   const { t, locale } = useLocale();
   const toast = useToast();
-  const [days, setDays] = useState<(typeof PERIODS)[number]>(7);
+  const [from, setFrom] = useState(() => hebronDay(-6));
+  const [to, setTo] = useState(() => hebronDay(0));
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [source, setSource] = useState<'group' | 'desk' | null>(null);
   const [query, setQuery] = useState('');
   const [asked, setAsked] = useState('');
-  const [data, setData] = useState<{ total: number; items: Item[] } | null>(null);
   const [limit, setLimit] = useState(60);
+  const [data, setData] = useState<Result | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState<Item | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Answers already had, by what was asked: going back to one is instant. */
+  const cache = useRef(new Map<string, Result>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // What is typed is asked for once the typing stops.
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setAsked(query.trim());
       setLimit(60);
-    }, 350);
+    }, 250);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
   }, [query]);
 
+  const key = useMemo(() => {
+    const params = new URLSearchParams({ from, to, limit: String(limit) });
+    if (asked) params.set('q', asked);
+    if (kind) params.set('kind', kind);
+    if (source) params.set('source', source);
+    return params.toString();
+  }, [from, to, asked, kind, source, limit]);
+
   useEffect(() => {
     let live = true;
-    // Looking for one: the whole quarter, whatever period is shown.
-    const span = asked ? Math.max(days, 90) : days;
+    const had = cache.current.get(key);
+    if (had) setData(had);
+    setLoading(true);
     api
-      .get<{ total: number; items: Item[] }>(
-        `/api/bank/receipts/archive?days=${span}&limit=${limit}${asked ? `&q=${encodeURIComponent(asked)}` : ''}`,
-      )
-      .then((found) => live && setData(found))
-      .catch(() => live && setData({ total: 0, items: [] }));
+      .get<Result>(`/api/bank/receipts/archive?${key}`)
+      .then((found) => {
+        cache.current.set(key, found);
+        if (live) setData(found);
+      })
+      .catch(() => live && !had && setData({ total: 0, sums: [], items: [] }))
+      .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, [days, asked, limit]);
+  }, [key]);
 
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text).then(
@@ -74,39 +150,28 @@ export function ReceiptsArchive() {
     );
   };
 
+  const quickOn = QUICK.find((entry) => hebronDay(entry.from) === from && hebronDay(entry.to) === to)?.key ?? null;
+  const originLine = (item: Item) =>
+    item.kind === 'deal'
+      ? t('bankArchive.originDeal', { type: item.origin.type ? t(`transactions.type.${item.origin.type}` as never) : '', who: item.origin.by ?? '—' })
+      : item.kind === 'request'
+        ? t('bankArchive.originRequest', { who: item.origin.by ?? '—', group: item.origin.group ?? t('bankArchive.aGroup') })
+        : t('bankArchive.originTiktok', { who: item.origin.by ?? '—' });
+
   return (
     <div className="space-y-4">
-      {/* --- Search and period --- */}
-      <section className="perf-rise rounded-2xl bg-gradient-to-l from-[#0b2a6f] via-[#1e40af] to-[#2563eb] p-4 text-white shadow-[var(--shadow-md)]">
+      {/* --- Search, days, filters --- */}
+      <section className="perf-rise space-y-3 rounded-2xl bg-gradient-to-l from-[#0b2a6f] via-[#1e40af] to-[#2563eb] p-4 text-white shadow-[var(--shadow-md)]">
         <div className="flex flex-wrap items-center gap-3">
           <Images className="size-6 shrink-0" />
           <div className="min-w-0 flex-1">
             <h2 className="font-black">{t('bankArchive.title')}</h2>
             <p className="text-xs text-white/75">{t('bankArchive.subtitle')}</p>
           </div>
-          <div className="flex w-full rounded-xl bg-white/10 p-1 ring-1 ring-white/15 sm:w-auto" role="tablist">
-            {PERIODS.map((period) => (
-              <button
-                key={period}
-                type="button"
-                role="tab"
-                aria-selected={days === period}
-                onClick={() => {
-                  setDays(period);
-                  setLimit(60);
-                }}
-                className={cn(
-                  'h-8 flex-1 rounded-lg px-3 text-sm font-semibold sm:flex-none',
-                  days === period ? 'bg-white text-[#1e40af] shadow' : 'text-white/80 hover:text-white',
-                )}
-              >
-                {t(`bankArchive.period.${period}` as never)}
-              </button>
-            ))}
-          </div>
         </div>
-        <div className="relative mt-3">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-content-tertiary" />
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -124,10 +189,71 @@ export function ReceiptsArchive() {
             </button>
           )}
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-white/10 p-1 ring-1 ring-white/15">
+            {QUICK.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                onClick={() => {
+                  setFrom(hebronDay(entry.from));
+                  setTo(hebronDay(entry.to));
+                  setLimit(60);
+                }}
+                className={cn(
+                  'h-8 rounded-lg px-3 text-xs font-semibold sm:text-sm',
+                  quickOn === entry.key ? 'bg-white text-[#1e40af] shadow' : 'text-white/80 hover:text-white',
+                )}
+              >
+                {t(`bankArchive.quick.${entry.key}` as never)}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-xs ring-1 ring-white/15">
+            <CalendarDays className="size-4" />
+            {t('bankArchive.from')}
+            <input
+              type="date"
+              value={from}
+              max={to}
+              onChange={(event) => event.target.value && (setFrom(event.target.value), setLimit(60))}
+              className="h-7 rounded-md bg-transparent text-sm font-bold text-white [color-scheme:dark]"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-xs ring-1 ring-white/15">
+            {t('bankArchive.to')}
+            <input
+              type="date"
+              value={to}
+              min={from}
+              max={hebronDay(0)}
+              onChange={(event) => event.target.value && (setTo(event.target.value), setLimit(60))}
+              className="h-7 rounded-md bg-transparent text-sm font-bold text-white [color-scheme:dark]"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {KINDS.map((entry) => (
+            <Chip key={entry ?? 'all'} active={kind === entry} onClick={() => (setKind(entry), setLimit(60))} label={t(`bankArchive.kind.${entry ?? 'all'}` as never)} />
+          ))}
+          <span className="mx-1 h-5 w-px bg-white/25" />
+          {SOURCES.map((entry) => (
+            <Chip key={entry ?? 'any'} active={source === entry} onClick={() => (setSource(entry), setLimit(60))} label={t(`bankArchive.source.${entry ?? 'any'}` as never)} />
+          ))}
+        </div>
+
         {data && (
-          <p className="mt-2 text-xs text-white/75">
-            {asked ? t('bankArchive.found', { count: data.total }) : t('bankArchive.count', { count: data.total })}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/80">
+            <span className="font-bold text-white">{t('bankArchive.count', { count: data.total })}</span>
+            {data.sums.map((sum) => (
+              <span key={sum.currency} className="tabular-nums" dir="ltr">
+                {money(sum.amount, sum.currency)}
+              </span>
+            ))}
+            {loading && <span className="animate-pulse">…</span>}
+          </div>
         )}
       </section>
 
@@ -135,37 +261,42 @@ export function ReceiptsArchive() {
       {!data ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 10 }, (_, index) => (
-            <Skeleton key={index} className="h-72 rounded-2xl" />
+            <Skeleton key={index} className="h-80 rounded-2xl" />
           ))}
         </div>
       ) : data.items.length === 0 ? (
         <EmptyState title={asked ? t('bankArchive.noMatch') : t('bankArchive.empty')} />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className={cn('grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5', loading && 'opacity-70')}>
             {data.items.map((item, index) => {
-              const unit = UNIT[item.transfer.currency] ?? item.transfer.currency;
               const differs = item.read.amount !== null && Math.abs(Number(item.read.amount) - Number(item.transfer.amount)) >= 1;
               return (
                 <article
                   key={`${item.kind}:${item.id}`}
-                  style={{ animationDelay: `${Math.min(index, 15) * 30}ms` }}
-                  className="perf-rise overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle transition-shadow hover:shadow-[var(--shadow-md)]"
+                  style={{ animationDelay: `${Math.min(index, 15) * 25}ms` }}
+                  className="perf-rise group overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle transition-shadow hover:shadow-[var(--shadow-md)]"
                 >
-                  <button type="button" onClick={() => setViewing(item.url)} className="relative block w-full bg-surface-sunken">
+                  <button type="button" onClick={() => setOpen(item)} className="relative block w-full bg-surface-sunken" aria-label={t('bankArchive.follow')}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.url} alt="" loading="lazy" className="h-44 w-full object-cover object-top" />
+                    <img src={item.thumb} alt="" loading="lazy" decoding="async" className="h-44 w-full object-cover object-top" />
+                    <span className="absolute top-1.5 start-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {t(`bankArchive.kind.${item.kind}` as never)}
+                    </span>
                     {item.fromGroup && (
                       <span className="absolute bottom-1.5 start-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
                         <Users className="size-3" />
                         {t('bankArchive.fromGroup')}
                       </span>
                     )}
+                    <span className="absolute inset-0 grid place-items-center bg-black/0 text-sm font-bold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+                      {t('bankArchive.follow')}
+                    </span>
                   </button>
                   <div className="space-y-1 p-2.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-base font-black tabular-nums" dir="ltr">
-                        {Number(item.transfer.amount).toLocaleString('en-US')} {unit}
+                        {money(item.transfer.amount, item.transfer.currency)}
                       </span>
                       {item.transfer.bank && <span className="truncate text-[11px] text-content-tertiary">{item.transfer.bank}</span>}
                     </div>
@@ -186,14 +317,10 @@ export function ReceiptsArchive() {
                         <span className="truncate">{item.transfer.account}</span>
                       </button>
                     )}
+                    <div className="truncate text-[11px] text-content-secondary">{originLine(item)}</div>
                     <div className="flex flex-wrap items-center gap-x-2 text-[10.5px] text-content-tertiary">
                       <span>{formatDateTime(item.at, locale)}</span>
                       {item.transfer.reference && <span className="font-mono" dir="ltr">{item.transfer.reference}</span>}
-                      {item.read.reference && (
-                        <span className="font-mono" dir="ltr" title={t('bankArchive.receiptNumber')}>
-                          #{item.read.reference}
-                        </span>
-                      )}
                     </div>
                   </div>
                 </article>
@@ -204,18 +331,190 @@ export function ReceiptsArchive() {
             <div className="flex justify-center">
               <button
                 type="button"
-                onClick={() => setLimit((value) => Math.min(value + 60, 200))}
-                disabled={limit >= 200}
+                onClick={() => setLimit((value) => Math.min(value + 60, 300))}
+                disabled={limit >= 300}
                 className="h-10 rounded-xl px-5 text-sm font-semibold ring-1 ring-border-subtle hover:bg-surface-sunken disabled:opacity-50"
               >
-                {limit >= 200 ? t('bankArchive.narrow') : t('bankArchive.more', { count: data.total - data.items.length })}
+                {limit >= 300 ? t('bankArchive.narrow') : t('bankArchive.more', { count: data.total - data.items.length })}
               </button>
             </div>
           )}
         </>
       )}
 
+      {open && <TrailPanel item={open} onClose={() => setOpen(null)} onView={setViewing} onCopy={copy} />}
       <Lightbox src={viewing} onClose={() => setViewing(null)} label={t('bankArchive.title')} />
+    </div>
+  );
+}
+
+function Chip({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'h-8 rounded-lg px-3 text-xs font-semibold ring-1 sm:text-sm',
+        active ? 'bg-white text-[#1e40af] ring-white' : 'text-white/85 ring-white/20 hover:bg-white/10',
+      )}
+    >
+      {label}
+    </button>
+  );
+}
+
+const STEP_ICON: Record<string, typeof Inbox> = {
+  RECORDED: UserPen,
+  ASKED: Inbox,
+  ANNOUNCED: Megaphone,
+  FORWARDED: Forward,
+  RECEIPT: FileImage,
+  OTHER_RECEIPTS: Layers,
+  REFUSED: ShieldAlert,
+  SENT: CheckCircle2,
+  WAITING: Clock,
+};
+
+/** A transfer followed along its way: a side panel, its receipt above and each step below. */
+function TrailPanel({
+  item,
+  onClose,
+  onView,
+  onCopy,
+}: {
+  item: Item;
+  onClose: () => void;
+  onView: (url: string) => void;
+  onCopy: (text: string) => void;
+}) {
+  const { t, locale } = useLocale();
+  const [trail, setTrail] = useState<Trail | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setTrail(null);
+    setFailed(false);
+    api
+      .get<Trail>(`/api/bank/receipts/trail?kind=${item.kind}&refId=${encodeURIComponent(item.refId)}&receiptId=${encodeURIComponent(item.id)}`)
+      .then((found) => live && setTrail(found))
+      .catch(() => live && setFailed(true));
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', escape);
+    return () => {
+      live = false;
+      window.removeEventListener('keydown', escape);
+    };
+  }, [item, onClose]);
+
+  const sentence = (step: Step) => {
+    const how = step.how ?? '';
+    const params = {
+      who: step.who ?? '—',
+      group: step.group ?? t('bankArchive.aGroup'),
+      type: step.step === 'RECORDED' && item.kind === 'deal' && how ? t(`transactions.type.${how}` as never) : '',
+      count: String(step.count ?? 0),
+    };
+    const key =
+      step.step === 'RECORDED'
+        ? item.kind === 'deal'
+          ? 'recordedDeal'
+          : item.kind === 'tiktok'
+            ? 'recordedTiktok'
+            : 'recordedByHand'
+        : step.step === 'ASKED'
+          ? how === 'AUTO'
+            ? 'askedAuto'
+            : 'asked'
+          : step.step === 'FORWARDED'
+            ? how === 'AUTO'
+              ? 'forwardedAuto'
+              : 'forwarded'
+            : step.step === 'RECEIPT'
+              ? how === 'GROUP'
+                ? 'receiptGroup'
+                : 'receiptDesk'
+              : step.step.toLowerCase().replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
+    return t(`bankArchive.step.${key}` as never, params);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <aside className="flex h-full w-full max-w-md flex-col bg-surface shadow-2xl animate-in" role="dialog" aria-modal="true">
+        <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-3">
+          <ArrowLeftRight className="size-5 text-primary-text" />
+          <h3 className="flex-1 font-black">{t('bankArchive.trailTitle')}</h3>
+          <button type="button" onClick={onClose} aria-label={t('common.close')} className="grid size-8 place-items-center rounded-lg hover:bg-surface-sunken">
+            <X className="size-4" />
+          </button>
+        </header>
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <button type="button" onClick={() => onView(item.url)} className="block w-full overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-border-subtle">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item.url} alt="" className="max-h-80 w-full object-contain" />
+          </button>
+
+          <div className="space-y-1 rounded-xl bg-surface-sunken p-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xl font-black tabular-nums" dir="ltr">
+                {money(item.transfer.amount, item.transfer.currency)}
+              </span>
+              <span className="text-xs text-content-tertiary">{item.transfer.bank}</span>
+            </div>
+            {item.transfer.name && <div className="font-semibold">{item.transfer.name}</div>}
+            {item.transfer.account && (
+              <button type="button" onClick={() => onCopy(item.transfer.account!)} className="flex items-center gap-1 font-mono text-sm text-content-secondary" dir="ltr">
+                <Copy className="size-3.5" />
+                {item.transfer.account}
+              </button>
+            )}
+            <div className="flex flex-wrap gap-x-3 text-xs text-content-tertiary">
+              {item.transfer.reference && <span className="font-mono" dir="ltr">{item.transfer.reference}</span>}
+              {item.read.reference && <span className="font-mono" dir="ltr">{t('bankArchive.receiptNumber')}: {item.read.reference}</span>}
+              {item.read.amount && <span>{t('bankArchive.readAs', { amount: Number(item.read.amount).toLocaleString('en-US') })}</span>}
+            </div>
+          </div>
+
+          {failed ? (
+            <p className="text-sm text-content-secondary">{t('errors.generic')}</p>
+          ) : !trail ? (
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map((index) => (
+                <Skeleton key={index} className="h-12 rounded-xl" />
+              ))}
+            </div>
+          ) : (
+            <ol className="relative space-y-3 ps-1">
+              <span className="absolute inset-y-2 start-[19px] w-px bg-border-subtle" aria-hidden />
+              {trail.steps.map((step, index) => {
+                const Icon = STEP_ICON[step.step] ?? Monitor;
+                const done = step.step === 'SENT';
+                const warn = step.step === 'REFUSED' || step.step === 'WAITING';
+                return (
+                  <li key={`${step.step}:${index}`} className="perf-rise relative flex gap-3" style={{ animationDelay: `${index * 60}ms` }}>
+                    <span
+                      className={cn(
+                        'relative z-10 grid size-10 shrink-0 place-items-center rounded-xl ring-4 ring-surface',
+                        done ? 'bg-success-subtle text-success-text' : warn ? 'bg-warning-subtle text-warning-text' : 'bg-primary-subtle text-primary-text',
+                      )}
+                    >
+                      <Icon className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <div className="text-sm font-semibold leading-snug">{sentence(step)}</div>
+                      {step.at && <div className="text-[11px] text-content-tertiary">{formatDateTime(step.at, locale)}</div>}
+                      {step.text && (
+                        <p className="mt-1 whitespace-pre-line rounded-lg bg-surface-sunken px-2.5 py-1.5 text-xs text-content-secondary">{step.text}</p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }
