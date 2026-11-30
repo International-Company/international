@@ -44,6 +44,8 @@ interface Leg {
   account: string;
   /** Both ways: how much of it goes to the account; the rest is paid in notes. */
   bankPart: string;
+  /** A price of the teller's own, as it is read ("3.65"); empty at the board's. */
+  rate: string;
 }
 
 /** Paid both ways: the bank's share is set, and less than the whole. */
@@ -78,15 +80,29 @@ function LegFields({
   options: Options | null;
 }) {
   const { t } = useLocale();
-  const [rate, setRate] = useState<string | null>(null);
+  /** What one of the received money comes to at the board: the price the teller may change. */
+  const [board, setBoard] = useState<number | null>(null);
   const asked = useRef(0);
+  const sum = Number(share);
+  const same = from === leg.to;
+  /*
+   * A price is read the way the board writes it — the bigger money first: «1 JOD
+   * = 3.7 ILS», not 0.27 the other way. So a price under one is shown turned
+   * round, and the teller's own is read that way too.
+   */
+  const turned = board !== null && board > 0 && board < 1;
+  const shown = (perOne: number) => Math.round((turned ? 1 / perOne : perOne) * 10_000) / 10_000;
+  const paidAt = (price: number) => Math.round((turned ? sum / price : sum * price) * 100) / 100;
+
   useEffect(() => {
-    const sum = Number(share);
     if (!sum || sum <= 0) {
-      setRate(null);
+      setBoard(null);
       if (!leg.edited) onChange({ paid: '' });
       return;
     }
+    // The teller's own price: the sum follows it, at once.
+    const own = Number(leg.rate);
+    if (leg.rate && own > 0 && board !== null) onChange({ paid: String(paidAt(own)) });
     const mine = ++asked.current;
     const timer = setTimeout(() => {
       api
@@ -98,7 +114,8 @@ function LegFields({
         })
         .then((quote) => {
           if (mine !== asked.current) return;
-          setRate(from === leg.to ? null : plain(quote.rate));
+          const got = Number(quote.toAmount) / 1e8;
+          setBoard(same || !got ? null : got / sum);
           if (!leg.edited) onChange({ paid: plain(quote.toAmount) });
         })
         .catch(() => undefined);
@@ -107,19 +124,22 @@ function LegFields({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [share, from, leg.to, leg.edited, noticeId]);
 
+  // The price the sum written works out at, when the teller wrote the sum itself.
+  const paidNow = Number(leg.paid);
+  const actual = !same && sum > 0 && paidNow > 0 ? shown(paidNow / sum) : null;
+  const own = leg.edited && actual !== null && board !== null && Math.abs(actual - shown(board)) > 0.00005;
+  const [bigger, smaller] = turned ? [leg.to, from] : [from, leg.to];
+
   const currencies = options?.currencies ?? [];
   const saved = options?.payouts ?? [];
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
         <div>
-          <span className={label}>
-            {t('inbox.remit.paid')}
-            {rate && <span className="ms-1 font-normal">· {t('inbox.remit.rate', { rate })}</span>}
-          </span>
+          <span className={label}>{t('inbox.remit.paid')}</span>
           <Input
             value={leg.paid}
-            onChange={(event) => onChange({ paid: event.target.value, edited: true })}
+            onChange={(event) => onChange({ paid: event.target.value.replace(/[^\d.]/g, ''), edited: true, rate: '' })}
             inputMode="decimal"
             dir="ltr"
             className="font-bold"
@@ -129,15 +149,58 @@ function LegFields({
           <span className={label}>&nbsp;</span>
           <Select
             value={leg.to}
-            onChange={(event) => onChange({ to: event.target.value, edited: false })}
+            onChange={(event) => onChange({ to: event.target.value, edited: false, rate: '' })}
             options={currencies.map((entry) => ({ value: entry.code, label: entry.code }))}
           />
         </div>
       </div>
-      {leg.edited && (
+
+      {/* The price: the board's, or the teller's own. */}
+      {!same && board !== null && (
+        <div className={cn('rounded-lg p-2 ring-1', own ? 'bg-warning-subtle/60 ring-warning/40' : 'bg-surface-sunken ring-transparent')}>
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[11px] font-semibold text-content-secondary" dir="ltr">
+              1 {bigger} =
+            </span>
+            <Input
+              value={leg.rate || (actual !== null ? String(actual) : String(shown(board)))}
+              onChange={(event) => {
+                const typed = event.target.value.replace(/[^\d.]/g, '');
+                const price = Number(typed);
+                onChange(price > 0 ? { rate: typed, edited: true, paid: String(paidAt(price)) } : { rate: typed, edited: true });
+              }}
+              inputMode="decimal"
+              dir="ltr"
+              className="h-8 w-28 text-center font-bold"
+              aria-label={t('inbox.remit.price')}
+            />
+            <span className="shrink-0 text-[11px] font-semibold text-content-secondary" dir="ltr">
+              {smaller}
+            </span>
+            {own ? (
+              <span className="ms-auto rounded-md bg-warning px-1.5 py-0.5 text-[10px] font-bold text-white">{t('inbox.remit.ownPrice')}</span>
+            ) : (
+              <span className="ms-auto text-[10.5px] font-semibold text-content-tertiary">{t('inbox.remit.boardPrice')}</span>
+            )}
+          </div>
+          {own && (
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-content-secondary">{t('inbox.remit.boardWas', { rate: String(shown(board)) })}</span>
+              <button
+                type="button"
+                onClick={() => onChange({ edited: false, rate: '' })}
+                className="font-semibold text-primary-text hover:underline"
+              >
+                {t('inbox.remit.atBoard')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {same && leg.edited && (
         <button
           type="button"
-          onClick={() => onChange({ edited: false })}
+          onClick={() => onChange({ edited: false, rate: '' })}
           className="text-[11px] font-semibold text-primary-text hover:underline"
         >
           {t('inbox.remit.atBoard')}
@@ -168,7 +231,7 @@ function LegFields({
               <span className={label}>{t('inbox.remit.bankShare')}</span>
               <Input
                 value={leg.bankPart}
-                onChange={(event) => onChange({ bankPart: event.target.value.replace(/[^d.]/g, '') })}
+                onChange={(event) => onChange({ bankPart: event.target.value.replace(/[^\d.]/g, '') })}
                 inputMode="decimal"
                 dir="ltr"
                 className="font-bold"
@@ -256,10 +319,10 @@ export function RemitForm({
   const [destination, setDestination] = useState('');
   const [from, setFrom] = useState((currency || 'USD').toUpperCase());
   const [credited, setCredited] = useState(amount ? plain(amount) : '');
-  const [first, setFirst] = useState<Leg>({ to: 'ILS', paid: '', edited: false, mode: 'bank', channel: '', account: '', bankPart: '' });
+  const [first, setFirst] = useState<Leg>({ to: 'ILS', paid: '', edited: false, mode: 'bank', channel: '', account: '', bankPart: '', rate: '' });
   const [split, setSplit] = useState(false);
   const [secondShare, setSecondShare] = useState('');
-  const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '', bankPart: '' });
+  const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '', bankPart: '', rate: '' });
   const [recipient, setRecipient] = useState(customerName ?? '');
   const [idNumber, setIdNumber] = useState('');
   const [phone, setPhone] = useState(customerPhone ? `+${customerPhone.replace(/\D/g, '')}` : '');
