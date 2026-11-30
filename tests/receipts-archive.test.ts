@@ -26,6 +26,7 @@ describe('searching the bank receipts', () => {
   const item: ArchivedReceipt = {
     id: 'r',
     kind: 'request',
+    category: 'request',
     refId: 'x',
     at: '2026-11-30T10:00:00.000Z',
     url: '',

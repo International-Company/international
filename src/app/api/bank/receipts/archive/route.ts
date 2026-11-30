@@ -9,7 +9,7 @@ const querySchema = z.object({
   from: day.optional(),
   to: day.optional(),
   q: z.string().max(80).optional(),
-  kind: z.enum(['deal', 'request', 'tiktok']).optional(),
+  category: z.enum(['machine', 'remittance', 'request', 'tiktok']).optional(),
   source: z.enum(['group', 'desk']).optional(),
   limit: z.coerce.number().int().min(1).max(300).default(60),
 });
@@ -26,7 +26,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
       from: dayRange(a).from,
       to: dayRange(b).to,
       q: query.q ?? null,
-      kind: query.kind ?? null,
+      category: query.category ?? null,
       source: query.source ?? null,
       limit: query.limit,
     });

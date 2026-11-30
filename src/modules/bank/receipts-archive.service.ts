@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma } from '@/core/db/prisma';
+import { isRemittanceType } from '@/modules/exchange/transaction-types';
 import { executorGroups, watched } from './group-feed.service';
 
 /**
@@ -14,11 +15,14 @@ import { executorGroups, watched } from './group-feed.service';
  */
 
 export type ArchiveKind = 'deal' | 'request' | 'tiktok';
+/** What a receipt is shown as: a deal at the counter, a remittance, a group's request, a TikTok withdrawal. */
+export type ArchiveCategory = 'machine' | 'remittance' | 'request' | 'tiktok';
 
 export interface ArchivedReceipt {
   /** The receipt's own id, as its transfer lists it. */
   id: string;
   kind: ArchiveKind;
+  category: ArchiveCategory;
   refId: string;
   at: string;
   url: string;
@@ -153,13 +157,16 @@ export async function receiptsArchive(input: {
   from: Date;
   to: Date;
   q?: string | null;
-  kind?: ArchiveKind | null;
+  category?: ArchiveCategory | null;
   source?: 'group' | 'desk' | null;
   limit?: number;
 }) {
   const range = { gte: input.from, lt: input.to };
   const limit = Math.min(Math.max(input.limit ?? 60, 1), 300);
-  const want = (kind: ArchiveKind) => !input.kind || input.kind === kind;
+  const asked = input.category ?? null;
+  // A deal is the counter's or a remittance: both are read as deals, then told apart by their type.
+  const want = (kind: ArchiveKind) =>
+    !asked || (kind === 'deal' ? asked === 'machine' || asked === 'remittance' : asked === kind);
 
   const [proofs, receipts, olderRequests, olderTiktoks, groups] = await Promise.all([
     // A deal's receipts — without their bytes: the picture is fetched by the card.
@@ -173,7 +180,7 @@ export async function receiptsArchive(input: {
       : [],
     want('request') || want('tiktok')
       ? prisma.transferReceipt.findMany({
-          where: { createdAt: range, kind: input.kind ? input.kind : { in: ['request', 'tiktok'] } },
+          where: { createdAt: range, kind: asked === 'request' || asked === 'tiktok' ? asked : { in: ['request', 'tiktok'] } },
           orderBy: { createdAt: 'desc' },
           take: SCAN,
           select: { id: true, kind: true, refId: true, imageId: true, sourceKey: true, createdAt: true },
@@ -286,6 +293,7 @@ export async function receiptsArchive(input: {
   for (const row of rows) {
     let transfer: ArchivedReceipt['transfer'] | null = null;
     let origin: ArchivedReceipt['origin'] = { type: null, by: null, group: null };
+    let category: ArchiveCategory = row.kind === 'deal' ? 'machine' : row.kind;
     if (row.kind === 'deal') {
       const deal = dealOf.get(row.refId);
       if (deal) {
@@ -298,6 +306,7 @@ export async function receiptsArchive(input: {
           bank: deal.payoutBankChannel,
         };
         origin = { type: deal.type, by: nameOf(deal.createdBy), group: null };
+        category = isRemittanceType(deal.type) ? 'remittance' : 'machine';
       }
     } else if (row.kind === 'request') {
       const request = requestOf.get(row.refId);
@@ -327,10 +336,12 @@ export async function receiptsArchive(input: {
       }
     }
     if (!transfer) continue;
+    if (asked && asked !== category) continue;
     const payment = paymentOf.get(row.id);
     items.push({
       id: row.id,
       kind: row.kind,
+      category,
       refId: row.refId,
       at: row.at.toISOString(),
       url: row.url,

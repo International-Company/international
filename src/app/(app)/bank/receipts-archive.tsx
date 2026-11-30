@@ -27,12 +27,14 @@ import { EmptyState, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { Lightbox } from '../manage/inbox/chat-ui';
+import { DateRangePicker, keyOf, type DayRange } from '@/ui/date-range-picker';
 
 type Kind = 'deal' | 'request' | 'tiktok';
 
 interface Item {
   id: string;
   kind: Kind;
+  category: Category;
   refId: string;
   at: string;
   url: string;
@@ -65,19 +67,19 @@ interface Trail {
 }
 
 const UNIT: Record<string, string> = { ILS: '₪', USD: '$', JOD: 'JD', EUR: '€' };
-const KINDS: (Kind | null)[] = [null, 'deal', 'request', 'tiktok'];
+type Category = 'machine' | 'remittance' | 'request' | 'tiktok';
+const CATEGORIES: (Category | null)[] = [null, 'machine', 'remittance', 'request', 'tiktok'];
 const SOURCES: ('group' | 'desk' | null)[] = [null, 'group', 'desk'];
 
-/** Today and other days as Palestine counts them: YYYY-MM-DD. */
+
+/** A day as Palestine counts it, YYYY-MM-DD, this many days from today: «all days» reaches back a year. */
 const hebronDay = (offset = 0) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hebron' }).format(new Date(Date.now() + offset * 86_400_000));
-const QUICK = [
-  { key: 'today', from: 0, to: 0 },
-  { key: 'yesterday', from: -1, to: -1 },
-  { key: 'week', from: -6, to: 0 },
-  { key: 'month', from: -29, to: 0 },
-  { key: 'quarter', from: -89, to: 0 },
-] as const;
+const lastWeek = (): DayRange => {
+  const start = new Date();
+  start.setDate(start.getDate() - 6);
+  return { from: keyOf(start), to: keyOf(new Date()) };
+};
 
 const money = (amount: string | number, currency: string) =>
   `${Number(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${UNIT[currency] ?? currency}`;
@@ -91,9 +93,10 @@ const money = (amount: string | number, currency: string) =>
 export function ReceiptsArchive() {
   const { t, locale } = useLocale();
   const toast = useToast();
-  const [from, setFrom] = useState(() => hebronDay(-6));
-  const [to, setTo] = useState(() => hebronDay(0));
-  const [kind, setKind] = useState<Kind | null>(null);
+  const [days, setDays] = useState<DayRange>(lastWeek);
+  const from = days.from ?? hebronDay(-364);
+  const to = days.to ?? hebronDay(0);
+  const [category, setCategory] = useState<Category | null>(null);
   const [source, setSource] = useState<'group' | 'desk' | null>(null);
   const [query, setQuery] = useState('');
   const [asked, setAsked] = useState('');
@@ -120,10 +123,10 @@ export function ReceiptsArchive() {
   const key = useMemo(() => {
     const params = new URLSearchParams({ from, to, limit: String(limit) });
     if (asked) params.set('q', asked);
-    if (kind) params.set('kind', kind);
+    if (category) params.set('category', category);
     if (source) params.set('source', source);
     return params.toString();
-  }, [from, to, asked, kind, source, limit]);
+  }, [from, to, asked, category, source, limit]);
 
   useEffect(() => {
     let live = true;
@@ -150,7 +153,6 @@ export function ReceiptsArchive() {
     );
   };
 
-  const quickOn = QUICK.find((entry) => hebronDay(entry.from) === from && hebronDay(entry.to) === to)?.key ?? null;
   const originLine = (item: Item) =>
     item.kind === 'deal'
       ? t('bankArchive.originDeal', { type: item.origin.type ? t(`transactions.type.${item.origin.type}` as never) : '', who: item.origin.by ?? '—' })
@@ -161,100 +163,85 @@ export function ReceiptsArchive() {
   return (
     <div className="space-y-4">
       {/* --- Search, days, filters --- */}
-      <section className="perf-rise space-y-3 rounded-2xl bg-gradient-to-l from-[#0b2a6f] via-[#1e40af] to-[#2563eb] p-4 text-white shadow-[var(--shadow-md)]">
-        <div className="flex flex-wrap items-center gap-3">
-          <Images className="size-6 shrink-0" />
+      <section className="perf-rise relative z-20 space-y-3 rounded-2xl bg-gradient-to-l from-[#1d4ed8] via-[#2563eb] to-[#3b82f6] p-4 text-white shadow-[var(--shadow-md)]">
+        <div className="pointer-events-none absolute -top-20 end-10 size-56 rounded-full bg-white/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15 ring-1 ring-white/25">
+            <Images className="size-5" />
+          </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-black">{t('bankArchive.title')}</h2>
-            <p className="text-xs text-white/75">{t('bankArchive.subtitle')}</p>
+            <h2 className="text-lg font-black">{t('bankArchive.title')}</h2>
+            <p className="text-xs text-white/80">{t('bankArchive.subtitle')}</p>
           </div>
-        </div>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('bankArchive.search')}
-            className="h-11 w-full rounded-xl bg-white ps-9 pe-9 text-sm text-gray-900 outline-none ring-1 ring-white/30 focus:ring-2 focus:ring-white"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label={t('common.cancel')}
-              className="absolute end-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
-            >
-              <X className="size-4" />
-            </button>
+          {data && (
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <span className="rounded-xl bg-white/15 px-3 py-1.5 text-center ring-1 ring-white/20">
+                <span className="block text-lg font-black leading-none tabular-nums">{data.total}</span>
+                <span className="text-[10px] text-white/80">{t('bankArchive.receipts')}</span>
+              </span>
+              {data.sums.slice(0, 2).map((sum) => (
+                <span key={sum.currency} className="rounded-xl bg-white/15 px-3 py-1.5 text-center ring-1 ring-white/20">
+                  <span className="block text-lg font-black leading-none tabular-nums" dir="ltr">
+                    {money(sum.amount, sum.currency)}
+                  </span>
+                  <span className="text-[10px] text-white/80">{t('bankArchive.total')}</span>
+                </span>
+              ))}
+            </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-white/10 p-1 ring-1 ring-white/15">
-            {QUICK.map((entry) => (
+        <div className="relative flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('bankArchive.search')}
+              className="h-10 w-full rounded-xl bg-white ps-9 pe-9 text-sm text-gray-900 shadow-sm outline-none ring-1 ring-white/60 focus:ring-2 focus:ring-white"
+            />
+            {loading && <span className="absolute end-9 top-1/2 size-3 -translate-y-1/2 animate-spin rounded-full border-2 border-[#2563eb] border-t-transparent" />}
+            {query && (
               <button
-                key={entry.key}
                 type="button"
-                onClick={() => {
-                  setFrom(hebronDay(entry.from));
-                  setTo(hebronDay(entry.to));
-                  setLimit(60);
-                }}
-                className={cn(
-                  'h-8 rounded-lg px-3 text-xs font-semibold sm:text-sm',
-                  quickOn === entry.key ? 'bg-white text-[#1e40af] shadow' : 'text-white/80 hover:text-white',
-                )}
+                onClick={() => setQuery('')}
+                aria-label={t('common.cancel')}
+                className="absolute end-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
               >
-                {t(`bankArchive.quick.${entry.key}` as never)}
+                <X className="size-4" />
               </button>
-            ))}
+            )}
           </div>
-          <label className="flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-xs ring-1 ring-white/15">
-            <CalendarDays className="size-4" />
-            {t('bankArchive.from')}
-            <input
-              type="date"
-              value={from}
-              max={to}
-              onChange={(event) => event.target.value && (setFrom(event.target.value), setLimit(60))}
-              className="h-7 rounded-md bg-transparent text-sm font-bold text-white [color-scheme:dark]"
+          <div className="rounded-xl bg-white text-gray-900 shadow-sm">
+            <DateRangePicker
+              value={days}
+              onChange={(range) => {
+                setDays(range);
+                setLimit(60);
+              }}
+              className="h-10"
             />
-          </label>
-          <label className="flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-xs ring-1 ring-white/15">
-            {t('bankArchive.to')}
-            <input
-              type="date"
-              value={to}
-              min={from}
-              max={hebronDay(0)}
-              onChange={(event) => event.target.value && (setTo(event.target.value), setLimit(60))}
-              className="h-7 rounded-md bg-transparent text-sm font-bold text-white [color-scheme:dark]"
-            />
-          </label>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {KINDS.map((entry) => (
-            <Chip key={entry ?? 'all'} active={kind === entry} onClick={() => (setKind(entry), setLimit(60))} label={t(`bankArchive.kind.${entry ?? 'all'}` as never)} />
-          ))}
-          <span className="mx-1 h-5 w-px bg-white/25" />
-          {SOURCES.map((entry) => (
-            <Chip key={entry ?? 'any'} active={source === entry} onClick={() => (setSource(entry), setLimit(60))} label={t(`bankArchive.source.${entry ?? 'any'}` as never)} />
-          ))}
+        <div className="relative flex flex-wrap items-center gap-2">
+          <Segmented
+            options={CATEGORIES.map((entry) => ({ key: entry ?? 'all', label: t(`bankArchive.kind.${entry ?? 'all'}` as never) }))}
+            value={category ?? 'all'}
+            onChange={(key) => {
+              setCategory(key === 'all' ? null : (key as Category));
+              setLimit(60);
+            }}
+          />
+          <Segmented
+            options={SOURCES.map((entry) => ({ key: entry ?? 'any', label: t(`bankArchive.source.${entry ?? 'any'}` as never) }))}
+            value={source ?? 'any'}
+            onChange={(key) => {
+              setSource(key === 'any' ? null : (key as 'group' | 'desk'));
+              setLimit(60);
+            }}
+          />
         </div>
-
-        {data && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/80">
-            <span className="font-bold text-white">{t('bankArchive.count', { count: data.total })}</span>
-            {data.sums.map((sum) => (
-              <span key={sum.currency} className="tabular-nums" dir="ltr">
-                {money(sum.amount, sum.currency)}
-              </span>
-            ))}
-            {loading && <span className="animate-pulse">…</span>}
-          </div>
-        )}
       </section>
 
       {/* --- The receipts --- */}
@@ -281,7 +268,7 @@ export function ReceiptsArchive() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={item.thumb} alt="" loading="lazy" decoding="async" className="h-44 w-full object-cover object-top" />
                     <span className="absolute top-1.5 start-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
-                      {t(`bankArchive.kind.${item.kind}` as never)}
+                      {t(`bankArchive.kind.${item.category}` as never)}
                     </span>
                     {item.fromGroup && (
                       <span className="absolute bottom-1.5 start-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
@@ -348,19 +335,26 @@ export function ReceiptsArchive() {
   );
 }
 
-function Chip({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
+/** A row of choices, one of them on: the period's kind, or where the receipt came from. */
+function Segmented({ options, value, onChange }: { options: { key: string; label: string }[]; value: string; onChange: (key: string) => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'h-8 rounded-lg px-3 text-xs font-semibold ring-1 sm:text-sm',
-        active ? 'bg-white text-[#1e40af] ring-white' : 'text-white/85 ring-white/20 hover:bg-white/10',
-      )}
-    >
-      {label}
-    </button>
+    <div className="flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-white/15 p-1 ring-1 ring-white/20 [scrollbar-width:none]" role="tablist">
+      {options.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          role="tab"
+          aria-selected={value === option.key}
+          onClick={() => onChange(option.key)}
+          className={cn(
+            'h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition sm:text-sm',
+            value === option.key ? 'bg-white text-[#1d4ed8] shadow' : 'text-white/85 hover:bg-white/10 hover:text-white',
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
