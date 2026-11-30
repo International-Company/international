@@ -859,6 +859,11 @@ const ar: Dictionary = {
     empty: 'لا شيء موجّه الآن',
     none: 'لم تُوجَّه حركات لأي مجموعة بعد',
   },
+  typeahead: {
+    hint: 'اكتب للبحث. اختر نتيجة لفتحها، أو اضغط Enter لعرض كل النتائج في القائمة.',
+    onScreen: 'في القائمة الآن',
+    everywhere: 'في كل السجلات',
+  },
   bankSearch: {
     recent: 'عمليات بحث سابقة',
     hint: 'ابحث باسم المستفيد أو رقم الحساب أو الجوال أو المبلغ أو رقم الحركة.',
@@ -3913,11 +3918,21 @@ const ar: Dictionary = {
     groups: {
       transactions: 'العمليات',
       customers: 'العملاء',
+      requests: 'طلبات مجموعة البنك',
+      tiktok: 'سحوبات تيك توك',
       wallets: 'المحافظ',
       accounts: 'الحسابات',
       pages: 'الصفحات',
     },
-    recent: 'الأخيرة',
+    recent: 'عمليات بحث سابقة',
+    looking: 'جارٍ البحث…',
+    status: {
+      POSTED: 'منفّذة',
+      PENDING_TRANSFER: 'بانتظار التحويل',
+      PENDING: 'بالانتظار',
+      SENT: 'نُفّذت',
+      REVERSED: 'ملغاة',
+    },
   },
 
   errors: {

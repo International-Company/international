@@ -857,6 +857,11 @@ const en = {
     empty: 'Nothing passed on now',
     none: 'No transfers passed on to a group yet',
   },
+  typeahead: {
+    hint: 'Type to search. Choose a result to open it, or press Enter to show every result in the list.',
+    onScreen: 'On the list now',
+    everywhere: 'In every record',
+  },
   bankSearch: {
     recent: 'Recent searches',
     hint: 'Search by beneficiary, account or phone, sum or transfer number.',
@@ -3915,8 +3920,18 @@ const en = {
       wallets: 'Wallets',
       accounts: 'Accounts',
       pages: 'Pages',
+      requests: 'Bank group requests',
+      tiktok: 'TikTok withdrawals',
     },
-    recent: 'Recent',
+    recent: 'Recent searches',
+    looking: 'Searching…',
+    status: {
+      POSTED: 'Done',
+      PENDING_TRANSFER: 'Awaiting transfer',
+      PENDING: 'Waiting',
+      SENT: 'Sent',
+      REVERSED: 'Reversed',
+    },
   },
 
   errors: {

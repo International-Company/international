@@ -20,6 +20,13 @@ import { api, queryString } from '@/lib/api-client';
 import { Badge, LoadingRows } from '@/ui/primitives';
 import { Money } from '@/ui/display';
 import { cn } from '@/ui/utils';
+import { typedDigits, wordsMatch } from '@/lib/arabic-search';
+
+/** A number typed found among a value's digits, however the value is spaced. */
+const digitsIn = (value: string, term: string) => {
+  const digits = typedDigits(term);
+  return Boolean(digits) && value.replace(/\D/g, '').includes(digits);
+};
 import { DayNavigator, dayInput } from '../machine/my-cash-ledger';
 
 /**
@@ -194,12 +201,9 @@ function TiktokList({
   const [search, setSearch] = useState('');
 
   const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = search.trim();
     return (day?.entries ?? []).filter(
-      (row) =>
-        !needle ||
-        row.beneficiaryName.toLowerCase().includes(needle) ||
-        row.account.toLowerCase().includes(needle),
+      (row) => !needle || wordsMatch(`${row.beneficiaryName} ${row.account}`, needle) || digitsIn(row.account, needle),
     );
   }, [day, search]);
 
@@ -373,7 +377,7 @@ export function DailyCountView() {
 
   // The tab's deals, newest first, narrowed by the chosen kind and the search.
   const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = search.trim();
     return current.kinds
       .filter((each) => kind === null || each === kind)
       .flatMap((each) =>
@@ -381,9 +385,7 @@ export function DailyCountView() {
       )
       .filter(
         (row) =>
-          !needle ||
-          row.reference.toLowerCase().includes(needle) ||
-          (row.customer ?? '').toLowerCase().includes(needle),
+          !needle || wordsMatch(`${row.reference} ${row.customer ?? ''}`, needle) || digitsIn(row.reference, needle),
       )
       .sort((a, b) => b.at.localeCompare(a.at));
   }, [current, kind, byKind, search]);

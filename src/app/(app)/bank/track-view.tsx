@@ -25,6 +25,9 @@ import { Card, EmptyState, Skeleton } from '@/ui/primitives';
 import { Money } from '@/ui/display';
 import { ANY_DAY, DateRangePicker, type DayRange } from '@/ui/date-range-picker';
 import { cn } from '@/ui/utils';
+import { SearchTypeahead } from '@/ui/search-typeahead';
+import { Marked } from '@/ui/marked';
+import { typedDigits, wordsMatch } from '@/lib/arabic-search';
 import { BankMark, LATE_AFTER, VERY_LATE_AFTER } from './bank-view';
 import { clockOf, dayKey, dayLabel } from './days';
 import type { Line } from './desk-types';
@@ -166,19 +169,25 @@ export function TrackView({ onOpen, version = 0 }: { onOpen: (line: Line) => voi
     return waited >= VERY_LATE_AFTER ? 'veryLate' : waited >= LATE_AFTER ? 'late' : 'ok';
   };
 
+  /** Any name or number on a transfer, however it is spelt. */
+  const rowMatches = (row: Row, term: string) => {
+    const digits = typedDigits(term);
+    if (digits) {
+      const amount = String(Number(row.line.amount) / 1e8);
+      return [row.line.account, row.line.phone, row.line.reference, amount].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+    }
+    return wordsMatch([row.line.name, row.line.channel, row.line.reference, row.line.by].filter(Boolean).join(' '), term);
+  };
+
   const rows = useMemo(() => {
     if (!data) return [];
-    const folded = needle.trim().toLowerCase();
+    const folded = needle.trim();
     return data.rows
       .filter((row) => {
         if (show === 'open' && row.stages.done) return false;
         if (show === 'done' && !row.stages.done) return false;
         if (show === 'late' && lateOf(row) === 'ok') return false;
-        if (!folded) return true;
-        const amount = String(Number(row.line.amount) / 1e8);
-        return [row.line.name, row.line.account, row.line.channel, row.line.reference, amount]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(folded));
+        return !folded || rowMatches(row, folded);
       })
       // Open first, the longest waiting at the top; then what was done, newest first.
       .sort((a, b) => {
@@ -225,20 +234,32 @@ export function TrackView({ onOpen, version = 0 }: { onOpen: (line: Line) => voi
         {/* --- Every transfer, followed --- */}
         <Card className="flex min-h-[28rem] flex-col overflow-hidden p-0">
           <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-2.5">
-            <label className="flex h-9 min-w-[12rem] flex-1 items-center gap-2 rounded-full bg-surface-sunken px-3 ring-1 ring-border-subtle focus-within:ring-primary/40">
-              <Search className="size-4 shrink-0 text-content-tertiary" />
-              <input
-                value={needle}
-                onChange={(event) => setNeedle(event.target.value)}
-                placeholder={t('bankTrack.search')}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-content-tertiary"
-              />
-              {needle && (
-                <button type="button" onClick={() => setNeedle('')} aria-label={t('common.clear')}>
-                  <X className="size-3.5 text-content-tertiary" />
-                </button>
+            <SearchTypeahead<Row>
+              applied={needle}
+              onApply={setNeedle}
+              onOpen={(row) => onOpen(row.line)}
+              placeholder={t('bankTrack.search')}
+              recentKey="ifms.bankTrack.recentSearches"
+              keyOf={(row) => row.key}
+              local={{ items: data?.rows ?? [], match: rowMatches, label: t('typeahead.onScreen'), limit: 8 }}
+              className="min-w-[12rem] flex-1"
+              render={(row, term) => (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <Marked text={row.line.name ?? '—'} query={term} className="block truncate text-sm font-bold" />
+                    {row.line.account && <Marked text={row.line.account} query={term} className="block truncate font-mono text-xs text-content-secondary" />}
+                  </span>
+                  <span className="shrink-0 text-end text-xs">
+                    <span className="block font-bold tabular-nums" dir="ltr">
+                      {Number(row.line.amount) / 1e8} {row.line.currency}
+                    </span>
+                    <span className={row.stages.done ? 'text-success-text' : 'text-warning-text'}>
+                      {row.stages.done ? t('bankDesk.state.done') : t('bankDesk.state.waiting')}
+                    </span>
+                  </span>
+                </>
               )}
-            </label>
+            />
             <DateRangePicker value={days} onChange={setDays} className="h-9" />
             <div className="inline-flex rounded-full bg-surface-sunken p-0.5 ring-1 ring-border-subtle">
               {(['all', 'open', 'late', 'done'] as const).map((option) => (

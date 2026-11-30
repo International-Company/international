@@ -1,4 +1,5 @@
 import { foldName } from './report-command';
+import { wordsMatch } from '@/lib/arabic-search';
 
 /**
  * Which WhatsApp group hears of which deals.
@@ -170,7 +171,8 @@ export function newlyLinked(before: string[], after: string[], welcomed: string[
 /** The groups whose name holds what was typed, however it is spelled. */
 export function groupsMatching<T extends { name: string }>(groups: T[], query: string): T[] {
   const wanted = foldName(query);
-  return wanted ? groups.filter((group) => foldName(group.name).includes(wanted)) : groups;
+  // As it is written, or by its words in any spelling and order.
+  return wanted ? groups.filter((group) => foldName(group.name).includes(wanted) || wordsMatch(group.name, query)) : groups;
 }
 
 /** The kinds of deal a group is sent, by what the office chose and what falls back to it. */

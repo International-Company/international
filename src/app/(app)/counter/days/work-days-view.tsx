@@ -16,6 +16,7 @@ import { normalizeDigits } from '@/core/money/money';
 import { Badge, Card, EmptyState, LoadingRows } from '@/ui/primitives';
 import { Money } from '@/ui/display';
 import { cn } from '@/ui/utils';
+import { wordsMatch } from '@/lib/arabic-search';
 import {
   Amounts,
   dayReport,
@@ -94,6 +95,7 @@ function found(entry: DayEntry, raw: string): boolean {
     .filter(Boolean)
     .map((value) => normalise(value!));
   if (text.some((value) => value.includes(needle))) return true;
+  if (!digits && wordsMatch([entry.reference, entry.party.ar, entry.party.en, entry.payoutBankChannel].filter(Boolean).join(' '), raw)) return true;
 
   // A telephone, however it was written down: 0592946938, +970 59 294 6938,
   // 00972-59…. Compared without the country code or the leading zero, so the

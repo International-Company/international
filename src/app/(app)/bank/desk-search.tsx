@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowUpLeft, Clock, CornerDownLeft, History, Loader2, Search, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
-import { matchSpan, plain, typedDigits, wordsMatch } from '@/lib/arabic-search';
+import { plain, typedDigits, wordsMatch } from '@/lib/arabic-search';
+import { Marked } from '@/ui/marked';
 import { cn } from '@/ui/utils';
 import { keyOf, plainFigure, stateOf, type Desk, type Line } from './desk-types';
 
@@ -44,19 +45,6 @@ export function lineMatches(line: Line, query: string): boolean {
     return digits.length >= 2 && plain(line.reference).includes(digits);
   }
   return wordsMatch([line.name, line.reference, line.channel, line.by, line.origin?.name, line.text?.slice(0, 300)].filter(Boolean).join(' '), query);
-}
-
-/** The words of a value with what was typed marked in them. */
-function Marked({ text, query, className }: { text: string; query: string; className?: string }) {
-  const span = matchSpan(text, query);
-  if (!span) return <span className={className}>{text}</span>;
-  return (
-    <span className={className}>
-      {text.slice(0, span[0])}
-      <mark className="rounded-sm bg-yellow-200/80 px-0.5 text-inherit dark:bg-yellow-400/30">{text.slice(span[0], span[1])}</mark>
-      {text.slice(span[1])}
-    </span>
-  );
 }
 
 /**

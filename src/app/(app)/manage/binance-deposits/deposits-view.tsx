@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { RefreshCw, Search, Wallet as WalletIcon } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
@@ -81,10 +81,14 @@ export function BinanceDepositsView({
     [coin, direction, search],
   );
 
+  // A new coin or direction is another list; a search only narrows this one, so what is shown stays until the answer comes.
+  const lastFilters = useRef('');
   useEffect(() => {
-    setRows(null);
-    void load(1).catch(() => setRows([]));
-  }, [load]);
+    const filters = `${direction}|${coin ?? ''}`;
+    if (filters !== lastFilters.current) setRows(null);
+    lastFilters.current = filters;
+    void load(1).catch(() => setRows((current) => current ?? []));
+  }, [load, direction, coin]);
 
   // Typed into the search: asked once the typing pauses.
   useEffect(() => {

@@ -1,17 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Download, Plus, RefreshCw, Search } from 'lucide-react';
+import { Download, Plus, RefreshCw } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError, queryString } from '@/lib/api-client';
 import { Button, Card, PageHeader } from '@/ui/primitives';
-import { Input, Select } from '@/ui/form';
+import { Select } from '@/ui/form';
 import { DataTable, type Column, type SortState } from '@/ui/data-table';
 import { DateText, Money, StatusBadge, TransactionTypeBadge } from '@/ui/display';
 import { useToast } from '@/ui/overlay';
 import { TRANSACTION_STATUSES, TRANSACTION_TYPES } from '@/modules/exchange/transaction-types';
-import { debounce } from '@/ui/utils';
+import { SearchTypeahead } from '@/ui/search-typeahead';
+import { Marked } from '@/ui/marked';
+import { wordsMatch, typedDigits } from '@/lib/arabic-search';
 import { PartsBar } from '../../bank/parts';
 
 interface TransactionRow {
@@ -27,6 +29,10 @@ interface TransactionRow {
   valueDate: string;
   customer: { id: string; code: string; fullNameEn: string; fullNameAr: string } | null;
   createdBy: { id: string; fullNameEn: string; fullNameAr: string };
+  /** Who the money went to, or who brought it: what a search names first. */
+  recipientName?: string | null;
+  counterpartyName?: string | null;
+  payoutAccount?: string | null;
   /** A transfer paid in part: what was sent, and what is left. */
   parts?: { total: string; paid: string; remaining: string; currency: string; closed?: boolean } | null;
 }
@@ -88,15 +94,24 @@ export function TransactionsView({
     void load();
   }, [load]);
 
-  // Debounced so typing a reference does not issue a request per keystroke.
-  const onSearchChange = useMemo(
-    () =>
-      debounce((value: string) => {
-        setSearch(value);
-        setPage(1);
-      }, 300),
+  // The list is searched only when asked: typing shows results under the box, and the table stays put.
+  const applySearch = useCallback((value: string) => {
+    setSearch(value);
+    setPage(1);
+  }, []);
+  // Every transaction, by what was typed: the first few, for the box's results.
+  const findRemote = useCallback(
+    (term: string) =>
+      api
+        .get<ListResponse>(`/api/manage/transactions${queryString({ page: 1, pageSize: 8, sort: 'createdAt', order: 'desc', search: term })}`)
+        .then((found) => found.rows),
     [],
   );
+  const matchRow = useCallback((row: TransactionRow, term: string) => {
+    const digits = typedDigits(term);
+    if (digits) return [row.reference, row.customer?.code, row.payoutAccount].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+    return wordsMatch([row.reference, row.recipientName, row.counterpartyName, row.customer?.fullNameAr, row.customer?.fullNameEn, row.customer?.code].filter(Boolean).join(' '), term);
+  }, []);
 
   const columns: Column<TransactionRow>[] = [
     {
@@ -210,12 +225,34 @@ export function TransactionsView({
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-border-base p-3 sm:flex-row sm:items-center">
-          <Input
+          <SearchTypeahead<TransactionRow>
+            applied={search}
+            onApply={applySearch}
+            onOpen={(row) => router.push(`/manage/transactions/${row.id}`)}
             placeholder={t('common.searchPlaceholder')}
-            iconStart={<Search />}
-            defaultValue={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            className="sm:max-w-xs"
+            recentKey="ifms.transactions.recentSearches"
+            keyOf={(row) => row.id}
+            local={{ items: data?.rows ?? [], match: matchRow, label: t('typeahead.onScreen') }}
+            remote={{ fetch: findRemote, label: t('typeahead.everywhere') }}
+            className="sm:max-w-md"
+            render={(row, term) => (
+              <>
+                <span className="min-w-0 flex-1">
+                  <Marked
+                    text={row.recipientName?.trim() || (row.customer ? ln(row.customer, 'fullName') : null) || row.counterpartyName?.trim() || row.reference}
+                    query={term}
+                    className="block truncate text-sm font-bold"
+                  />
+                  <Marked text={[row.reference, row.payoutAccount].filter(Boolean).join(' · ')} query={term} className="block truncate font-mono text-xs text-content-secondary" />
+                </span>
+                <span className="shrink-0 space-y-0.5 text-end">
+                  <Money value={row.toAmount} currency={row.toCurrency} className="block text-sm font-bold" />
+                  <span className="flex items-center justify-end gap-1.5">
+                    <TransactionTypeBadge type={row.type} />
+                  </span>
+                </span>
+              </>
+            )}
           />
           <Select
             options={statusOptions}

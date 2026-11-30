@@ -46,3 +46,39 @@ export function containsInsensitive(value: string): ContainsFilter {
 export function equalsInsensitive(value: string): { equals: string; mode?: 'insensitive' } {
   return NEEDS_EXPLICIT_MODE ? { equals: value, mode: 'insensitive' } : { equals: value };
 }
+
+/*
+ * The ways one Arabic word is written in what is kept. A teller types «احمد»
+ * and the file says «أحمد»; types «اسامه» and the file says «أسامة». The
+ * database compares letters as they are, so a word is looked for in each of
+ * the spellings people mix up: a hamza on the first alif or none, ة or ه at
+ * the end, ى or ي at the end. A dozen at most, never a guess at a new word.
+ */
+export function spellings(word: string): string[] {
+  const base = word
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة$/, 'ه')
+    .replace(/ى$/, 'ي');
+  const starts = base.startsWith('ا') ? [base, `أ${base.slice(1)}`, `إ${base.slice(1)}`] : [base];
+  const out = new Set<string>([word]);
+  for (const start of starts) {
+    out.add(start);
+    if (start.endsWith('ه')) out.add(`${start.slice(0, -1)}ة`);
+    if (start.endsWith('ي')) out.add(`${start.slice(0, -1)}ى`);
+  }
+  return [...out];
+}
+
+/**
+ * Every word typed found in one of these fields, in any of its spellings:
+ * «زياده احمد» finds «أحمد زيادة». Fields are given as a function from a
+ * contains-filter to a Prisma condition, so nested fields work too.
+ */
+export function wordsIn<T>(term: string, fields: ((filter: ContainsFilter) => T)[]): { AND: { OR: T[] }[] } {
+  const words = term.trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  return {
+    AND: words.map((word) => ({
+      OR: spellings(word).flatMap((spelling) => fields.map((field) => field(containsInsensitive(spelling)))),
+    })),
+  };
+}

@@ -10,6 +10,7 @@ import { Button, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { Switch, Textarea } from '@/ui/form';
 import { cn } from '@/ui/utils';
+import { wordsMatch } from '@/lib/arabic-search';
 import { clockOf, dayKey, dayLabel } from './days';
 import { plainFigure } from './desk-types';
 
@@ -301,11 +302,11 @@ export function ForwardSheet({
   };
 
   const hasPhoto = Boolean(trace?.message.mediaId && trace.message.mediaKind === 'image');
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const others = (everyGroup ?? [])
     .filter((group) => !isPinned(group))
     .filter((group) => group.name !== trace?.message.group)
-    .filter((group) => !needle || group.name.toLowerCase().includes(needle));
+    .filter((group) => !needle || wordsMatch(group.name, needle));
   const when = (at: string) =>
     `${dayLabel(dayKey(at), locale, { today: t('bank.period.today'), yesterday: t('bank.period.yesterday') })} · ${clockOf(at)}`;
   const option = (group: Group) => (

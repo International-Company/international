@@ -133,6 +133,11 @@ export function BankTable({
   const [loading, setLoading] = useState(false);
   const [days, setDays] = useState<DayRange>(today);
   const [query, setQuery] = useState('');
+  // Opened from the search at the top of the system: what was looked for, already in the box.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('q');
+    if (asked?.trim()) setQuery(asked.trim());
+  }, []);
   const [searched, setSearched] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [channel, setChannel] = useState<string | null>(null);

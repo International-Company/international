@@ -10,6 +10,9 @@ import { useToast } from '@/ui/overlay';
 import { Money } from '@/ui/display';
 import { DateRangePicker, keyOf as dayOf, type DayRange } from '@/ui/date-range-picker';
 import { cn } from '@/ui/utils';
+import { SearchTypeahead } from '@/ui/search-typeahead';
+import { Marked } from '@/ui/marked';
+import { typedDigits, wordsMatch } from '@/lib/arabic-search';
 
 interface Cancelled {
   key: string;
@@ -88,31 +91,46 @@ export function CancelledView() {
     [rows, locale],
   );
   const words = query.trim();
-  const digits = words.replace(/\D/g, '');
+  /** Any name, number or reason on a cancelled transfer, however it is spelt. */
+  const rowMatches = (row: Cancelled, term: string) => {
+    const digits = typedDigits(term);
+    if (digits) return [row.account, row.reference].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+    return wordsMatch([row.name, row.reference, row.reason, row.cancelledBy, row.group].filter(Boolean).join(' '), term);
+  };
   const shown = (rows ?? []).filter(
     (row) =>
       (kind === 'all' || row.kind === kind) &&
       (!who || byName(row) === who) &&
-      (!words ||
-        (row.name ?? '').includes(words) ||
-        (row.reference ?? '').includes(words.toUpperCase()) ||
-        (row.reason ?? '').includes(words) ||
-        (Boolean(digits) && (row.account ?? '').includes(digits))),
+      (!words || rowMatches(row, words)),
   );
   const count = (value: 'deal' | 'request') => (rows ?? []).filter((row) => row.kind === value).length;
 
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-3">
-        <label className="flex h-10 min-w-[12rem] flex-1 items-center gap-2 rounded-xl bg-surface-sunken px-3 ring-1 ring-border-subtle">
-          <Search className="size-4 text-content-tertiary" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('bankCancelled.search')}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-          />
-        </label>
+        <SearchTypeahead<Cancelled>
+          applied={query}
+          onApply={setQuery}
+          placeholder={t('bankCancelled.search')}
+          recentKey="ifms.bankCancelled.recentSearches"
+          keyOf={(row) => row.key}
+          local={{ items: rows ?? [], match: rowMatches, label: t('typeahead.onScreen'), limit: 8 }}
+          className="min-w-[12rem] flex-1"
+          render={(row, term) => (
+            <>
+              <span className="min-w-0 flex-1">
+                <Marked text={row.name ?? '—'} query={term} className="block truncate text-sm font-bold" />
+                <span className="block truncate text-xs text-content-secondary">
+                  {row.account && <Marked text={row.account} query={term} className="font-mono" />}
+                  {row.reason && <span className="ms-1.5 text-content-tertiary">· {row.reason}</span>}
+                </span>
+              </span>
+              <span className="shrink-0 text-end text-xs font-bold tabular-nums" dir="ltr">
+                {Number(row.amount) / 1e8} {row.currency}
+              </span>
+            </>
+          )}
+        />
         <div className="flex h-10 items-center gap-1 rounded-xl bg-surface-sunken p-1 ring-1 ring-border-subtle">
           {(['all', 'deal', 'request'] as const).map((entry) => (
             <button

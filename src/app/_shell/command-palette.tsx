@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { CornerDownLeft, Loader2, Search } from 'lucide-react';
+import { Clock, CornerDownLeft, History, Loader2, Search, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { cn } from '@/ui/utils';
+import { Marked } from '@/ui/marked';
+import { plain, wordsMatch } from '@/lib/arabic-search';
 import { NAV_ICONS } from './icons';
 import { visibleNavigation, type IconName } from './navigation';
 
@@ -20,20 +22,65 @@ import { visibleNavigation, type IconName } from './navigation';
 
 interface SearchResult {
   id: string;
-  group: 'transactions' | 'customers' | 'wallets' | 'accounts' | 'pages';
+  group: 'transactions' | 'customers' | 'requests' | 'tiktok' | 'wallets' | 'accounts' | 'pages';
   title: string;
   subtitle?: string;
   href: string;
   icon: IconName;
+  meta?: { amount?: string; currency?: string; status?: string; type?: string; at?: string };
 }
 
 const GROUP_ORDER: SearchResult['group'][] = [
   'pages',
   'transactions',
+  'requests',
+  'tiktok',
   'customers',
   'wallets',
   'accounts',
 ];
+
+/** The states the list has words for; any other is not shown. */
+const KNOWN_STATUS = new Set(['POSTED', 'PENDING_TRANSFER', 'PENDING', 'SENT', 'REVERSED']);
+
+const RECENT_KEY = 'ifms.search.recent';
+const readRecent = (): string[] => {
+  try {
+    return JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+};
+const keepRecent = (term: string) => {
+  try {
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify([term, ...readRecent().filter((entry) => entry !== term)].slice(0, 8)));
+  } catch {
+    // Not kept: the search still runs.
+  }
+};
+const forgetRecent = (term: string) => {
+  try {
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(readRecent().filter((entry) => entry !== term)));
+  } catch {
+    // Nothing to do.
+  }
+};
+
+const UNIT: Record<string, string> = { ILS: '₪', USD: '$', JOD: 'JD', EUR: '€', USDT: 'USDT', EGP: 'EGP' };
+/** A kept sum (scaled 1e8) as people read it. */
+const figure = (scaled: string) => {
+  const value = Number(scaled) / 1e8;
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+/** Where a record stands, in a colour: done, waiting, off. */
+const tone = (status?: string) =>
+  !status
+    ? ''
+    : ['POSTED', 'SENT', 'CONFIRMED', 'DONE'].includes(status)
+      ? 'bg-success-subtle text-success-text'
+      : ['REVERSED', 'DISMISSED', 'REJECTED', 'CANCELLED'].includes(status)
+        ? 'bg-danger-subtle text-danger-text'
+        : 'bg-warning-subtle text-warning-text';
 
 export function CommandPalette({
   open,
@@ -51,6 +98,9 @@ export function CommandPalette({
   const [remote, setRemote] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [recent, setRecent] = useState<string[]>([]);
+  /** What the server found, by what was typed: asking again is instant. */
+  const cache = useRef(new Map<string, SearchResult[]>());
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -72,7 +122,7 @@ export function CommandPalette({
         href: item.href,
         icon: item.icon,
       }))
-      .filter((result) => !term || result.title.toLowerCase().includes(term))
+      .filter((result) => !term || wordsMatch(result.title, term))
       .slice(0, term ? 5 : 8);
   }, [permissions, query, t]);
 
@@ -87,6 +137,7 @@ export function CommandPalette({
     setQuery('');
     setRemote([]);
     setActiveIndex(0);
+    setRecent(readRecent());
     // Focus after the portal has painted.
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(raf);
@@ -101,6 +152,14 @@ export function CommandPalette({
       return;
     }
 
+    const key = plain(term);
+    const had = cache.current.get(key);
+    if (had) {
+      setRemote(had);
+      setLoading(false);
+      setActiveIndex(0);
+      return;
+    }
     setLoading(true);
     const controller = new AbortController();
 
@@ -112,6 +171,7 @@ export function CommandPalette({
         if (!response.ok) throw new Error('search failed');
 
         const body = (await response.json()) as { data: SearchResult[] };
+        cache.current.set(key, body.data ?? []);
         setRemote(body.data ?? []);
         setActiveIndex(0);
       } catch (error) {
@@ -129,10 +189,11 @@ export function CommandPalette({
 
   const select = useCallback(
     (result: SearchResult) => {
+      if (query.trim().length >= 2) keepRecent(query.trim());
       onClose();
       router.push(result.href);
     },
-    [onClose, router],
+    [onClose, router, query],
   );
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -171,7 +232,7 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label={t('search.placeholder')}
-        className="relative z-10 w-full max-w-xl animate-in overflow-hidden rounded-[var(--radius-card)] border border-border-base bg-surface shadow-[var(--shadow-lg)]"
+        className="relative z-10 w-full max-w-2xl animate-in overflow-hidden rounded-[var(--radius-card)] border border-border-base bg-surface shadow-[var(--shadow-lg)]"
       >
         <div className="flex items-center gap-3 border-b border-border-base px-4">
           <Search className="size-4 shrink-0 text-content-tertiary" />
@@ -191,10 +252,37 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div ref={listRef} id="command-results" role="listbox" className="max-h-80 overflow-y-auto py-2">
+        <div ref={listRef} id="command-results" role="listbox" className="max-h-[60vh] overflow-y-auto py-2">
+          {!query.trim() && recent.length > 0 && (
+            <div className="mb-1">
+              <p className="flex items-center gap-1.5 px-4 py-1 text-[10px] font-semibold uppercase tracking-wider text-content-tertiary">
+                <History className="size-3" />
+                {t('search.recent')}
+              </p>
+              {recent.map((entry) => (
+                <div key={entry} className="group flex items-center gap-3 px-4 py-1.5 hover:bg-surface-hover">
+                  <Clock className="size-4 shrink-0 text-content-tertiary" />
+                  <button type="button" onClick={() => setQuery(entry)} className="min-w-0 flex-1 truncate text-start text-sm text-content">
+                    {entry}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      forgetRecent(entry);
+                      setRecent(readRecent());
+                    }}
+                    aria-label={t('common.clear')}
+                    className="grid size-6 place-items-center rounded-full text-content-tertiary opacity-0 transition group-hover:opacity-100 hover:bg-surface-sunken"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {results.length === 0 && (
             <p className="px-4 py-8 text-center text-sm text-content-secondary">
-              {query.trim().length < 2 ? t('search.hint') : t('search.noResults', { query })}
+              {query.trim().length < 2 ? t('search.hint') : loading ? t('search.looking') : t('search.noResults', { query })}
             </p>
           )}
 
@@ -236,13 +324,28 @@ export function CommandPalette({
                         )}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-content">{result.title}</span>
+                        <Marked text={result.title} query={query} className="block truncate text-sm font-semibold text-content" />
                         {result.subtitle && (
-                          <span className="block truncate text-xs text-content-tertiary">
-                            {result.subtitle}
-                          </span>
+                          <Marked text={result.subtitle} query={query} className="block truncate text-xs text-content-tertiary" />
                         )}
                       </span>
+                      {result.meta && (
+                        <span className="shrink-0 text-end">
+                          {result.meta.amount && (
+                            <span className="block text-sm font-bold tabular-nums text-content" dir="ltr">
+                              {figure(result.meta.amount)} {UNIT[result.meta.currency ?? ''] ?? result.meta.currency}
+                            </span>
+                          )}
+                          <span className="flex items-center justify-end gap-1.5 text-[10.5px]">
+                            {result.meta.type && <span className="text-content-tertiary">{t(`transactions.type.${result.meta.type}` as never)}</span>}
+                            {result.meta.status && KNOWN_STATUS.has(result.meta.status) && (
+                              <span className={cn('rounded px-1 font-semibold', tone(result.meta.status))}>
+                                {t(`search.status.${result.meta.status}` as never)}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      )}
                       {active && (
                         <CornerDownLeft className="size-3.5 shrink-0 text-content-tertiary" />
                       )}

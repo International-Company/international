@@ -5,7 +5,7 @@ import { errors } from '@/core/errors/app-error';
 import { toDecimalString } from '@/core/money/money';
 import { createLogger } from '@/core/logger/logger';
 import { emitAsync } from '@/core/events/bus';
-import { containsInsensitive } from '@/core/db/search';
+import { containsInsensitive, wordsIn } from '@/core/db/search';
 import { nextReference } from '@/modules/sequence/reference';
 import * as audit from '@/modules/audit/audit.service';
 import * as drawers from '@/modules/drawers/drawer.service';
@@ -930,16 +930,24 @@ function buildWhere(filter: TransactionFilter, actor: Actor): Prisma.Transaction
   }
 
   if (filter.search) {
-    where.OR = [
-      { reference: containsInsensitive(filter.search) },
-      { counterpartyName: containsInsensitive(filter.search) },
-      { counterpartyPhone: containsInsensitive(filter.search) },
-      // An incoming remittance carries only who collected it.
-      { recipientName: containsInsensitive(filter.search) },
-      { recipientPhone: containsInsensitive(filter.search) },
-      { customer: { fullNameEn: containsInsensitive(filter.search) } },
-      { customer: { fullNameAr: containsInsensitive(filter.search) } },
-      { customer: { code: containsInsensitive(filter.search) } },
+    // Every word typed, in any of its spellings — «احمد زياده» finds «أحمد زيادة» — in any of these.
+    const typed = filter.search.trim();
+    const digits = /^[\d\s+\-٠-٩]+$/.test(typed) ? typed.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, '') : '';
+    where.AND = [
+      ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+      wordsIn<Prisma.TransactionWhereInput>(digits || typed, [
+        (match) => ({ reference: match }),
+        (match) => ({ counterpartyName: match }),
+        (match) => ({ counterpartyPhone: match }),
+        // An incoming remittance carries only who collected it.
+        (match) => ({ recipientName: match }),
+        (match) => ({ recipientPhone: match }),
+        (match) => ({ payoutAccount: match }),
+        (match) => ({ customer: { fullNameEn: match } }),
+        (match) => ({ customer: { fullNameAr: match } }),
+        (match) => ({ customer: { code: match } }),
+        (match) => ({ customer: { phone: match } }),
+      ]),
     ];
   }
 

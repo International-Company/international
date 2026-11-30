@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { debounce } from '@/ui/utils';
 import { useRouter } from 'next/navigation';
 import { KeyRound, Pencil, Plus, ShieldOff, Search, Trash2, UserCheck } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
@@ -60,6 +61,15 @@ export function UsersView({
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  // Asked once the typing pauses: not one request a letter.
+  const onSearchChange = useMemo(
+    () =>
+      debounce((value: string) => {
+        setSearch(value);
+        setPage(1);
+      }, 300),
+    [],
+  );
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState<UserRow | null>(null);
   const [editing, setEditing] = useState<UserRow | null>(null);
@@ -388,10 +398,7 @@ export function UsersView({
             placeholder={t('common.searchPlaceholder')}
             iconStart={<Search />}
             defaultValue={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
+            onChange={(event) => onSearchChange(event.target.value)}
             className="sm:max-w-sm"
           />
           {permissions.includes('users.create') && (

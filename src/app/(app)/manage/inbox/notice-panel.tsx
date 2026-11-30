@@ -9,6 +9,7 @@ import { say } from '@/lib/failure';
 import { Button, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
+import { wordsMatch } from '@/lib/arabic-search';
 import { RemitForm } from './remit-form';
 import { RemitOutForm } from './remit-out-form';
 
@@ -407,14 +408,14 @@ export function NoticePanel({
   const decided = notice.status === 'CONFIRMED' || notice.status === 'REJECTED';
   const late = notice.status === 'CHECKING' ? checkingLate(notice.sentAt, now) : 'ok';
   const minutes = notice.sentAt ? Math.max(0, Math.round((now - new Date(notice.sentAt).getTime()) / 60_000)) : 0;
-  const shownGroups = (groups ?? []).filter((group) => !groupQuery.trim() || group.name.includes(groupQuery.trim()));
+  const shownGroups = (groups ?? []).filter((group) => !groupQuery.trim() || wordsMatch(group.name, groupQuery));
   const needle = groupQuery.trim();
   const needleDigits = needle.replace(/[^0-9]/g, '');
   const shownPeople = (people ?? []).filter(
     (person) =>
       person.id !== notice.chatId &&
       (!needle ||
-        (person.name ?? '').includes(needle) ||
+        wordsMatch(person.name ?? '', needle) ||
         (Boolean(needleDigits) && (person.phone ?? '').includes(needleDigits))),
   );
   const replies = [...notice.replies.quoted, ...notice.replies.since];

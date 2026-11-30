@@ -45,6 +45,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import { wordsMatch } from '@/lib/arabic-search';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
@@ -911,7 +912,7 @@ function Conversations({
 
   const needle = term.trim().toLowerCase();
   const hits = needle
-    ? (thread?.messages ?? []).filter((message) => !message.deleted && message.text.toLowerCase().includes(needle))
+    ? (thread?.messages ?? []).filter((message) => !message.deleted && (message.text.toLowerCase().includes(needle) || wordsMatch(message.text, needle)))
     : [];
   const shownHit = hits.length ? hits[Math.min(hit, hits.length - 1)] : undefined;
   // The place found is brought into view, the newest first.
@@ -1166,7 +1167,7 @@ function Conversations({
       (listView === 'groups' ? Boolean(row.group) : !row.group) &&
       (listView !== 'waiting' || row.awaiting) &&
       (!digits || (row.phone ?? '').includes(digits)) &&
-      (digits || !words || row.lastText.includes(words) || (row.name ?? '').includes(words)) &&
+      (digits || !words || wordsMatch(`${row.name ?? ''} ${row.lastText}`, words)) &&
       (!labelFilter || (org.marks[row.id]?.labels ?? []).includes(labelFilter)),
   );
   // Archived: out of the list, one row away — unless what is looked for is there.

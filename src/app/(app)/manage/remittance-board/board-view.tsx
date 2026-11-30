@@ -30,6 +30,9 @@ import { Input } from '@/ui/form';
 import { DateText, Money } from '@/ui/display';
 import { DateRangePicker, keyOf as dayOf, type DayRange } from '@/ui/date-range-picker';
 import { cn } from '@/ui/utils';
+import { SearchTypeahead } from '@/ui/search-typeahead';
+import { Marked } from '@/ui/marked';
+import { typedDigits, wordsMatch } from '@/lib/arabic-search';
 import { networkLabel } from '../inbox/notice-panel';
 import { PartsBar } from '../../bank/parts';
 
@@ -198,7 +201,12 @@ export function BoardView({ everyone }: { everyone: boolean }) {
   }, [load]);
 
   const words = query.trim();
-  const digits = words.replace(/\D/g, '');
+  /** Any name or number on a remittance, however it is spelt. */
+  const lineMatches = (line: Line, term: string) => {
+    const digits = typedDigits(term);
+    if (digits) return [line.customerPhone, line.deal?.account, line.deal?.reference].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+    return wordsMatch([line.customerName, line.beneficiaryName, line.deal?.reference, line.agentName, line.owner.nameAr].filter(Boolean).join(' '), term);
+  };
   const rows = useMemo(
     () =>
       (board?.lines ?? [])
@@ -210,11 +218,7 @@ export function BoardView({ everyone }: { everyone: boolean }) {
               ? line.late !== 'ok' && line.state !== 'done' && line.state !== 'rejected'
               : line.state === show,
         )
-        .filter((line) => {
-          if (!words) return true;
-          if ((line.customerName ?? '').includes(words) || (line.beneficiaryName ?? '').includes(words) || (line.deal?.reference ?? '').includes(words.toUpperCase())) return true;
-          return Boolean(digits) && ((line.customerPhone ?? '').includes(digits) || (line.deal?.account ?? '').includes(digits));
-        })
+        .filter((line) => !words || lineMatches(line, words))
         // What still waits first, the longest waiting on top; then the finished, newest first.
         .sort((a, b) => {
           const openA = a.state !== 'done' && a.state !== 'rejected';
@@ -222,7 +226,8 @@ export function BoardView({ everyone }: { everyone: boolean }) {
           if (openA !== openB) return openA ? -1 : 1;
           return openA ? (b.waited ?? 0) - (a.waited ?? 0) : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         }),
-    [board, show, way, words, digits],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [board, show, way, words],
   );
   const opened = board?.lines.find((line) => line.id === open) ?? null;
   /** The customer told with the receipt, by hand, for a remittance sent before it was done by itself. */
@@ -279,11 +284,33 @@ export function BoardView({ everyone }: { everyone: boolean }) {
       <Card className="overflow-hidden p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-3">
           <div className="min-w-[12rem] flex-1">
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+            <SearchTypeahead<Line>
+              applied={query}
+              onApply={setQuery}
+              onOpen={(line) => setOpen(line.id)}
               placeholder={t('remitBoard.search')}
-              iconStart={<Search className="size-4" />}
+              recentKey="ifms.remitBoard.recentSearches"
+              keyOf={(line) => line.id}
+              local={{ items: board?.lines ?? [], match: lineMatches, label: t('typeahead.onScreen'), limit: 8 }}
+              render={(line, term) => (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <Marked
+                      text={line.customerName ?? (line.customerPhone ? `+${line.customerPhone}` : '—')}
+                      query={term}
+                      className="block truncate text-sm font-bold"
+                    />
+                    <span className="block truncate text-xs text-content-secondary">
+                      {line.beneficiaryName && <Marked text={line.beneficiaryName} query={term} />}
+                      {line.deal?.reference && <span className="ms-1.5 font-mono text-content-tertiary">{line.deal.reference}</span>}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-end text-xs">
+                    <span className="block font-bold">{line.direction === 'IN' ? '↙' : '↗'} {line.amount ? Number(line.amount) / 1e8 : ''} {line.currency ?? ''}</span>
+                    <span className="text-content-tertiary">{t(`remitBoard.state.${line.state}` as never)}</span>
+                  </span>
+                </>
+              )}
             />
           </div>
           <div className="flex h-10 items-center gap-1 rounded-xl bg-surface-sunken p-1 ring-1 ring-border-subtle">

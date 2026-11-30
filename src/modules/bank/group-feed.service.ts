@@ -1,7 +1,8 @@
 import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
-import { containsInsensitive } from '@/core/db/search';
+import type { Prisma } from '@prisma/client';
+import { containsInsensitive, wordsIn } from '@/core/db/search';
 import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
@@ -273,8 +274,11 @@ export async function feed(chat: string, actor: Actor, search?: string | null) {
         ...(search?.trim()
           ? {
               OR: [
-                { text: containsInsensitive(search.trim()) },
-                { senderName: containsInsensitive(search.trim()) },
+                // Every word typed, in any of its spellings, in the words or the sender's name.
+                wordsIn<Prisma.GroupMessageWhereInput>(search.trim(), [
+                  (match) => ({ text: match }),
+                  (match) => ({ senderName: match }),
+                ]),
                 { senderPhone: { contains: search.trim().replace(/\D/g, '') || search.trim() } },
               ],
             }
