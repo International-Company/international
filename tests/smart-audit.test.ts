@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accountsAgree,
+  dealScore,
   boardPerFrom,
   legsAgree,
   mathGap,
@@ -99,4 +100,12 @@ test('a day is signed only once every serious finding has a word', () => {
   ];
   assert.deepEqual(readyToSign(findings, new Set()), { ready: false, missing: 1 });
   assert.deepEqual(readyToSign(findings, new Set(['a'])), { ready: true, missing: 0 });
+});
+
+test('a deal is scored by what was found on it, and the supervisor word counts', () => {
+  assert.equal(dealScore([]), 100);
+  assert.equal(dealScore([{ severity: 'HIGH', verdict: null }]), 55);
+  assert.equal(dealScore([{ severity: 'HIGH', verdict: 'OK' }]), 100);
+  assert.equal(dealScore([{ severity: 'MEDIUM', verdict: 'FIXED' }]), 90);
+  assert.equal(dealScore([{ severity: 'HIGH', verdict: 'VIOLATION' }, { severity: 'HIGH', verdict: null }, { severity: 'MEDIUM', verdict: null }]), 0);
 });

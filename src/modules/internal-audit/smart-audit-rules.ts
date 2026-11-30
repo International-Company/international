@@ -244,3 +244,18 @@ export function readyToSign(findings: { key: string; severity: Severity }[], dec
   const missing = findings.filter((finding) => finding.severity === 'HIGH' && !decided.has(finding.key)).length;
   return { ready: missing === 0, missing };
 }
+
+/**
+ * How sound a deal is, out of 100: each finding takes off by its weight — a
+ * serious one 45, a middling one 20, a note 5. The supervisor's word counts:
+ * sound takes nothing off, a mistake put right half, a breach all of it.
+ */
+export function dealScore(issues: { severity: Severity; verdict: Verdict | null }[]): number {
+  let score = 100;
+  for (const issue of issues) {
+    const weight = issue.severity === 'HIGH' ? 45 : issue.severity === 'MEDIUM' ? 20 : 5;
+    if (issue.verdict === 'OK') continue;
+    score -= issue.verdict === 'FIXED' ? Math.round(weight / 2) : weight;
+  }
+  return Math.max(0, Math.min(100, score));
+}

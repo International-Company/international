@@ -12,6 +12,7 @@ import {
   mathGap,
   rateDeviationBps,
   rateLoss,
+  dealScore,
   readyToSign,
   sharedReceipts,
   twinDeals,
@@ -56,6 +57,41 @@ export interface Finding {
   sum: string;
   href: string | null;
   verdict: { verdict: Verdict; note: string | null; by: string; at: string } | null;
+  /** The deal or request as it was recorded, in short. */
+  brief?: Brief;
+  /** Every deal it is about: twins, or the transfers one receipt stood for. */
+  related?: string[];
+}
+
+/** A deal as the teller recorded it, in short: what was given and taken, at what price, how paid. */
+export interface Brief {
+  typeAr: string;
+  customer: string | null;
+  gave: string;
+  took: string;
+  rate: string | null;
+  /** The board's price for it at that moment, where there is a board. */
+  board: string | null;
+  payout: string | null;
+  intake: string | null;
+  /** For a transfer: what the receipts show against what was asked. */
+  receipt: { paid: string; total: string; count: number; whole: boolean } | null;
+  reversed: boolean;
+}
+
+export type Check = 'ok' | 'warn' | 'fail' | 'na';
+
+/** One deal of a teller's day, audited through: its checks, its findings and how sound it is. */
+export interface DealRow {
+  id: string;
+  reference: string;
+  at: string;
+  href: string;
+  brief: Brief;
+  checks: Record<Area, Check>;
+  issues: { key: string; code: FindingCode; title: string; severity: Severity; explain: string; verdict: Finding['verdict'] }[];
+  /** How sound it is, 0–100; null for a deal undone. */
+  score: number | null;
 }
 
 export interface TellerLine {
@@ -67,6 +103,8 @@ export interface TellerLine {
   findings: number;
   high: number;
   violations: number;
+  /** The teller's whole day audited by the supervisor: how sound, and when. */
+  audit?: { score: number; deals: number; clean: number; by: string; at: string } | null;
 }
 
 export interface SmartAuditDay {
@@ -108,6 +146,9 @@ const TYPE_AR: Record<string, string> = {
   WALLET_TOPUP: 'شحن محفظة',
   WALLET_CASHOUT: 'سحب محفظة',
 };
+
+/** The deals priced off the board. A remittance has its correspondent's price, not the board's. */
+const RATE_TYPES = new Set(['EXCHANGE', 'USDT_RECEIVE', 'USDT_SEND', 'USDT_SALE']);
 
 const TITLE: Record<FindingCode, string> = {
   DUP_DEAL: 'حركة مكررة',
@@ -193,7 +234,9 @@ export async function smartAudit(day: string, actor: Actor): Promise<SmartAuditD
   return { ...(await workOut(day)), report: null };
 }
 
-async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
+type Worked = Omit<SmartAuditDay, 'report'> & { rows?: DealRow[] };
+
+async function workOut(day: string, rowsFor?: string): Promise<Worked> {
   const { from, to } = dayRange(day);
   const deviationPct = await settings.getNumber('audit.rateDeviationPct').catch(() => 1);
 
@@ -277,7 +320,11 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
     sum,
     href: `/manage/transactions/${deal.id}`,
     verdict: null,
+    related: [deal.id],
   });
+  const twinsOf = new Map<string, string[]>();
+  const boardPrice = new Map<string, string>();
+  const receiptOf = new Map<string, Brief['receipt']>();
 
   // --- 1. Repeats: one deal recorded twice -------------------------------
   for (const group of twinDeals(live, 10)) {
@@ -285,6 +332,7 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
     const twins = group.map((id) => dealById.get(id)!);
     const minutes = Math.max(1, Math.round((twins[twins.length - 1]!.createdAt.getTime() - first.createdAt.getTime()) / 60_000));
     const tellers = [...new Set(twins.map((deal) => nameOf(deal.createdBy)))].join('، ');
+    twinsOf.set(first.id, group);
     findings.push(
       dealFinding(
         first,
@@ -338,7 +386,7 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
       );
     }
 
-    if (deal.fromCurrency === deal.toCurrency) continue;
+    if (deal.fromCurrency === deal.toCurrency || !RATE_TYPES.has(deal.type)) continue;
     // A price the manager approved is his decision, not the teller's.
     const approved = deal.priceException && ['APPROVED', 'USED'].includes(deal.priceException.status);
     const channel = deal.appliedRate?.channel ?? (deal.payoutBankAmount > 0n || deal.intakeBrokerAmount > 0n ? 'BROKER' : 'CASH');
@@ -347,6 +395,8 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
       : [deal.fromCurrency, deal.toCurrency];
     const current = boardAt(boards, pair, channel, deal.createdAt) ?? boardAt(boards, pair, null, deal.createdAt);
     const board = current ?? deal.appliedRate;
+    const shown = board ? rateLoss(deal, board) : null;
+    if (shown) boardPrice.set(deal.id, price(shown.perFrom));
 
     // A price already replaced on the board when the deal was struck.
     if (
@@ -521,6 +571,12 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
     receiptsSeen += transfer.receipts;
     const paid = paidOf(rows, transfer.currency);
     const who = transfer.confirmedBy ? `${transfer.confirmedBy}${transfer.confirmedAt ? ` الساعة ${clock(transfer.confirmedAt)}` : ''}` : null;
+    receiptOf.set(`${transfer.kind}:${transfer.id}`, {
+      paid: money(paid, transfer.currency),
+      total: money(transfer.total, transfer.currency),
+      count: transfer.receipts,
+      whole: paid > 0n && leftOf(transfer.total, paid) === 0n && paid - transfer.total < WHOLE,
+    });
 
     if (transfer.confirmed && transfer.receipts === 0) {
       findings.push(
@@ -699,12 +755,82 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
         money(transfer.total, transfer.currency),
       );
       finding.key = `DUP_RECEIPT:${signature}`;
+      finding.related = alive.filter((ref) => ref.kind === 'deal').map((ref) => ref.refId);
       findings.push(finding);
+    }
+  }
+
+  // --- Each deal as recorded, in short -----------------------------------
+  const briefOf = (deal: (typeof deals)[number]): Brief => {
+    const payout =
+      deal.payoutBankAmount > 0n && deal.payoutCashAmount > 0n
+        ? `مزدوج: نقدي ${money(deal.payoutCashAmount, deal.toCurrency)} + بنكي ${money(deal.payoutBankAmount, deal.toCurrency)}${deal.payoutAccount ? ` ← ${deal.payoutAccount}` : ''}`
+        : deal.payoutBankAmount > 0n
+          ? `بنكي${deal.payoutBankChannel ? ` (${deal.payoutBankChannel})` : ''}${deal.payoutAccount ? ` ← ${deal.payoutAccount}` : ''}`
+          : deal.payoutCashAmount > 0n
+            ? 'نقدي'
+            : null;
+    const intake =
+      deal.intakeBrokerAmount > 0n
+        ? deal.intakeCashAmount > 0n
+          ? `نقدي ${money(deal.intakeCashAmount, deal.fromCurrency)} + تحويل ${money(deal.intakeBrokerAmount, deal.fromCurrency)}`
+          : 'تحويل'
+        : null;
+    return {
+      typeAr: TYPE_AR[deal.type] ?? deal.type,
+      customer: deal.customer ? nameOf(deal.customer) : deal.counterpartyName?.trim() || null,
+      gave: money(deal.fromAmount, deal.fromCurrency),
+      took: money(deal.toAmount, deal.toCurrency),
+      rate: deal.rate > 0n && deal.rate !== WHOLE ? price(deal.rate) : null,
+      board: boardPrice.get(deal.id) ?? null,
+      payout,
+      intake,
+      receipt: receiptOf.get(`deal:${deal.id}`) ?? null,
+      reversed: deal.status === 'REVERSED',
+    };
+  };
+  for (const finding of findings) {
+    if (finding.code === 'DUP_DEAL') finding.related = twinsOf.get(finding.refId) ?? [finding.refId];
+    if (finding.refKind === 'deal') {
+      const deal = dealById.get(finding.refId);
+      if (deal) finding.brief = briefOf(deal);
+    } else {
+      const request = requests.find((row) => row.id === finding.refId);
+      if (request) {
+        finding.brief = {
+          typeAr: 'طلب بنك',
+          customer: request.name,
+          gave: '—',
+          took: money(request.amount, request.currency),
+          rate: null,
+          board: null,
+          payout: `بنكي ← ${request.account}`,
+          intake: null,
+          receipt: receiptOf.get(`request:${request.id}`) ?? null,
+          reversed: false,
+        };
+      }
     }
   }
 
   // --- The word already given on each ------------------------------------
   const verdicts = await prisma.auditFindingVerdict.findMany({ where: { day } });
+  const stamps = new Map<string, TellerLine['audit']>();
+  for (const row of verdicts) {
+    if (row.code !== 'TELLER_AUDITED' || !row.tellerId) continue;
+    try {
+      const kept = JSON.parse(row.note ?? '{}') as { score?: number; deals?: number; clean?: number };
+      stamps.set(row.tellerId, {
+        score: kept.score ?? 0,
+        deals: kept.deals ?? 0,
+        clean: kept.clean ?? 0,
+        by: row.decidedByName ?? '—',
+        at: row.decidedAt.toISOString(),
+      });
+    } catch {
+      // A stamp that cannot be read is a stamp not shown.
+    }
+  }
   for (const finding of findings) {
     const word = verdicts.find((row) => row.key === finding.key);
     if (word) {
@@ -777,11 +903,100 @@ async function workOut(day: string): Promise<Omit<SmartAuditDay, 'report'>> {
     tellers: [...tellers.values()]
       .map(({ sums, ...line }) => ({
         ...line,
+        audit: stamps.get(line.id) ?? null,
         volume: [...sums.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1)).map(([currency, amount]) => ({ currency, amount: amount.toString() })),
       }))
       .sort((a, b) => b.high - a.high || b.findings - a.findings || b.deals - a.deals),
     findings,
     missing: readyToSign(findings, decided).missing,
+    ...(rowsFor
+      ? {
+          rows: deals
+            .filter((deal) => deal.createdById === rowsFor)
+            .map((deal): DealRow => {
+              const mine = findings.filter((finding) => finding.refKind === 'deal' && (finding.related ?? [finding.refId]).includes(deal.id));
+              const brief = briefOf(deal);
+              const reversed = deal.status === 'REVERSED';
+              const checkOf = (area: Area, applies: boolean): Check => {
+                if (reversed || !applies) return 'na';
+                const standing = mine.filter((finding) => finding.area === area && finding.verdict?.verdict !== 'OK');
+                if (standing.length === 0) return 'ok';
+                return standing.some((finding) => finding.severity === 'HIGH' || finding.verdict?.verdict === 'VIOLATION') ? 'fail' : 'warn';
+              };
+              return {
+                id: deal.id,
+                reference: deal.reference,
+                at: deal.createdAt.toISOString(),
+                href: `/manage/transactions/${deal.id}`,
+                brief,
+                checks: {
+                  DUPLICATE: checkOf('DUPLICATE', true),
+                  AMOUNT: checkOf('AMOUNT', true),
+                  RATE: checkOf('RATE', brief.board !== null),
+                  RECEIPT: checkOf('RECEIPT', deal.payoutBankAmount > 0n),
+                },
+                issues: mine.map((finding) => ({
+                  key: finding.key,
+                  code: finding.code,
+                  title: finding.title,
+                  severity: finding.severity,
+                  explain: finding.explain,
+                  verdict: finding.verdict,
+                })),
+                score: reversed
+                  ? null
+                  : dealScore(mine.map((finding) => ({ severity: finding.severity, verdict: finding.verdict?.verdict ?? null }))),
+              };
+            }),
+        }
+      : {}),
+  };
+}
+
+/** A teller's day, deal by deal, as the smart audit reads it — without stamping it. */
+export async function tellerRows(day: string, tellerId: string, actor: Actor) {
+  requireSupervisor(actor);
+  const worked = await workOut(day, tellerId);
+  const line = worked.tellers.find((row) => row.id === tellerId);
+  return { rows: worked.rows ?? [], audit: line?.audit ?? null, name: line?.name ?? '—' };
+}
+
+/**
+ * The teller's whole day audited: every deal put through the four questions
+ * and given its soundness, and the day stamped audited by this supervisor.
+ */
+export async function auditTeller(day: string, tellerId: string, actor: Actor) {
+  requireSupervisor(actor);
+  if (tellerId === actor.id) throw errors.conflict('A deal is not reviewed by whoever made it', 'internalAudit.err.ownDeal');
+  if (await prisma.auditDayReport.findUnique({ where: { day }, select: { id: true } })) {
+    throw errors.conflict('This day is signed', 'internalAudit.err.signed');
+  }
+  const worked = await workOut(day, tellerId);
+  const rows = worked.rows ?? [];
+  const scored = rows.filter((row) => row.score !== null);
+  const score = scored.length ? Math.round(scored.reduce((sum, row) => sum + (row.score ?? 0), 0) / scored.length) : 100;
+  const clean = scored.filter((row) => row.score === 100).length;
+  const key = `TELLER:${tellerId}`;
+  const data = {
+    code: 'TELLER_AUDITED',
+    severity: 'LOW',
+    tellerId,
+    verdict: 'OK',
+    note: JSON.stringify({ score, deals: scored.length, clean }),
+    decidedById: actor.id,
+    decidedByName: actor.name,
+    decidedAt: new Date(),
+  };
+  await prisma.auditFindingVerdict.upsert({
+    where: { day_key: { day, key } },
+    create: { day, key, ...data },
+    update: data,
+  });
+  const line = worked.tellers.find((row) => row.id === tellerId);
+  return {
+    rows,
+    name: line?.name ?? '—',
+    audit: { score, deals: scored.length, clean, by: actor.name, at: data.decidedAt.toISOString() },
   };
 }
 
