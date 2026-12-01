@@ -65,6 +65,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 60,
   },
   {
+    key: 'remittance-bot-quiet',
+    nameEn: 'Post remittance requests the customer stopped answering',
+    nameAr: 'نشر طلبات الحوالات التي توقف الزبون عن إكمالها',
+    jobName: 'remittance.botQuiet',
+    intervalSeconds: 60,
+  },
+  {
     key: 'automatic-backup',
     nameEn: 'Automatic backup',
     nameAr: 'نسخ احتياطي تلقائي',

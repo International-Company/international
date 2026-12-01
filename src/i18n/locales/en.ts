@@ -2925,6 +2925,8 @@ const en = {
     days: '{d} d',
     show: {
       all: 'All',
+      new: 'Incoming',
+      stale: 'Left',
       checking: 'With the agent',
       confirmed: 'Confirmed',
       remitted: 'Awaiting transfer',
@@ -2934,6 +2936,8 @@ const en = {
     },
     state: {
       new: 'New',
+      stale: 'Left',
+      dismissed: 'Not a remittance',
       checking: 'With the agent',
       confirmed: 'Confirmed',
       remitted: 'Awaiting transfer',
@@ -4143,6 +4147,7 @@ const en = {
     inboxDeleteTooLate: 'More than two days have passed, and WhatsApp no longer allows deleting it for everyone',
     whatsappNotLinked: 'The WhatsApp number is not linked — link it in the settings first',
     importNoKey: 'Reading files needs the AI key (ANTHROPIC_API_KEY) on the server',
+    noticeNoRoute: 'No group is linked to this remittance’s country — link one in Remittance routes or choose a group',
     importUnread: 'The file could not be read — try a clearer file or a photo of the list',
     correctNotHere: 'Only a USDT receipt can have its amount corrected',
     correctCoinsFixed: 'The USDT amount is what arrived on the chain and cannot change — change the payout money or the price only',

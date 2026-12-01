@@ -84,7 +84,8 @@ async function isAgentChat(ownerId: string, chatId: string): Promise<boolean> {
   return Boolean(checked || routed);
 }
 
-async function readPhoto(image: { data: Uint8Array; mimeType: string }, caption: string, countries: string[], networks: string[]) {
+/** A photo read as a remittance notice, or not one: for the teller numbers and the private number alike. */
+export async function readNoticePhoto(image: { data: Uint8Array; mimeType: string }, caption: string, countries: string[], networks: string[]) {
   const mediaType = image.mimeType.split(';')[0]!.trim();
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mediaType)) return null;
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 1 });
@@ -155,7 +156,7 @@ export function intakePhoto(input: { ownerId: string; chatId: string; messageId:
       const notices = await import('./remittance-notice.service');
       const { routeCountries } = await import('./remittance-routes.service');
       const [countries, networks] = await Promise.all([routeCountries(), notices.noticeNetworks()]);
-      const read = await readPhoto(image, input.caption, countries, networks);
+      const read = await readNoticePhoto(image, input.caption, countries, networks);
       if (!read?.isRemittanceNotice) return;
 
       // The same remittance sent again, in the last days, is the notice already taken.

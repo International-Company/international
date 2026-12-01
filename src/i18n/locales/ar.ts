@@ -2927,6 +2927,8 @@ const ar: Dictionary = {
     days: '{d} ي',
     show: {
       all: 'الكل',
+      new: 'واردة',
+      stale: 'مهملة',
       checking: 'عند المندوب',
       confirmed: 'مؤكدة',
       remitted: 'بانتظار التحويل',
@@ -2936,6 +2938,8 @@ const ar: Dictionary = {
     },
     state: {
       new: 'جديدة',
+      stale: 'مهملة',
+      dismissed: 'ليست حوالة',
       checking: 'عند المندوب',
       confirmed: 'مؤكدة',
       remitted: 'بانتظار التحويل',
@@ -4144,6 +4148,7 @@ const ar: Dictionary = {
     inboxDeleteTooLate: 'مرّ أكثر من يومين على إرسالها، وواتساب لا يسمح بحذفها لدى الجميع الآن',
     whatsappNotLinked: 'رقم الواتساب غير مرتبط — اربطه من الإعدادات أولاً',
     importNoKey: 'قراءة الملفات تحتاج مفتاح الذكاء الاصطناعي (ANTHROPIC_API_KEY) في إعدادات الخادم',
+    noticeNoRoute: 'لا توجد مجموعة مربوطة بدولة هذه الحوالة — اربطها في «توجيه الحوالات» أو اختر مجموعة',
     importUnread: 'تعذّرت قراءة الملف — جرّب ملفاً أوضح أو صورة للقائمة',
     correctNotHere: 'تصحيح المبلغ متاح لحركات استلام USDT فقط',
     correctCoinsFixed: 'مبلغ الـ USDT هو ما وصل على الشبكة ولا يُغيَّر — غيّر عملة الصرف أو السعر فقط',

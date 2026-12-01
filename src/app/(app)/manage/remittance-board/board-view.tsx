@@ -4,7 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from 'next/link';
 import {
   AlertTriangle,
+  Archive,
   BadgeCheck,
+  Bot,
+  Inbox,
+  Settings2,
+  Undo2,
   Building2,
   CheckCircle2,
   Clock,
@@ -37,7 +42,7 @@ import { networkLabel } from '../inbox/notice-panel';
 import { PartsBar } from '../../bank/parts';
 
 type Stage = 'received' | 'sent' | 'answered' | 'decided' | 'remitted' | 'paid' | 'told';
-type State = 'new' | 'checking' | 'confirmed' | 'remitted' | 'done' | 'rejected';
+type State = 'new' | 'checking' | 'confirmed' | 'remitted' | 'done' | 'rejected' | 'stale' | 'dismissed';
 
 interface Line {
   id: string;
@@ -49,6 +54,11 @@ interface Line {
   deliverCurrency: string | null;
   owner: { id: string; nameAr: string; nameEn: string };
   mine: boolean;
+  /** Taken in by the private number's bot, or from a teller's conversation. */
+  source: 'bot' | 'teller';
+  /** Other notices of the last month with this remittance's number. */
+  duplicates: number;
+  country: string | null;
   customerName: string | null;
   customerPhone: string | null;
   network: string;
@@ -90,6 +100,10 @@ interface Board {
     remitted: number;
     done: number;
     rejected: number;
+    stale: number;
+    dismissed: number;
+    fromBot: number;
+    duplicates?: number;
     late: number;
     avgAnswer: number | null;
     avgDone: number | null;
@@ -107,7 +121,13 @@ const STATE_STYLE: Record<State, string> = {
   remitted: 'bg-[#e0e7ff] text-[#3730a3] dark:bg-[#312e81]/50 dark:text-[#c7d2fe]',
   done: 'bg-success-subtle text-success-text',
   rejected: 'bg-danger-subtle text-danger-text',
+  stale: 'bg-surface-sunken text-content-tertiary',
+  dismissed: 'bg-surface-sunken text-content-tertiary line-through',
 };
+
+/** The queues, in the order the work goes: as the bank desk lists what waits. */
+const QUEUES: State[] = ['new', 'checking', 'confirmed', 'remitted'];
+const closed = (state: State) => state === 'done' || state === 'rejected' || state === 'stale' || state === 'dismissed';
 
 const STAGE_ICON: Record<Stage, ReactNode> = {
   received: <FileImage className="size-3.5" />,
@@ -147,6 +167,9 @@ export function BoardView({ everyone }: { everyone: boolean }) {
   const [owner, setOwner] = useState('');
   const [show, setShow] = useState<'all' | State | 'late'>('all');
   const [way, setWay] = useState<'all' | 'IN' | 'OUT'>('all');
+  /** One method — Western Union, MoneyGram… — and one agent's group, as the bank desk picks a bank and a group. */
+  const [network, setNetwork] = useState<string | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -207,28 +230,36 @@ export function BoardView({ everyone }: { everyone: boolean }) {
     if (digits) return [line.customerPhone, line.deal?.account, line.deal?.reference].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
     return wordsMatch([line.customerName, line.beneficiaryName, line.deal?.reference, line.agentName, line.owner.nameAr].filter(Boolean).join(' '), term);
   };
+  /** Through the way, the method and the group chosen: what the figures and the list both count. */
+  const picked = (line: Line) => (way === 'all' || line.direction === way) && (!network || line.network === network) && (!group || (line.agentName ?? '') === group);
   const rows = useMemo(
     () =>
       (board?.lines ?? [])
-        .filter((line) => way === 'all' || line.direction === way)
+        .filter(picked)
         .filter((line) =>
           show === 'all'
-            ? true
+            ? line.state !== 'stale' && line.state !== 'dismissed'
             : show === 'late'
-              ? line.late !== 'ok' && line.state !== 'done' && line.state !== 'rejected'
-              : line.state === show,
+              ? line.late !== 'ok' && !closed(line.state)
+              : show === 'stale'
+                ? line.state === 'stale' || line.state === 'dismissed'
+                : line.state === show,
         )
         .filter((line) => !words || lineMatches(line, words))
         // What still waits first, the longest waiting on top; then the finished, newest first.
         .sort((a, b) => {
-          const openA = a.state !== 'done' && a.state !== 'rejected';
-          const openB = b.state !== 'done' && b.state !== 'rejected';
+          const openA = !closed(a.state);
+          const openB = !closed(b.state);
           if (openA !== openB) return openA ? -1 : 1;
+          // Queue by queue in the order the work goes, then the longest waiting on top.
+          if (openA && a.state !== b.state) return QUEUES.indexOf(a.state) - QUEUES.indexOf(b.state);
           return openA ? (b.waited ?? 0) - (a.waited ?? 0) : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [board, show, way, words],
+    [board, show, way, network, group, words],
   );
+  /** The queue a row is under, by name; the finished share one. */
+  const headerOf = (line: Line) => (closed(line.state) ? 'انتهت' : t(`remitBoard.show.${line.state}` as never));
   const opened = board?.lines.find((line) => line.id === open) ?? null;
   /** The customer told with the receipt, by hand, for a remittance sent before it was done by itself. */
   const [telling, setTelling] = useState(false);
@@ -244,41 +275,110 @@ export function BoardView({ everyone }: { everyone: boolean }) {
       setTelling(false);
     }
   };
+  /** Done to the one open: sent, decided, put aside — then the board read again. */
+  const [acting, setActing] = useState(false);
+  const [sendTo, setSendTo] = useState('');
+  const [groups, setGroups] = useState<{ chat: string; name: string; countries: string[] }[] | null>(null);
+  const loadGroups = () => {
+    if (groups !== null) return;
+    setGroups([]);
+    api
+      .post<{ chat: string; name: string; countries: string[] }[]>('/api/inbox/board', { action: 'groups' })
+      .then(setGroups)
+      .catch(() => setGroups(null));
+  };
+  const act = async (body: Record<string, unknown>, done: string) => {
+    setActing(true);
+    try {
+      await api.post('/api/inbox/board', body);
+      toast.success(done);
+      setSendTo('');
+      void load();
+    } catch (cause) {
+      toast.error(t('errors.title'), cause instanceof ApiError ? say(t, cause.messageKey, cause.params) || cause.message : t('errors.generic'));
+    } finally {
+      setActing(false);
+    }
+  };
   // Each step in the words of its way: sent out, the agent carries it out rather than checks it.
   const stageWord = (line: Line, stage: Stage | 'rejected') =>
     line.direction === 'OUT' ? t(`remitBoard.stageOut.${stage}`) : t(`remitBoard.stage.${stage}`);
   const summary = board?.summary;
 
-  const card = (key: 'all' | State | 'late', label: string, value: number, icon: ReactNode, tone: string) => (
-    <button
-      key={key}
-      type="button"
-      aria-pressed={show === key}
-      onClick={() => setShow((current) => (current === key && key !== 'all' ? 'all' : key))}
-      className={cn(
-        'flex items-center gap-3 rounded-2xl bg-surface p-3 text-start ring-1 transition-shadow',
-        show === key ? 'ring-2 ring-primary shadow-sm' : 'ring-border-subtle hover:shadow-sm',
-      )}
-    >
-      <span className={cn('inline-flex size-10 shrink-0 items-center justify-center rounded-xl', tone)}>{icon}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-xs font-semibold text-content-tertiary">{label}</span>
-        <span className="block text-xl font-extrabold tabular-nums text-content">{value}</span>
-      </span>
-    </button>
-  );
-
+  /** A set of remittances in figures: how many, how many late, and what they come to in the money most are in. */
+  const figure = (list: Line[]) => {
+    const sums = new Map<string, bigint>();
+    for (const line of list) {
+      if (line.amount && line.currency) sums.set(line.currency, (sums.get(line.currency) ?? 0n) + BigInt(line.amount));
+    }
+    const top = [...sums.entries()].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))[0];
+    return {
+      count: list.length,
+      late: list.filter((line) => line.late !== 'ok' && !closed(line.state)).length,
+      sum: top ? { amount: top[1].toString(), currency: top[0] } : null,
+      more: Math.max(0, sums.size - 1),
+    };
+  };
+  const counted = (board?.lines ?? []).filter(picked);
+  const of = (...states: State[]) => figure(counted.filter((line) => states.includes(line.state)));
+  const whole = figure(counted.filter((line) => line.state !== 'stale' && line.state !== 'dismissed'));
+  const tiles: { key: 'all' | State; label: string; bar: string; fig: ReturnType<typeof figure>; badge?: string; tone?: string }[] = [
+    { key: 'all', label: t('remitBoard.show.all'), bar: 'bg-primary', fig: whole },
+    { key: 'new', label: t('remitBoard.show.new'), bar: 'bg-primary', fig: of('new'), badge: summary?.fromBot ? `🤖 ${summary.fromBot}` : undefined },
+    { key: 'checking', label: t('remitBoard.show.checking'), bar: 'bg-warning', fig: of('checking') },
+    { key: 'confirmed', label: t('remitBoard.show.confirmed'), bar: 'bg-primary', fig: of('confirmed') },
+    { key: 'remitted', label: t('remitBoard.show.remitted'), bar: 'bg-warning', fig: of('remitted') },
+    { key: 'done', label: t('remitBoard.show.done'), bar: 'bg-success', fig: of('done') },
+    { key: 'rejected', label: t('remitBoard.show.rejected'), bar: 'bg-danger', fig: of('rejected'), tone: of('rejected').count ? 'text-danger-text' : undefined },
+    { key: 'stale', label: t('remitBoard.show.stale'), bar: 'bg-content-tertiary', fig: of('stale', 'dismissed') },
+  ];
   return (
     <div className="space-y-4">
       {/* The figures across the top: each a filter. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-        {card('all', t('remitBoard.show.all'), summary?.total ?? 0, <ListChecks className="size-5" />, 'bg-surface-sunken text-content-secondary')}
-        {card('checking', t('remitBoard.show.checking'), summary?.checking ?? 0, <Hourglass className="size-5" />, 'bg-warning-subtle text-warning-text')}
-        {card('confirmed', t('remitBoard.show.confirmed'), summary?.confirmed ?? 0, <BadgeCheck className="size-5" />, 'bg-primary-subtle text-primary-text')}
-        {card('remitted', t('remitBoard.show.remitted'), summary?.remitted ?? 0, <Building2 className="size-5" />, STATE_STYLE.remitted)}
-        {card('done', t('remitBoard.show.done'), summary?.done ?? 0, <CheckCircle2 className="size-5" />, 'bg-success-subtle text-success-text')}
-        {card('rejected', t('remitBoard.show.rejected'), summary?.rejected ?? 0, <XCircle className="size-5" />, 'bg-danger-subtle text-danger-text')}
-        {card('late', t('remitBoard.show.late'), summary?.late ?? 0, <AlertTriangle className="size-5" />, 'bg-danger-subtle text-danger-text')}
+      {/* --- The figures, each a filter: as the bank desk's --- */}
+      <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0">
+        {tiles.map((tile) => {
+          const chosen = show === tile.key;
+          const share = tile.key === 'all' ? (whole.count ? 100 : 0) : Math.min(100, Math.round((tile.fig.count / Math.max(whole.count, 1)) * 100));
+          return (
+            <button
+              key={tile.key}
+              type="button"
+              onClick={() => setShow(chosen && tile.key !== 'all' ? 'all' : tile.key)}
+              aria-pressed={chosen}
+              className={cn(
+                'group relative flex min-w-[9.5rem] shrink-0 snap-start flex-col rounded-2xl bg-surface p-3.5 text-start ring-1 transition-all duration-200 sm:min-w-0 sm:p-4',
+                chosen
+                  ? 'shadow-[0_8px_24px_-12px_rgb(37_99_235/0.45)] ring-2 ring-primary'
+                  : 'shadow-[0_1px_2px_rgb(15_23_42/0.05)] ring-border-subtle hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-14px_rgb(15_23_42/0.3)]',
+              )}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className={cn('truncate text-[12px] font-medium', chosen ? 'text-primary-text' : 'text-content-secondary')}>{tile.label}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {tile.badge && (
+                    <span className="rounded-full bg-primary-subtle px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary-text">{tile.badge}</span>
+                  )}
+                  {tile.fig.late > 0 && (
+                    <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-[10px] font-semibold tabular-nums text-danger-text">
+                      {tile.fig.late} متأخرة
+                    </span>
+                  )}
+                </span>
+              </span>
+              <span className={cn('mt-2.5 text-[26px] font-semibold leading-none tabular-nums tracking-tight sm:text-[30px]', tile.tone ?? 'text-content')}>
+                {board ? tile.fig.count : '…'}
+              </span>
+              <span className="ltr-content mt-2 flex min-h-[16px] flex-wrap items-center justify-end gap-x-1 text-[12px] text-content-tertiary">
+                {tile.fig.sum && <Money value={tile.fig.sum.amount} currency={tile.fig.sum.currency} />}
+                {tile.fig.more > 0 && <span>+{tile.fig.more}</span>}
+              </span>
+              <span className="mt-3 block h-1 overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
+                <span className={cn('block h-full rounded-full transition-all duration-500', tile.bar)} style={{ width: `${share}%` }} />
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       <Card className="overflow-hidden p-0">
@@ -335,6 +435,33 @@ export function BoardView({ everyone }: { everyone: boolean }) {
             ))}
           </div>
           <DateRangePicker value={days} onChange={setDays} className="h-10" />
+          {/* The method and the agent's group, each with how many: as the bank desk's banks and groups. */}
+          <select
+            value={network ?? ''}
+            onChange={(event) => setNetwork(event.target.value || null)}
+            className="h-10 rounded-xl bg-surface-sunken px-3 text-sm font-semibold text-content outline-none ring-1 ring-border-subtle"
+            aria-label="الشبكة"
+          >
+            <option value="">كل الشبكات</option>
+            {[...new Map((board?.lines ?? []).map((line) => [line.network, (board?.lines ?? []).filter((other) => other.network === line.network).length])).entries()].map(([name, count]) => (
+              <option key={name} value={name}>
+                {networkLabel(t, name)} ({count})
+              </option>
+            ))}
+          </select>
+          <select
+            value={group ?? ''}
+            onChange={(event) => setGroup(event.target.value || null)}
+            className="h-10 max-w-[14rem] rounded-xl bg-surface-sunken px-3 text-sm font-semibold text-content outline-none ring-1 ring-border-subtle"
+            aria-label="المجموعة"
+          >
+            <option value="">كل المجموعات</option>
+            {[...new Map((board?.lines ?? []).filter((line) => line.agentName).map((line) => [line.agentName!, (board?.lines ?? []).filter((other) => other.agentName === line.agentName).length])).entries()].map(([name, count]) => (
+              <option key={name} value={name}>
+                {name} ({count})
+              </option>
+            ))}
+          </select>
           {everyone && (
             <select
               value={owner}
@@ -371,6 +498,28 @@ export function BoardView({ everyone }: { everyone: boolean }) {
                   {t('remitBoard.avgDone', { n: summary.avgDone })}
                 </span>
               )}
+              {(summary.duplicates ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-danger-subtle px-2 py-0.5 text-danger-text">
+                  <AlertTriangle className="size-3" />
+                  {summary.duplicates} برقم حوالة مكرر
+                </span>
+              )}
+              {(days.from !== today().from || days.to !== today().to || network || group || way !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDays(today());
+                    setNetwork(null);
+                    setGroup(null);
+                    setWay('all');
+                    setShow('all');
+                  }}
+                  className="ms-auto inline-flex items-center gap-1 text-content-tertiary hover:text-danger-text"
+                >
+                  <X className="size-3" />
+                  رجوع لليوم
+                </button>
+              )}
             </p>
           )}
         </div>
@@ -386,8 +535,15 @@ export function BoardView({ everyone }: { everyone: boolean }) {
           </div>
         ) : (
           <ul className="divide-y divide-border-subtle">
-            {rows.map((line) => (
+            {rows.map((line, index) => (
               <li key={line.id}>
+                {/* A queue begins: its name, how many, and what they come to — as the bank desk heads its own. */}
+                {show === 'all' && headerOf(line) !== (index > 0 ? headerOf(rows[index - 1]!) : null) && (
+                  <div className="flex items-center justify-between bg-surface-sunken/70 px-3 py-1.5 text-xs font-bold text-content-secondary">
+                    <span>{headerOf(line)}</span>
+                    <span className="tabular-nums text-content-tertiary">{rows.filter((other) => headerOf(other) === headerOf(line)).length}</span>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setOpen(line.id)}
@@ -431,7 +587,14 @@ export function BoardView({ everyone }: { everyone: boolean }) {
                         >
                           {t(line.direction === 'OUT' ? 'inbox.out.short' : 'inbox.out.inShort')}
                         </span>
+                        {line.source === 'bot' && (
+                          <span className="me-1 inline-flex items-center gap-0.5 rounded bg-primary-subtle px-1 text-[10px] font-bold text-primary-text">
+                            <Bot className="size-3" />
+                            البوت
+                          </span>
+                        )}
                         {networkLabel(t, line.network)}
+                        {line.country && ` · ${line.country}`}
                         {line.direction === 'OUT' && line.beneficiaryName && ` → ${line.beneficiaryName}`}
                         {everyone && ` · ${locale === 'ar' ? line.owner.nameAr : line.owner.nameEn}`}
                         <span className="md:hidden"> · {clock(line.createdAt)}</span>
@@ -518,6 +681,11 @@ export function BoardView({ everyone }: { everyone: boolean }) {
                       <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold', STATE_STYLE[line.state])}>
                         {t(`remitBoard.state.${line.state}`)}
                       </span>
+                      {line.duplicates > 0 && (
+                        <span title="رقم الحوالة نفسه على حوالة أخرى خلال الشهر — تأكد قبل الصرف" className="rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          ⚠️ مكررة
+                        </span>
+                      )}
                       {line.auto && (
                         <span title={t('remitBoard.autoHint')} className="rounded-full bg-success-subtle px-1.5 py-0.5 text-[10px] font-bold text-success-text">
                           {t('remitBoard.auto')}
@@ -656,7 +824,81 @@ export function BoardView({ everyone }: { everyone: boolean }) {
                   {telling ? t('remitBoard.telling') : t('remitBoard.tell')}
                 </button>
               )}
-              {opened.mine && (
+              {/* What the bot read and the customer said: how they want it, and its number. */}
+              {opened.note && (
+                <p className="whitespace-pre-wrap rounded-xl bg-surface p-3 text-xs text-content-secondary ring-1 ring-border-subtle">{opened.note}</p>
+              )}
+
+              {/* Done from here, as the teller would: sent to the agent, decided, or put aside. */}
+              {opened.direction === 'IN' && (opened.state === 'new' || opened.state === 'stale') && (
+                <div className="space-y-2 rounded-xl bg-surface p-3 ring-1 ring-border-subtle">
+                  <select
+                    value={sendTo}
+                    onFocus={loadGroups}
+                    onChange={(event) => setSendTo(event.target.value)}
+                    className="h-10 w-full rounded-lg bg-surface-sunken px-3 text-sm text-content ring-1 ring-border-subtle"
+                  >
+                    <option value="">{opened.country ? `مجموعة ${opened.country} (حسب التوجيه)` : 'حسب الدولة (من التوجيه)'}</option>
+                    {(groups ?? []).map((group) => (
+                      <option key={group.chat} value={group.chat}>
+                        {group.name} — {group.countries.join('، ')}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => void act({ action: 'send', id: opened.id, group: sendTo || null }, 'أُرسلت للوكيل')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-content-inverse hover:bg-primary-hover disabled:opacity-60"
+                  >
+                    <Send className="size-4" />
+                    إرسال للوكيل
+                  </button>
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => void act({ action: 'dismiss', id: opened.id }, 'وُضعت في المهملة')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-content-secondary ring-1 ring-border-subtle hover:bg-surface-sunken disabled:opacity-60"
+                  >
+                    <Archive className="size-4" />
+                    ليست حوالة / إلى المهملة
+                  </button>
+                </div>
+              )}
+              {opened.state === 'checking' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => void act({ action: 'decide', id: opened.id, decision: 'CONFIRMED' }, 'تأكدت الحوالة')}
+                    className="flex items-center justify-center gap-2 rounded-xl bg-success px-3 py-2.5 text-sm font-semibold text-white hover:bg-success/90 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    تأكيد
+                  </button>
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => void act({ action: 'decide', id: opened.id, decision: 'REJECTED' }, 'رُفضت الحوالة')}
+                    className="flex items-center justify-center gap-2 rounded-xl bg-danger-subtle px-3 py-2.5 text-sm font-semibold text-danger-text hover:bg-danger-subtle/80 disabled:opacity-60"
+                  >
+                    <XCircle className="size-4" />
+                    رفض
+                  </button>
+                </div>
+              )}
+              {opened.state === 'dismissed' && (
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={() => void act({ action: 'dismiss', id: opened.id, back: true }, 'عادت إلى الواردة')}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-content ring-1 ring-border-subtle hover:bg-surface-sunken disabled:opacity-60"
+                >
+                  <Undo2 className="size-4" />
+                  إرجاع إلى الواردة
+                </button>
+              )}
+              {opened.mine && opened.source === 'teller' && (
                 <Link
                   href={`/manage/inbox?notice=${encodeURIComponent(opened.id)}&chat=${encodeURIComponent(opened.chatId)}`}
                   className="flex items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-content-inverse hover:bg-primary-hover"

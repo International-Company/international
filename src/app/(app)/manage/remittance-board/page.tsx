@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { requirePagePermission } from '@/modules/auth/context';
 import { getTranslator } from '@/i18n/server';
 import { PageHeader } from '@/ui/primitives';
-import { BoardView } from './board-view';
+import { RemitDesk } from './remit-desk';
 
 export const metadata: Metadata = { title: 'Remittance board' };
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,7 @@ export default async function RemittanceBoardPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={t('remitBoard.title')} description={t('remitBoard.subtitle')} />
-      <BoardView everyone={session.user.permissions.includes('customers.whatsapp.monitor')} />
+      <RemitDesk everyone={session.user.permissions.includes('customers.whatsapp.monitor')} />
     </div>
   );
 }

@@ -660,6 +660,13 @@ export const SETTINGS: SettingDefinition[] = [
       'عندما يرد الوكيل على إشعار أُرسل للتشييك بكلمة موافقة واضحة — «تم»، «واصل»، ✅ — مقتبساً صورته (أو كان الإشعار الوحيد المنتظر في تلك المجموعة)، يتأكد وحده ويُعلَّم «تلقائي». ويمكن إعادة فتحه.',
   },
   {
+    // The private number's bot taking remittance notices in: the requests group, the sending number, what it says.
+    key: 'remittance.botIntake', category: 'whatsapp', type: 'json', defaultValue: {},
+    labelEn: 'Remittance notices taken in by the bot', labelAr: 'استقبال الحوالات عبر البوت',
+    descriptionEn: 'Set on the remittance board.', descriptionAr: 'يُضبط من «لوحة الحوالات».',
+    hidden: true,
+  },
+  {
     // The numbers that take a customer's remittance notice in by themselves, and what the customer is told.
     key: 'remittance.autoIntake', category: 'whatsapp', type: 'json', defaultValue: {},
     labelEn: 'Remittance notices taken in by themselves', labelAr: 'الاستقبال التلقائي للحوالات',

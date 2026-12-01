@@ -96,6 +96,11 @@ function registerJobHandlers(): void {
     await followUp();
   });
 
+  registerJob('remittance.botQuiet', async () => {
+    const { postQuietRequests } = await import('@/modules/whatsapp/bot-remittance.service');
+    await postQuietRequests();
+  });
+
   registerJob('drawers.verify', async () => {
     const result = await drawers.verifyBalances();
 

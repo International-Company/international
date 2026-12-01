@@ -389,7 +389,7 @@ export async function noticeDetail(ownerId: string, id: string) {
 export async function listNotices(ownerId: string) {
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const rows = await prisma.remittanceNotice.findMany({
-    where: { ownerId, OR: [{ status: { in: ['NEW', 'CHECKING'] } }, { createdAt: { gte: since } }] },
+    where: { ownerId, NOT: { chatId: { startsWith: 'bot:' } }, OR: [{ status: { in: ['NEW', 'CHECKING'] } }, { createdAt: { gte: since } }] },
     orderBy: { createdAt: 'desc' },
     take: 200,
   });
@@ -732,6 +732,23 @@ export async function remitOutNotice(ownerId: string, id: string, input: RemitOu
 }
 
 /**
+ * The customer written to where they wrote from: the teller's number, or the
+ * private number for a notice its bot took in.
+ */
+async function tellNoticeCustomer(
+  notice: { ownerId: string; chatId: string },
+  words: string,
+  image?: { data: Buffer; mimeType: string },
+) {
+  if (notice.chatId.startsWith('bot:')) {
+    const { tellBotCustomer } = await import('./bot-remittance.service');
+    await tellBotCustomer(notice.chatId, words, image);
+    return;
+  }
+  await answer(notice.ownerId, notice.chatId, words, image ? image.data.toString('base64') : undefined);
+}
+
+/**
  * A photo the agent answered with — the receipt, the remittance's code —
  * passed to the customer in their own conversation.
  */
@@ -740,10 +757,10 @@ export async function passToCustomer(ownerId: string, id: string, replyId: strin
   const replies = await agentReplies(notice);
   const reply = [...replies.quoted, ...replies.since].find((entry) => entry.id === replyId);
   if (!reply?.imageId) throw errors.notFound('TellerChatMessage', replyId);
-  const image = await prisma.chatImage.findUnique({ where: { id: reply.imageId }, select: { data: true } });
+  const image = await prisma.chatImage.findUnique({ where: { id: reply.imageId }, select: { data: true, mimeType: true } });
   if (!image) throw errors.notFound('ChatImage', reply.imageId);
   const caption = notice.direction === 'OUT' ? 'إيصال حوالتك ✅' : 'إشعار حوالتك ✅';
-  await answer(ownerId, notice.chatId, caption, Buffer.from(image.data).toString('base64'));
+  await tellNoticeCustomer(notice, caption, { data: Buffer.from(image.data), mimeType: image.mimeType });
   return noticeDetail(ownerId, id);
 }
 
@@ -791,8 +808,8 @@ export async function tellCustomerSent(transactionId: string): Promise<boolean> 
     `تم تحويل ${figure(deal.payoutBankAmount)} ${deal.toCurrency}${deal.payoutBankChannel ? ` إلى حسابك في ${deal.payoutBankChannel}` : ''}${deal.payoutAccount ? ` (${deal.payoutAccount})` : ''}`,
   ].join('\n');
   const [first, ...rest] = files;
-  await answer(notice.ownerId, notice.chatId, words, first ? first.bytes.toString('base64') : undefined);
-  for (const file of rest) await answer(notice.ownerId, notice.chatId, '📎', file.bytes.toString('base64'));
+  await tellNoticeCustomer(notice, words, first ? { data: first.bytes, mimeType: first.mimeType } : undefined);
+  for (const file of rest) await tellNoticeCustomer(notice, '📎', { data: file.bytes, mimeType: file.mimeType });
   await prisma.remittanceNotice.update({
     where: { id: notice.id },
     data: {

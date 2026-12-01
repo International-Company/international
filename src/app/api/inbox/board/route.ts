@@ -3,6 +3,7 @@ import { route } from '@/core/http/route';
 import { toJsonSafe } from '@/core/http/json';
 import { remittanceBoard, remittanceBoardStamp } from '@/modules/whatsapp/remittance-board.service';
 import { tellCustomerByHand } from '@/modules/whatsapp/remittance-notice.service';
+import { decideFromBoard, dismissFromBoard, sendFromBoard, sendableGroups } from '@/modules/whatsapp/board-actions.service';
 
 /** The days asked for, as the browser's own midnight to midnight; none, today. */
 const querySchema = z.object({
@@ -31,12 +32,34 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   },
 });
 
-const tellSchema = z.object({ action: z.literal('tell'), id: z.string().min(1).max(40) });
+const id = z.string().min(1).max(40);
+const actionSchema = z.discriminatedUnion('action', [
+  /** A remittance already sent: the customer told now, with the bank's receipt, on their own WhatsApp. */
+  z.object({ action: z.literal('tell'), id }),
+  /** To its agent: the group chosen, or its country's route. */
+  z.object({ action: z.literal('send'), id, group: z.string().max(120).nullish() }),
+  z.object({ action: z.literal('decide'), id, decision: z.enum(['CONFIRMED', 'REJECTED']) }),
+  /** Not a remittance, or left: put aside — or brought back. */
+  z.object({ action: z.literal('dismiss'), id, back: z.boolean().default(false) }),
+  z.object({ action: z.literal('groups') }),
+]);
 
-/** A remittance already sent: the customer told now, with the bank's receipt, on their own WhatsApp. */
-export const POST = route<z.infer<typeof tellSchema>>({
+export const POST = route<z.infer<typeof actionSchema>>({
   permissions: ['customers.whatsapp'],
-  bodySchema: tellSchema,
-  handler: async ({ actor, body }) =>
-    tellCustomerByHand(body.id, { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') }),
+  bodySchema: actionSchema,
+  handler: async ({ actor, body, session }) => {
+    const viewer = { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    switch (body.action) {
+      case 'tell':
+        return tellCustomerByHand(body.id, viewer);
+      case 'send':
+        return sendFromBoard(body.id, body.group ?? null, viewer);
+      case 'decide':
+        return decideFromBoard(body.id, body.decision, viewer, session.user.fullNameAr || actor.name);
+      case 'dismiss':
+        return dismissFromBoard(body.id, body.back, viewer);
+      case 'groups':
+        return sendableGroups();
+    }
+  },
 });

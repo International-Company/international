@@ -2489,6 +2489,48 @@ model RemittanceRoute {
   @@map("remittance_routes")
 }
 
+/// A remittance notice a customer sent to the private number: what the bot read
+/// off the photo and asked them for, step by step, then the card it posted in
+/// the requests group and the notice it became on the remittance board.
+model BotRemittanceRequest {
+  id         String    @id @default(cuid())
+  /// The customer's conversation on the private number, and their phone when known.
+  chat       String
+  phone      String?
+  pushName   String?
+  /// The photo, kept in chat_images, and the message it came as.
+  imageId    String?
+  waId       String?
+  /// COLLECTING while the bot asks; POSTED once the card is in the group; CANCELLED by the customer.
+  status     String    @default("COLLECTING")
+  /// What the bot waits on: NAME | COUNTRY | METHOD | ACCOUNT | DONE.
+  step       String    @default("NAME")
+  /// How many times the current question was asked without an answer it could use.
+  tries      Int       @default(0)
+  network    String?
+  amount     BigInt?
+  currency   String?
+  reference  String?
+  country    String?
+  /// The receiver's name as written on the remittance.
+  name       String?
+  /// CASH, or one of the office's transfer channels — a bank, PalPay, a wallet.
+  method     String?
+  account    String?
+  /// Where its card was posted, and as which message.
+  groupChat  String?
+  groupWaId  String?
+  postedAt   DateTime?
+  /// The notice it became on the board.
+  noticeId   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([chat, status])
+  @@index([status, updatedAt])
+  @@map("bot_remittance_requests")
+}
+
 /// A group on a teller's own number that the teller chose to follow from the
 /// inbox. Only these of the number's groups are read: reading every group the
 /// number is in held up the whole server.

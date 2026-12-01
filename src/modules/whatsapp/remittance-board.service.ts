@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { dealParts } from '@/modules/bank/transfer-payments.service';
 import { agentVerdict } from './agent-reply';
+import { noteReference, referenceKey } from './remittance-intake';
 
 /**
  * The remittances taken from WhatsApp, each followed from the notice the
@@ -30,6 +31,8 @@ export interface BoardRange {
 /** Minutes a notice may wait for the agent before it is late, then very late. */
 const LATE_MIN = 15;
 const VERY_LATE_MIN = 30;
+/** A notice never sent to its agent for this long is left: it waits in its own place, not among the late. */
+const STALE_MIN = 24 * 60;
 
 /*
  * The days asked for, and whatever is still on its way from before them: a
@@ -113,6 +116,22 @@ export async function remittanceBoard(
     orderBy: { createdAt: 'desc' },
     take: 500,
   });
+
+  /*
+   * The same remittance's number on two notices of the last month — two tellers,
+   * or the customer sending it twice — is shown on both before either is paid:
+   * a remittance paid twice is money gone.
+   */
+  const numbered = await prisma.remittanceNotice.findMany({
+    where: { createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60_000) }, note: { contains: 'رقم الحوالة' }, status: { not: 'DISMISSED' } },
+    select: { id: true, note: true },
+    take: 5000,
+  });
+  const byNumber = new Map<string, string[]>();
+  for (const entry of numbered) {
+    const key = referenceKey(noteReference(entry.note));
+    if (key.length >= 6) byNumber.set(key, [...(byNumber.get(key) ?? []), entry.id]);
+  }
 
   // The agents' first answers: what quotes the photo sent, else what came after it.
   const sentIds = rows.map((row) => row.sentMessageId).filter((id): id is string => Boolean(id));
@@ -243,7 +262,9 @@ export async function remittanceBoard(
      * done, or rejected.
      */
     const state =
-      row.status === 'REJECTED'
+      row.status === 'DISMISSED'
+        ? 'dismissed'
+        : row.status === 'REJECTED'
         ? 'rejected'
         : paidAt
           ? 'done'
@@ -253,7 +274,9 @@ export async function remittanceBoard(
               ? 'confirmed'
               : row.status === 'CHECKING'
                 ? 'checking'
-                : 'new';
+                : now - row.createdAt.getTime() >= STALE_MIN * 60_000
+                  ? 'stale'
+                  : 'new';
     // How long the step it waits on has taken: the agent, the payout, or the bank.
     const waitingSince =
       state === 'checking'
@@ -274,6 +297,11 @@ export async function remittanceBoard(
       owner: { id: row.ownerId, nameAr: person?.fullNameAr ?? '—', nameEn: person?.fullNameEn ?? '—' },
       /** On the viewer's own number: its conversation can be opened from here. */
       mine: row.ownerId === viewer.id,
+      /** Taken in by the private number's bot, or from a teller's conversation. */
+      source: row.chatId.startsWith('bot:') ? ('bot' as const) : ('teller' as const),
+      /** Other notices of the last month with this one's remittance number. */
+      duplicates: row.status === 'DISMISSED' ? 0 : (byNumber.get(referenceKey(noteReference(row.note))) ?? []).filter((id) => id !== row.id).length,
+      country: row.country,
       customerName: row.customerName,
       customerPhone: row.customerPhone,
       network: row.network,
@@ -330,7 +358,11 @@ export async function remittanceBoard(
       remitted: count('remitted'),
       done: count('done'),
       rejected: count('rejected'),
-      late: lines.filter((line) => line.late !== 'ok' && line.state !== 'done' && line.state !== 'rejected').length,
+      stale: count('stale'),
+      dismissed: count('dismissed'),
+      fromBot: lines.filter((line) => line.source === 'bot' && line.state === 'new').length,
+      duplicates: lines.filter((line) => line.duplicates > 0).length,
+      late: lines.filter((line) => line.late !== 'ok' && !['done', 'rejected', 'stale', 'dismissed'].includes(line.state)).length,
       avgAnswer: minutes('sent', 'answered'),
       avgDone: minutes('received', 'paid'),
     },

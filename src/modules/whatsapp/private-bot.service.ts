@@ -1068,6 +1068,18 @@ export function registerPrivateBot(): void {
           log.info('A Western Union notice was passed on');
           return;
         }
+        // A remittance notice's photo, or an answer to what was asked about one: taken in, not answered twice.
+        // Switched off, or anything else, and the bot answers as it always has.
+        const taken = await import('./bot-remittance.service')
+          .then(({ handleBotRemittance }) => handleBotRemittance(incoming))
+          .catch((error) => {
+            log.warn('The remittance intake could not take a message; the bot answers it', { error });
+            return false;
+          });
+        if (taken) {
+          log.info('A customer wrote', { outcome: 'REMITTANCE' });
+          return;
+        }
         const traced = traceDeps(deps, (name) => {
           step = name;
         });

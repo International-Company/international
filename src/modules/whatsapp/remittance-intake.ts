@@ -69,3 +69,8 @@ export function countryFromText(text: string, countries: string[]): string | nul
 
 /** A remittance's number as compared: its digits and letters alone. */
 export const referenceKey = (value: string | null | undefined) => (value ?? '').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+
+/** A remittance's number as a notice's note carries it — «رقم الحوالة: …» — or nothing. */
+export function noteReference(note: string | null | undefined): string {
+  return /رقم الحوالة:\s*([^·\n]+)/.exec(note ?? '')?.[1]?.trim() ?? '';
+}

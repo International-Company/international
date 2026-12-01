@@ -5,6 +5,7 @@ import {
   DEFAULT_ASK_COUNTRY,
   DEFAULT_RECEIVED,
   parseIntake,
+  noteReference,
   referenceKey,
 } from '../src/modules/whatsapp/remittance-intake';
 
@@ -46,4 +47,14 @@ test('no country, or two different ones, is not an answer', () => {
 test('a remittance number compared by its digits alone', () => {
   assert.equal(referenceKey('MTCN: 123-456-7890'), 'MTCN1234567890');
   assert.ok(referenceKey('🤖 استقبال تلقائي · رقم الحوالة: 123 456 7890').includes(referenceKey('1234567890')));
+});
+
+test('the remittance number read back out of a note, from the bot and the teller numbers alike', () => {
+  assert.equal(noteReference('🤖 البوت #R-AB12C · الاستلام: بال باي 0599 · رقم الحوالة: 123-456-7890'), '123-456-7890');
+  assert.equal(noteReference('🤖 استقبال تلقائي · رقم الحوالة: MTCN 99887766'), 'MTCN 99887766');
+  assert.equal(noteReference('رقم الحوالة: 111 · ناقص: الاسم'), '111');
+  assert.equal(noteReference('ملاحظة عادية'), '');
+  assert.equal(noteReference(null), '');
+  // Two notices with the same number however it was written are one remittance.
+  assert.equal(referenceKey(noteReference('رقم الحوالة: 123-456-7890')), referenceKey('1234567890'));
 });
