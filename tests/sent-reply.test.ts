@@ -36,3 +36,13 @@ test('the forwarding groups keep their own answer, as before unless set', () => 
   assert.deepEqual(parseSentReply({}).forward, { reply: true, withReceipt: true, words: DEFAULT_SENT_REPLY.words, marks: true });
   assert.deepEqual(parseSentReply({ forward: { withReceipt: false, words: 'تم' } }).forward, { reply: true, withReceipt: false, words: 'تم', marks: true });
 });
+
+test('a group keeps its own way; the others follow the one for every group', async () => {
+  const { forwardFor } = await import('../src/modules/bank/sent-reply');
+  const read = parseSentReply({ forward: { withReceipt: true }, forwardGroups: { 'a@g.us': { withReceipt: false, words: 'تم ✅' }, 'nonsense': {} } });
+  assert.deepEqual(Object.keys(read.forwardGroups), ['a@g.us']);
+  assert.equal(forwardFor(read, 'a@g.us').withReceipt, false);
+  assert.equal(forwardFor(read, 'a@g.us').words, 'تم ✅');
+  assert.equal(forwardFor(read, 'b@g.us').withReceipt, true);
+  assert.deepEqual(parseSentReply(null).forwardGroups, {});
+});

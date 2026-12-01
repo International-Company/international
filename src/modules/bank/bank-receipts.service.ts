@@ -189,20 +189,23 @@ export function tellCopies(kind: ReceiptKind, id: string, receiptId: string, fil
   void (async () => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
     const { sentReply } = await import('./sent-reply.service');
-    const { renderWords, sumWords } = await import('./sent-reply');
-    const { forward } = await sentReply();
-    if (!forward.reply && !forward.marks) return;
-    const copies = await forwardedCopies(kind, id);
+    const { forwardFor, renderWords, sumWords } = await import('./sent-reply');
+    const reply = await sentReply();
+    // Each group as the office set it: its own way, or the one for every group.
+    const copies = (await forwardedCopies(kind, id)).filter((copy) => {
+      const way = forwardFor(reply, copy.chat);
+      return way.reply || way.marks;
+    });
     if (copies.length === 0) return;
     const [payments, account] = await Promise.all([import('./transfer-payments.service'), accountOf(kind, id)]);
     const part =
       (await payments.hasPartBefore(kind, id, receiptId)) || (await payments.coverOf(kind, id, receiptId)) === 'short';
     const target = await payments.transferTarget(kind, id).catch(() => null);
-    // A part is said as a part; the whole in the office's words.
-    const caption = part
-      ? partWords(account)
-      : renderWords(forward.words, { account, amount: target ? sumWords(target.total, target.currency) : null });
+    const amount = target ? sumWords(target.total, target.currency) : null;
     for (const copy of copies) {
+      const forward = forwardFor(reply, copy.chat);
+      // A part is said as a part; the whole in the words set for this group.
+      const caption = part ? partWords(account) : renderWords(forward.words, { account, amount });
       try {
         if (copy.ours) {
           if (forward.reply) {

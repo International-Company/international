@@ -24,16 +24,21 @@ export interface SentReply {
   /** What the bot writes under a slow transfer when it asks after it. */
   inquiry: string;
   /** In the groups a transfer was passed on to for carrying out, once its receipt comes. */
-  forward: {
-    /** Answer under the transfer's copy there at all. */
-    reply: boolean;
-    /** With the receipt's photo, or the words alone. */
-    withReceipt: boolean;
-    /** The words, with {الحساب} and {المبلغ} filled in. */
-    words: string;
-    /** ✅ on the copy there. */
-    marks: boolean;
-  };
+  forward: ForwardReply;
+  /** A group of its own way, by its id: one not here follows the one for every group. */
+  forwardGroups: Record<string, ForwardReply>;
+}
+
+/** How the bot answers under a transfer's copy in a group it was passed on to. */
+export interface ForwardReply {
+  /** Answer under the transfer's copy there at all. */
+  reply: boolean;
+  /** With the receipt's photo, or the words alone. */
+  withReceipt: boolean;
+  /** The words, with {الحساب} and {المبلغ} filled in. */
+  words: string;
+  /** ✅ on the copy there. */
+  marks: boolean;
 }
 
 export const DEFAULT_WORDS = '{الحساب}\n✅ تم التحويل';
@@ -47,11 +52,30 @@ export const DEFAULT_SENT_REPLY: SentReply = {
   partNotice: true,
   inquiry: DEFAULT_INQUIRY,
   forward: { reply: true, withReceipt: true, words: DEFAULT_WORDS, marks: true },
+  forwardGroups: {},
 };
+
+/** One group's way, read: what is unreadable is as the default. */
+function parseForward(raw: unknown): ForwardReply {
+  const forward = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    reply: forward.reply !== false,
+    withReceipt: forward.withReceipt !== false,
+    words: typeof forward.words === 'string' && forward.words.trim() ? forward.words.trim().slice(0, 1000) : DEFAULT_WORDS,
+    marks: forward.marks !== false,
+  };
+}
+
+/** The way the bot answers in this group: its own, or the one for every group. */
+export function forwardFor(reply: SentReply, chat: string): ForwardReply {
+  return reply.forwardGroups[chat] ?? reply.forward;
+}
 
 /** What the office stored, every part it did not set left as the bot always had it. */
 export function parseSentReply(raw: unknown): SentReply {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_SENT_REPLY, forward: { ...DEFAULT_SENT_REPLY.forward } };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SENT_REPLY, forward: { ...DEFAULT_SENT_REPLY.forward }, forwardGroups: {} };
+  }
   const entry = raw as Record<string, unknown>;
   const text = (value: unknown, fallback: string) =>
     typeof value === 'string' && value.trim() ? value.trim().slice(0, 1000) : fallback;
@@ -62,15 +86,13 @@ export function parseSentReply(raw: unknown): SentReply {
     marks: entry.marks !== false,
     partNotice: entry.partNotice !== false,
     inquiry: text(entry.inquiry, DEFAULT_INQUIRY),
-    forward: (() => {
-      const forward = entry.forward && typeof entry.forward === 'object' ? (entry.forward as Record<string, unknown>) : {};
-      return {
-        reply: forward.reply !== false,
-        withReceipt: forward.withReceipt !== false,
-        words: text(forward.words, DEFAULT_WORDS),
-        marks: forward.marks !== false,
-      };
-    })(),
+    forward: parseForward(entry.forward),
+    forwardGroups: Object.fromEntries(
+      Object.entries(entry.forwardGroups && typeof entry.forwardGroups === 'object' && !Array.isArray(entry.forwardGroups) ? (entry.forwardGroups as Record<string, unknown>) : {})
+        .filter(([id]) => id.endsWith('@g.us'))
+        .slice(0, 60)
+        .map(([id, value]) => [id, parseForward(value)]),
+    ),
   };
 }
 

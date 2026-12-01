@@ -20,6 +20,10 @@ const bodySchema = z.object({
   partNotice: z.boolean(),
   inquiry: words,
   forward: z.object({ reply: z.boolean(), withReceipt: z.boolean(), words, marks: z.boolean() }),
+  /** Groups of their own way, by id. */
+  forwardGroups: z
+    .record(z.string().max(120), z.object({ reply: z.boolean(), withReceipt: z.boolean(), words, marks: z.boolean() }))
+    .default({}),
 });
 
 /** Set from the bank page. */

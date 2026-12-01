@@ -30,7 +30,30 @@ interface Settings {
   marks: boolean;
   partNotice: boolean;
   inquiry: string;
-  forward: { reply: boolean; withReceipt: boolean; words: string; marks: boolean };
+  forward: Forward;
+  /** Groups of their own way, by id. */
+  forwardGroups: Record<string, Forward>;
+}
+
+interface Forward {
+  reply: boolean;
+  withReceipt: boolean;
+  words: string;
+  marks: boolean;
+}
+
+/** What the watcher does in a group: when to ask, when to tell, whether to answer a refused receipt. */
+interface WatchRule {
+  askAfter: number | null;
+  alertAfter: number | null;
+  replyInGroup: boolean;
+  paused: boolean;
+}
+
+interface ExecGroup {
+  id: string;
+  name: string;
+  rule: WatchRule;
 }
 
 type SectionKey = 'request' | 'forward' | 'parts' | 'inquiry';
@@ -45,6 +68,7 @@ const DEFAULTS: Settings = {
   partNotice: true,
   inquiry: DEFAULT_INQUIRY,
   forward: { reply: true, withReceipt: true, words: DEFAULT_WORDS, marks: true },
+  forwardGroups: {},
 };
 
 /** The sample transfer every preview shows. */
@@ -78,6 +102,12 @@ export function BotSettings() {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [active, setActive] = useState<SectionKey>('request');
   const [busy, setBusy] = useState(false);
+  /** The executing groups, with the watcher's rule for each as saved, and as being changed. */
+  const [groups, setGroups] = useState<ExecGroup[]>([]);
+  const [rules, setRules] = useState<Record<string, WatchRule>>({});
+  /** The group whose way is being set: null for every group. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [groupQuery, setGroupQuery] = useState('');
 
   useEffect(() => {
     api
@@ -90,9 +120,20 @@ export function BotSettings() {
         setSaved(DEFAULTS);
         setDraft(DEFAULTS);
       });
+    api
+      .get<{ groups: ExecGroup[] }>('/api/bank/watch')
+      .then((found) => {
+        setGroups(found.groups.map(({ id, name, rule }) => ({ id, name, rule })));
+        setRules(Object.fromEntries(found.groups.map((group) => [group.id, group.rule])));
+      })
+      .catch(() => setGroups([]));
   }, []);
 
-  const changed = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft]);
+  const rulesChanged = useMemo(
+    () => groups.filter((group) => JSON.stringify(group.rule) !== JSON.stringify(rules[group.id])),
+    [groups, rules],
+  );
+  const changed = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft) || rulesChanged.length > 0, [saved, draft, rulesChanged]);
   const custom = useMemo(() => draft !== null && JSON.stringify(draft) !== JSON.stringify(DEFAULTS), [draft]);
 
   if (!draft) {
@@ -105,10 +146,26 @@ export function BotSettings() {
     );
   }
   const set = (patch: Partial<Settings>) => setDraft({ ...draft, ...patch });
-  const setForward = (patch: Partial<Settings['forward']>) => setDraft({ ...draft, forward: { ...draft.forward, ...patch } });
+  const own = chosen ? draft.forwardGroups[chosen] ?? null : null;
+  /** The way being shown: the chosen group's own, else every group's. */
+  const forward = own ?? draft.forward;
+  const setForward = (patch: Partial<Forward>) =>
+    chosen && own
+      ? setDraft({ ...draft, forwardGroups: { ...draft.forwardGroups, [chosen]: { ...own, ...patch } } })
+      : setDraft({ ...draft, forward: { ...draft.forward, ...patch } });
+  const setOwn = (mine: boolean) => {
+    if (!chosen) return;
+    const next = { ...draft.forwardGroups };
+    if (mine) next[chosen] = { ...draft.forward };
+    else delete next[chosen];
+    setDraft({ ...draft, forwardGroups: next });
+  };
+  const rule = chosen ? rules[chosen] ?? { askAfter: null, alertAfter: null, replyInGroup: false, paused: false } : null;
+  const setRule = (patch: Partial<WatchRule>) => chosen && rule && setRules({ ...rules, [chosen]: { ...rule, ...patch } });
+  const chosenGroup = groups.find((group) => group.id === chosen) ?? null;
   const on: Record<SectionKey, boolean> = {
     request: draft.reply || draft.marks,
-    forward: draft.forward.reply || draft.forward.marks,
+    forward: draft.forward.reply || draft.forward.marks || Object.values(draft.forwardGroups).some((way) => way.reply || way.marks),
     parts: draft.partNotice,
     inquiry: true,
   };
@@ -119,6 +176,12 @@ export function BotSettings() {
       const result = await api.post<Settings>('/api/bank/bot-settings', draft);
       setSaved(result);
       setDraft(result);
+      for (const group of rulesChanged) {
+        await api.post('/api/bank/watch', { groupId: group.id, rule: rules[group.id] });
+      }
+      if (rulesChanged.length) {
+        setGroups((current) => current.map((group) => ({ ...group, rule: rules[group.id] ?? group.rule })));
+      }
       toast.success('حُفظت إعدادات البوت', 'تُطبَّق على التحويلات التالية مباشرة.');
     } catch (cause) {
       toast.error(t('errors.title'), cause instanceof ApiError ? say(t, cause.messageKey, cause.params) || cause.message : t('errors.generic'));
@@ -228,25 +291,97 @@ export function BotSettings() {
           )}
 
           {active === 'forward' && (
-            <Panel
-              icon={Users}
-              title="الرد في مجموعات التوجيه"
-              description="ما يكتبه البوت تحت نسخة الحركة في كل مجموعة تنفيذ وُجّهت إليها، حين يصل إشعار التحويل."
-              enabled={draft.forward.reply}
-            >
-              <Row title="الرد في مجموعات التوجيه" description="عند الإيقاف لا يكتب البوت فيها شيئاً.">
-                <Switch checked={draft.forward.reply} onChange={(reply) => setForward({ reply })} />
-              </Row>
-              <Row title="إرفاق صورة الإشعار" description="عند الإيقاف يرد بالنص وحده." disabled={!draft.forward.reply}>
-                <Switch checked={draft.forward.withReceipt} onChange={(withReceipt) => setForward({ withReceipt })} disabled={!draft.forward.reply} />
-              </Row>
-              <Row title="نص الرد" description="خاص بمجموعات التوجيه، مستقل عن نص مجموعة الطلب." stacked disabled={!draft.forward.reply}>
-                <WordsField value={draft.forward.words} onChange={(words) => setForward({ words })} disabled={!draft.forward.reply} />
-              </Row>
-              <Row title="علامة ✅ على نسخة الحركة" description="تُعلِم المنفّذ أن التحويل أُنجز.">
-                <Switch checked={draft.forward.marks} onChange={(marks) => setForward({ marks })} />
-              </Row>
-            </Panel>
+            <>
+              <GroupPicker
+                groups={groups}
+                chosen={chosen}
+                onChoose={setChosen}
+                query={groupQuery}
+                onQuery={setGroupQuery}
+                ownWay={(id) => Boolean(draft.forwardGroups[id])}
+                paused={(id) => Boolean(rules[id]?.paused)}
+              />
+
+              {chosenGroup && (
+                <section className="perf-rise overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle">
+                  <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                    <span className="grid size-9 place-items-center rounded-lg bg-[#0b3b6f] text-white">
+                      <Users className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-black">{chosenGroup.name}</div>
+                      <div className="text-xs text-content-tertiary">طريقة رد البوت في هذه المجموعة</div>
+                    </div>
+                    <Segmented
+                      value={own ? 'own' : 'general'}
+                      onChange={(value) => setOwn(value === 'own')}
+                      options={[
+                        ['general', 'يتبع الإعداد العام'],
+                        ['own', 'إعداد خاص'],
+                      ]}
+                    />
+                  </div>
+                </section>
+              )}
+
+              {chosen && !own ? (
+                <div className="rounded-2xl bg-surface-sunken/60 px-5 py-4 text-xs leading-6 text-content-secondary ring-1 ring-border-subtle">
+                  <b className="text-content">هذه المجموعة تتبع الإعداد العام:</b>{' '}
+                  {draft.forward.reply
+                    ? `يرد ${draft.forward.withReceipt ? 'بصورة الإشعار مع النص' : 'بالنص وحده'}${draft.forward.marks ? '، ويضع ✅ على النسخة' : ''}.`
+                    : draft.forward.marks
+                      ? 'لا يرد، ويضع ✅ على النسخة فقط.'
+                      : 'لا يرد ولا يضع علامة.'}{' '}
+                  اختر «إعداد خاص» لتغييره لهذه المجموعة وحدها.
+                </div>
+              ) : (
+                <Panel
+                  icon={Users}
+                  title={chosenGroup ? 'الرد الخاص بهذه المجموعة' : 'الإعداد العام لمجموعات التوجيه'}
+                  description={
+                    chosenGroup
+                      ? 'يُطبَّق على هذه المجموعة وحدها، بدل الإعداد العام.'
+                      : `يُطبَّق على كل مجموعة تنفيذ ليس لها إعداد خاص (${groups.filter((group) => !draft.forwardGroups[group.id]).length} من ${groups.length}).`
+                  }
+                  enabled={forward.reply}
+                >
+                  <Row title="الرد تحت نسخة الحركة" description="حين يصل الإشعار. عند الإيقاف لا يكتب البوت شيئاً.">
+                    <Switch checked={forward.reply} onChange={(reply) => setForward({ reply })} />
+                  </Row>
+                  <Row title="إرفاق صورة الإشعار" description="عند الإيقاف يرد بالنص وحده." disabled={!forward.reply}>
+                    <Switch checked={forward.withReceipt} onChange={(withReceipt) => setForward({ withReceipt })} disabled={!forward.reply} />
+                  </Row>
+                  <Row title="نص الرد" description="مستقل عن نص مجموعة الطلب." stacked disabled={!forward.reply}>
+                    <WordsField value={forward.words} onChange={(words) => setForward({ words })} disabled={!forward.reply} />
+                  </Row>
+                  <Row title="علامة ✅ على نسخة الحركة" description="تُعلِم المنفّذ أن التحويل أُنجز.">
+                    <Switch checked={forward.marks} onChange={(marks) => setForward({ marks })} />
+                  </Row>
+                </Panel>
+              )}
+
+              {chosenGroup && rule && (
+                <Panel
+                  icon={ShieldCheck}
+                  title="المتابعة والمراقبة"
+                  description="متى يسأل البوت عن تحويل متأخر في هذه المجموعة، ومتى يُنبَّه المكتب، وكيف يتعامل مع الإشعار المرفوض."
+                  enabled={!rule.paused}
+                >
+                  <Row title="السؤال «هل تم؟» تلقائياً" description="بعد هذه المدة بلا إشعار يرد البوت تحت النسخة مرة واحدة. اتركه فارغاً ليبقى يدوياً.">
+                    <Minutes value={rule.askAfter} onChange={(askAfter) => setRule({ askAfter })} disabled={rule.paused} />
+                  </Row>
+                  <Row title="تنبيه المكتب والمدير" description="تنبيه واحد لكل حركة بعد هذه المدة. فارغ = لا تنبيه تلقائي.">
+                    <Minutes value={rule.alertAfter} onChange={(alertAfter) => setRule({ alertAfter })} disabled={rule.paused} />
+                  </Row>
+                  <Row title="الرد على الإشعار المرفوض" description="يكتب البوت تحت الصورة سبب رفضها (حساب آخر، مبلغ أكبر…) دون اسم الزبون أو رقمه.">
+                    <Switch checked={rule.replyInGroup} onChange={(replyInGroup) => setRule({ replyInGroup })} disabled={rule.paused} />
+                  </Row>
+                  <Row title="إيقاف المراقب في هذه المجموعة" description="لا يسأل فيها ولا يُنبَّه عليها، وتبقى ظاهرة في «مراقب التنفيذ».">
+                    <Switch checked={rule.paused} onChange={(paused) => setRule({ paused })} />
+                  </Row>
+                </Panel>
+              )}
+            </>
           )}
 
           {active === 'parts' && (
@@ -282,14 +417,14 @@ export function BotSettings() {
 
           {/* On a narrower screen the phone follows the settings. */}
           <div className="xl:hidden">
-            <Preview section={active} draft={draft} />
+            <Preview section={active} draft={draft} forward={forward} groupName={chosenGroup?.name ?? null} />
           </div>
         </div>
 
         {/* --- The group as it will read it --- */}
         <aside className="hidden xl:block">
           <div className="sticky top-4">
-            <Preview section={active} draft={draft} />
+            <Preview section={active} draft={draft} forward={forward} groupName={chosenGroup?.name ?? null} />
           </div>
         </aside>
       </div>
@@ -437,7 +572,7 @@ function WordsField({ value, onChange, disabled }: { value: string; onChange: (v
 // The phone: the group as it will read it
 // ---------------------------------------------------------------------------
 
-function Preview({ section, draft }: { section: SectionKey; draft: Settings }) {
+function Preview({ section, draft, forward, groupName }: { section: SectionKey; draft: Settings; forward: Forward; groupName: string | null }) {
   const scene = (() => {
     if (section === 'request') {
       const photos = draft.reply ? (draft.receipts === 'none' ? 0 : draft.receipts === 'first' ? 1 : 2) : 0;
@@ -450,10 +585,10 @@ function Preview({ section, draft }: { section: SectionKey; draft: Settings }) {
     }
     if (section === 'forward') {
       return {
-        group: 'مجموعة التنفيذ',
+        group: groupName ?? 'مجموعة التنفيذ',
         members: 'المنفّذ، البوت',
-        transfer: { from: 'البوت', time: '12:25', mark: draft.forward.marks ? '✅' : null, ours: true },
-        reply: draft.forward.reply ? { photos: draft.forward.withReceipt ? 1 : 0, text: fill(draft.forward.words), time: '12:31' } : null,
+        transfer: { from: 'البوت', time: '12:25', mark: forward.marks ? '✅' : null, ours: true },
+        reply: forward.reply ? { photos: forward.withReceipt ? 1 : 0, text: fill(forward.words), time: '12:31' } : null,
       };
     }
     if (section === 'parts') {
@@ -618,5 +753,116 @@ function ReceiptImage({ second }: { second?: boolean }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The executing groups to choose from: every group first, then each, searchable when there are many. */
+function GroupPicker({
+  groups,
+  chosen,
+  onChoose,
+  query,
+  onQuery,
+  ownWay,
+  paused,
+}: {
+  groups: ExecGroup[];
+  chosen: string | null;
+  onChoose: (id: string | null) => void;
+  query: string;
+  onQuery: (value: string) => void;
+  ownWay: (id: string) => boolean;
+  paused: (id: string) => boolean;
+}) {
+  const shown = groups.filter((group) => !query.trim() || group.name.includes(query.trim()));
+  return (
+    <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-3">
+        <span className="text-sm font-black">اختر المجموعة</span>
+        <span className="text-xs text-content-tertiary">{groups.length} مجموعة تنفيذ</span>
+        {groups.length > 6 && (
+          <input
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+            placeholder="ابحث عن مجموعة…"
+            className="ms-auto h-8 w-48 rounded-lg bg-surface-sunken px-3 text-xs ring-1 ring-border-subtle focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        )}
+      </div>
+      <ul className="grid max-h-72 gap-1 overflow-y-auto p-2 sm:grid-cols-2">
+        <li>
+          <button
+            type="button"
+            onClick={() => onChoose(null)}
+            aria-pressed={chosen === null}
+            className={cn(
+              'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-start ring-1 transition',
+              chosen === null ? 'bg-primary-subtle ring-primary/40' : 'ring-transparent hover:bg-surface-sunken',
+            )}
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#0b3b6f] text-white">
+              <Users className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={cn('block truncate text-sm font-bold', chosen === null && 'text-primary-text')}>كل المجموعات</span>
+              <span className="block text-[11px] text-content-tertiary">الإعداد العام</span>
+            </span>
+          </button>
+        </li>
+        {shown.map((group) => (
+          <li key={group.id}>
+            <button
+              type="button"
+              onClick={() => onChoose(group.id)}
+              aria-pressed={chosen === group.id}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-start ring-1 transition',
+                chosen === group.id ? 'bg-primary-subtle ring-primary/40' : 'ring-transparent hover:bg-surface-sunken',
+              )}
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-sunken text-xs font-black text-content-secondary">
+                {group.name.trim().slice(0, 2)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={cn('block truncate text-sm font-bold', chosen === group.id && 'text-primary-text')}>{group.name}</span>
+                <span className="flex flex-wrap gap-1 text-[10px]">
+                  {ownWay(group.id) ? (
+                    <span className="rounded bg-primary-subtle px-1 font-bold text-primary-text">إعداد خاص</span>
+                  ) : (
+                    <span className="text-content-tertiary">يتبع العام</span>
+                  )}
+                  {paused(group.id) && <span className="rounded bg-surface-sunken px-1 font-bold text-content-tertiary">المراقب متوقف</span>}
+                  {group.rule.askAfter !== null && !paused(group.id) && <span className="rounded bg-warning-subtle px-1 font-bold text-warning-text">يسأل بعد {group.rule.askAfter} د</span>}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Minutes, or empty for never by itself. */
+function Minutes({ value, onChange, disabled }: { value: number | null; onChange: (value: number | null) => void; disabled?: boolean }) {
+  const [text, setText] = useState(value?.toString() ?? '');
+  useEffect(() => setText(value?.toString() ?? ''), [value]);
+  return (
+    <span className={cn('relative inline-block', disabled && 'opacity-50')}>
+      <input
+        inputMode="numeric"
+        value={text}
+        disabled={disabled}
+        placeholder="—"
+        onChange={(event) => {
+          const raw = event.target.value.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+          setText(raw);
+          const number = Number(raw);
+          onChange(raw.trim() && Number.isFinite(number) && number >= 1 ? Math.min(1440, Math.round(number)) : null);
+        }}
+        className="h-9 w-32 rounded-lg bg-surface pe-14 ps-3 text-sm font-bold tabular-nums ring-1 ring-border-subtle focus:outline-none focus:ring-2 focus:ring-primary"
+      />
+      <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs text-content-tertiary">دقيقة</span>
+    </span>
   );
 }
