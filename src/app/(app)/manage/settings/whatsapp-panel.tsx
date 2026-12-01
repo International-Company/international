@@ -16,6 +16,7 @@ import { Field, Textarea } from '@/ui/form';
 import { GroupPicker } from './group-picker';
 import { ForwardRules } from './forward-rules';
 import { TiktokRecipients } from './tiktok-recipients';
+import { UnsentDeals } from './unsent-deals';
 
 /**
  * The office's WhatsApp number: linked by scanning a QR from the phone, then
@@ -230,6 +231,9 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
           label={t('whatsapp.connecting')}
         />
       )}
+
+      {/* --- Deals recorded while it was down, not yet sent ------------------- */}
+      {link.status === 'CONNECTED' && <UnsentDeals canManage={canManage} />}
 
       {/* --- The QR, with the steps on the phone ------------------------------ */}
       {link.status === 'WAITING_QR' && link.qrImage && (

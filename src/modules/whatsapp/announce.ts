@@ -665,38 +665,7 @@ export function registerWhatsappSubscribers(): void {
 
   on('transaction.posted', 'whatsapp-announce-deal', async ({ transactionId, unannounced }) => {
     if (unannounced) return;
-    await announceDeal(transactionId, {
-      target,
-      // The deal in full when the office asks for it; the transfers group's copy keeps its plain lines.
-      load: async (id) => {
-        const message = await shareable(id, 'ar');
-        return message.detailText ? { ...message, text: message.detailText } : message;
-      },
-      send: sendText,
-      photos: dealPhotos,
-      sendPhoto: (jid, photo, caption, quoted) =>
-        sendImage(jid, Buffer.from(photo.data), caption, quoted, photo.mimeType),
-      remember: async (id, chat, messageId) => {
-        await prisma.transaction.update({
-          where: { id },
-          data: { announcedChat: chat, announcedMessageId: messageId },
-        });
-      },
-    });
-    await copyNumberAndSum(transactionId, {
-      target: copyTarget,
-      load: (id) => shareable(id, 'ar'),
-      send: sendText,
-      photos: dealPhotos,
-      sendPhoto: (jid, photo, caption, quoted) =>
-        sendImage(jid, Buffer.from(photo.data), caption, quoted, photo.mimeType),
-      remember: async (id, chat, messageId) => {
-        await prisma.transaction.update({
-          where: { id },
-          data: { copyChat: chat, copyMessageId: messageId },
-        });
-      },
-    });
+    await sendDealMessages(transactionId);
   });
 
   // A photo added after the deal went out: the group gets it, saying which deal.
@@ -1080,4 +1049,146 @@ export function registerWhatsappSubscribers(): void {
       }
     },
   );
+}
+
+/**
+ * A deal's messages to its groups: the deal itself, and its number and sum to
+ * the copy group. Sent late — by hand, after WhatsApp was down — each opens
+ * with when the deal was recorded, so the group does not take it for a new one.
+ */
+async function sendDealMessages(transactionId: string, late?: { at: Date; main: boolean; copy: boolean }) {
+  const lateLine = late
+    ? `⏱️ أُرسلت متأخرة — سُجّلت الساعة ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hebron', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(late.at)}`
+    : null;
+  const marked = <T extends Shareable>(message: T): T => (lateLine ? { ...message, text: `${lateLine}\n${message.text}` } : message);
+  if (!late || late.main) {
+    await announceDeal(transactionId, {
+      target,
+      // The deal in full when the office asks for it; the transfers group's copy keeps its plain lines.
+      load: async (id) => {
+        const message = await shareable(id, 'ar');
+        return marked(message.detailText ? { ...message, text: message.detailText } : message);
+      },
+      send: sendText,
+      photos: dealPhotos,
+      sendPhoto: (jid, photo, caption, quoted) =>
+        sendImage(jid, Buffer.from(photo.data), caption, quoted, photo.mimeType),
+      remember: async (id, chat, messageId) => {
+        await prisma.transaction.update({
+          where: { id },
+          data: { announcedChat: chat, announcedMessageId: messageId },
+        });
+      },
+    });
+  }
+  if (!late || late.copy) {
+    await copyNumberAndSum(transactionId, {
+      target: copyTarget,
+      load: async (id) => marked(await shareable(id, 'ar')),
+      send: sendText,
+      photos: dealPhotos,
+      sendPhoto: (jid, photo, caption, quoted) =>
+        sendImage(jid, Buffer.from(photo.data), caption, quoted, photo.mimeType),
+      remember: async (id, chat, messageId) => {
+        await prisma.transaction.update({
+          where: { id },
+          data: { copyChat: chat, copyMessageId: messageId },
+        });
+      },
+    });
+  }
+}
+
+export interface UnsentDeal {
+  id: string;
+  reference: string;
+  kind: string;
+  createdAt: string;
+  teller: string | null;
+  gave: string;
+  took: string;
+  /** The group it should have gone to, by name where known. */
+  group: string;
+}
+
+/** The names the office gave its groups, by id. */
+async function groupNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const mainId = (await settings.getString('whatsapp.groupId')).trim();
+  if (mainId) names.set(mainId, (await settings.getString('whatsapp.groupName')).trim() || mainId);
+  for (const route of Object.values(parseRoutes(await settings.getString('whatsapp.groupRoutes')))) {
+    if (route?.id) names.set(route.id, route.name || route.id);
+  }
+  return names;
+}
+
+/**
+ * Deals of the last days whose message never reached their group — recorded
+ * while WhatsApp was down, so skipped then. Only deals the office announces,
+ * and still standing: one deleted since is not sent.
+ */
+export async function unsentDeals(hours = 72): Promise<UnsentDeal[]> {
+  const deals = await prisma.transaction.findMany({
+    where: {
+      createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
+      status: { in: ['POSTED', 'PENDING_TRANSFER'] },
+      reversalOfId: null,
+      unannounced: false,
+      announcedMessageId: null,
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 500,
+    select: {
+      id: true,
+      reference: true,
+      type: true,
+      createdAt: true,
+      fromAmount: true,
+      fromCurrency: true,
+      toAmount: true,
+      toCurrency: true,
+      payoutBankAmount: true,
+      intakeBrokerAmount: true,
+      createdBy: { select: { fullNameAr: true } },
+    },
+  });
+  const routes = parseRoutes(await settings.getString('whatsapp.groupRoutes'));
+  const main = (await settings.getString('whatsapp.groupId')).trim();
+  const names = await groupNames();
+  return deals
+    .filter((deal) => announced({ type: deal.type, bankPayout: deal.payoutBankAmount > 0n, bankIntake: deal.intakeBrokerAmount > 0n }))
+    .map((deal) => ({ deal, group: groupFor(deal.type, routes, main) }))
+    .filter(({ group }) => Boolean(group))
+    .map(({ deal, group }) => ({
+      id: deal.id,
+      reference: deal.reference,
+      kind: kindLabel(deal.type),
+      createdAt: deal.createdAt.toISOString(),
+      teller: deal.createdBy?.fullNameAr ?? null,
+      gave: `${figure(deal.fromAmount)} ${deal.fromCurrency}`,
+      took: `${figure(deal.toAmount)} ${deal.toCurrency}`,
+      group: names.get(group) ?? group,
+    }));
+}
+
+/** One deal sent at a time, so a double press never sends it twice. */
+const resending = new Set<string>();
+
+/** A deal never sent, sent now to its group (and its copy group), marked late. */
+export async function resendDeal(transactionId: string): Promise<'SENT' | 'ALREADY' | 'GONE' | 'FAILED'> {
+  if (resending.has(transactionId)) return 'ALREADY';
+  resending.add(transactionId);
+  try {
+    const deal = await prisma.transaction.findUnique({
+      where: { id: transactionId },
+      select: { status: true, unannounced: true, announcedMessageId: true, copyMessageId: true, createdAt: true },
+    });
+    if (!deal || deal.status === 'REVERSED' || deal.unannounced) return 'GONE';
+    if (deal.announcedMessageId) return 'ALREADY';
+    await sendDealMessages(transactionId, { at: deal.createdAt, main: true, copy: !deal.copyMessageId });
+    const after = await prisma.transaction.findUnique({ where: { id: transactionId }, select: { announcedMessageId: true } });
+    return after?.announcedMessageId ? 'SENT' : 'FAILED';
+  } finally {
+    resending.delete(transactionId);
+  }
 }
