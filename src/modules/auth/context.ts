@@ -177,7 +177,8 @@ export async function requirePagePermission(
 export async function requirePageAnyPermission(
   ...permissions: string[]
 ): Promise<ResolvedSession> {
-  const session = await requireActiveSession();
+  // Signed out (a session ended overnight, a restart): sent to sign in, not shown an error.
+  const session = await pageSession();
   if (!permissions.some((p) => session.user.permissions.includes(p))) {
     redirect(`/no-access?need=${encodeURIComponent(permissions[0] ?? '')}`);
   }
