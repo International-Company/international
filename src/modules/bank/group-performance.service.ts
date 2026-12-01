@@ -26,7 +26,7 @@ export interface GroupPerformance {
   waitingSums: { currency: string; amount: string }[];
 }
 
-interface Resolved {
+export interface Resolved {
   key: string;
   amount: bigint;
   currency: string;
@@ -35,7 +35,7 @@ interface Resolved {
 }
 
 /** The transfers behind these messages, found in three reads rather than one a message. */
-async function resolve(places: { chat: string; waId: string }[]): Promise<Map<string, Resolved>> {
+export async function resolve(places: { chat: string; waId: string }[]): Promise<Map<string, Resolved>> {
   const found = new Map<string, Resolved>();
   if (places.length === 0) return found;
   const key = (chat: string | null, waId: string | null) => `${chat}|${waId}`;

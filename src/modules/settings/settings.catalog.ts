@@ -145,6 +145,13 @@ export const SETTINGS: SettingDefinition[] = [
   },
   {
     // The groups that carry the transfers out: chosen on the «بنك» page, offered first when passing one on.
+    // What the watcher of each executing group does: when to ask, when to tell, whether to answer refusals there.
+    key: 'bank.groupWatch', category: 'operations', type: 'json', defaultValue: {},
+    labelEn: 'Watcher of the executing groups', labelAr: 'مراقب مجموعات التنفيذ',
+    descriptionEn: 'Set on the Bank page.', descriptionAr: 'يُضبط من صفحة «بنك».',
+    hidden: true,
+  },
+  {
     key: 'bank.executorGroups', category: 'operations', type: 'json', defaultValue: [],
     labelEn: 'Groups that carry out bank transfers', labelAr: 'مجموعات التنفيذ البنكي',
     descriptionEn: 'Chosen on the Bank page.', descriptionAr: 'تُختار من صفحة «بنك».',

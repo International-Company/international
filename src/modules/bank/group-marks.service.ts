@@ -525,6 +525,21 @@ async function keepRejected(
         senderName: sighting.name?.trim() || (sighting.phone ? `+${sighting.phone.split('@')[0]}` : null),
       },
     });
+    // Answered in the group, where the office asked for it: why, never whose or which account.
+    void (async () => {
+      const { ruleFor, REFUSAL_WORDS } = await import('./group-watch.service');
+      const rule = await ruleFor(sighting.chat);
+      if (!rule.replyInGroup || rule.paused) return;
+      const words = REFUSAL_WORDS[why.verdict];
+      if (!words) return;
+      const { answerInGroup } = await import('@/modules/whatsapp/whatsapp.service');
+      await answerInGroup(
+        sighting.chat,
+        { id: sighting.waId, author: sighting.author ?? null, text: '' },
+        { text: `⚠️ لم يُقبل هذا الإشعار: ${words}. أرسلوا الإشعار الصحيح ردّاً على الحركة.` },
+      );
+    })().catch((error) => log.warn('Could not answer a refused receipt in its group', { error }));
+
     // The ones not already alerted: the desk told in the bell, never in the group.
     if (why.verdict === 'FAILED' || why.verdict === 'NOT_A_RECEIPT') {
       const notifications = await import('@/modules/notifications/notifications.service');

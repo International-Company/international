@@ -58,6 +58,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 300,
   },
   {
+    key: 'bank-group-watch',
+    nameEn: 'Follow up slow transfers in the executing groups',
+    nameAr: 'متابعة الحركات المتأخرة في مجموعات التنفيذ',
+    jobName: 'bank.groupWatch',
+    intervalSeconds: 60,
+  },
+  {
     key: 'automatic-backup',
     nameEn: 'Automatic backup',
     nameAr: 'نسخ احتياطي تلقائي',

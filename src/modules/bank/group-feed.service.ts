@@ -782,7 +782,31 @@ export async function unforward(messageId: string, deleteCopies: boolean, actor:
 }
 
 /** What the bot writes under a forwarded transfer to ask after it. */
-const INQUIRY = '❓ استعلام: هل تم تنفيذ هذا التحويل؟';
+export const INQUIRY = '❓ استعلام: هل تم تنفيذ هذا التحويل؟';
+
+/**
+ * One copy of a transfer asked after, in the group it was passed on to: the
+ * bot answers the copy and marks it ❓, and the forward keeps when and by whom.
+ */
+export async function askForward(
+  entry: { id: string; targetChat: string; targetWaId: string | null; auto: boolean; byUserId: string | null; reactor: string | null },
+  name: string,
+  text: string = INQUIRY,
+): Promise<void> {
+  const chat = entry.targetChat;
+  const waId = entry.targetWaId;
+  if (!waId) throw errors.precondition('It was not passed on to any group', 'errors.notForwarded');
+  // The office's own copy is answered as its own; one a person forwarded, quoting them.
+  const copy = await prisma.groupMessage.findUnique({ where: { chat_waId: { chat, waId } } });
+  const ours = copy ? copy.fromMe : Boolean(entry.auto || entry.byUserId) && !entry.reactor;
+  if (ours) {
+    await replyToSent(chat, waId, text);
+    await reactOn(chat, { id: waId, fromMe: true, author: null }, '❓').catch(() => undefined);
+  } else {
+    await answerInGroup(chat, { id: waId, author: copy?.senderJid ?? null, text: copy?.text ?? '' }, { text }, '❓');
+  }
+  await prisma.groupForward.update({ where: { id: entry.id }, data: { inquiredAt: new Date(), inquiredBy: name } });
+}
 
 /**
  * A forwarded transfer asked after: in each group it was passed on to, the bot
@@ -806,20 +830,9 @@ export async function inquire(messageId: string, actor: Actor & { name: string }
     (await prisma.user.findUnique({ where: { id: actor.id }, select: { fullNameAr: true } }))?.fullNameAr || actor.name;
   const asked: string[] = [];
   for (const entry of latest) {
-    const chat = entry.targetChat;
-    const waId = entry.targetWaId!;
     try {
-      // The office's own copy is answered as its own; one a person forwarded, quoting them.
-      const copy = await prisma.groupMessage.findUnique({ where: { chat_waId: { chat, waId } } });
-      const ours = copy ? copy.fromMe : Boolean(entry.auto || entry.byUserId) && !entry.reactor;
-      if (ours) {
-        await replyToSent(chat, waId, text);
-        await reactOn(chat, { id: waId, fromMe: true, author: null }, '❓').catch(() => undefined);
-      } else {
-        await answerInGroup(chat, { id: waId, author: copy?.senderJid ?? null, text: copy?.text ?? '' }, { text }, '❓');
-      }
-      await prisma.groupForward.update({ where: { id: entry.id }, data: { inquiredAt: new Date(), inquiredBy: name } });
-      asked.push(entry.targetName ?? chat);
+      await askForward(entry, name, text);
+      asked.push(entry.targetName ?? entry.targetChat);
     } catch (error) {
       log.warn('Could not ask after a forwarded transfer', { error });
     }

@@ -91,6 +91,11 @@ function registerJobHandlers(): void {
     await checkLateTransfers();
   });
 
+  registerJob('bank.groupWatch', async () => {
+    const { followUp } = await import('@/modules/bank/group-watch.service');
+    await followUp();
+  });
+
   registerJob('drawers.verify', async () => {
     const result = await drawers.verifyBalances();
 

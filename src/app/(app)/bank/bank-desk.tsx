@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Ban, BarChart3, Images, MessagesSquare, Workflow, X } from 'lucide-react';
+import { Activity, Ban, BarChart3, Eye, Images, MessagesSquare, Workflow, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { cn } from '@/ui/utils';
 import { BankTable } from './bank-table';
 import { LateRequests } from './late-requests';
+import { GroupWatch } from './group-watch';
 import { GroupFeed } from './group-feed';
 import { TransferDetail } from './transfer-detail';
 import { ForwardSheet, type Group } from './forward-panel';
@@ -27,10 +28,13 @@ import { keyOf, type Line } from './desk-types';
  */
 export function BankDesk({ canSendReport = false }: { canSendReport?: boolean }) {
   const { t } = useLocale();
-  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'cancelled' | 'performance' | 'receipts'>('work');
+  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'monitor' | 'cancelled' | 'performance' | 'receipts'>('work');
   // Opened on a tab by the link: the evening report's opens the groups' performance.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'performance') setMode('performance');
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    if (asked === 'performance') setMode('performance');
+    // A late transfer's alert opens the watcher.
+    if (asked === 'monitor') setMode('monitor');
   }, []);
   /** What is left of a transfer, being sent: with its receipt, or settled by hand. */
   const [executing, setExecuting] = useState<Line | null>(null);
@@ -118,6 +122,7 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
             { key: 'work', icon: <Workflow className="size-4" />, label: t('bankDesk.workTab') },
             { key: 'track', icon: <Activity className="size-4" />, label: t('bankTrack.tab') },
             { key: 'watch', icon: <MessagesSquare className="size-4" />, label: t('bankDesk.watchTab') },
+            { key: 'monitor', icon: <Eye className="size-4" />, label: 'مراقب التنفيذ' },
             { key: 'cancelled', icon: <Ban className="size-4" />, label: t('bankCancelled.tab') },
             { key: 'receipts', icon: <Images className="size-4" />, label: t('bankArchive.tab') },
             { key: 'performance', icon: <BarChart3 className="size-4" />, label: t('groupPerf.tab') },
@@ -142,7 +147,9 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
         ))}
       </div>
 
-      {mode === 'receipts' ? (
+      {mode === 'monitor' ? (
+        <GroupWatch />
+      ) : mode === 'receipts' ? (
         <ReceiptsArchive />
       ) : mode === 'performance' ? (
         <PerformanceView canSend={canSendReport} />
