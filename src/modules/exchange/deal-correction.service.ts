@@ -1,0 +1,186 @@
+import 'server-only';
+import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
+import { errors } from '@/core/errors/app-error';
+import { emitAsync } from '@/core/events/bus';
+import { createLogger } from '@/core/logger/logger';
+import { toDecimalString } from '@/core/money/money';
+import * as audit from '@/modules/audit/audit.service';
+import { quoteExchange, type RateChannel } from './rates.service';
+import { record, reverse, type Actor, type RecordedTransaction } from './transaction.service';
+import type { TransactionType } from './transaction-types';
+import { dividePayout, payoutFor, priceIsSane, profitAtSameMid } from './deal-correction';
+
+const log = createLogger('exchange:correction');
+
+/** The deals whose figures can be put right this way. */
+export const CORRECTABLE = ['USDT_RECEIVE'] as const;
+
+export interface CorrectionInput {
+  /** The money paid out: the same, or another. */
+  toCurrency: string;
+  /** The price per coin; at the deal's own when the money is the same. */
+  rate: bigint;
+  /** The coins, when not fixed by a transfer that arrived on the chain. */
+  fromAmount?: bigint;
+}
+
+/** What a correction would come to, and whether the coins may change: for the form, before anything moves. */
+export async function correctionFacts(id: string, db: DbClient = prisma) {
+  const deal = await db.transaction.findUnique({ where: { id } });
+  if (!deal) throw errors.notFound('Transaction', id);
+  const linked = await coinsFixed(id, db);
+  return {
+    reference: deal.reference,
+    type: deal.type,
+    fromCurrency: deal.fromCurrency,
+    fromAmount: deal.fromAmount,
+    toCurrency: deal.toCurrency,
+    toAmount: deal.toAmount,
+    rate: deal.rate,
+    coinsFixed: linked,
+    refusal: refusalOf(deal),
+  };
+}
+
+function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null }): string | null {
+  if (!(CORRECTABLE as readonly string[]).includes(deal.type)) return 'errors.correctNotHere';
+  if (deal.reversalOfId) return 'errors.cannotReverseReversal';
+  if (deal.status !== 'POSTED' && deal.status !== 'PENDING_TRANSFER') return 'errors.notPosted';
+  // Once the bank has sent it, the money has left: putting the figure right here would say it is still owed.
+  if (deal.transferConfirmedAt) return 'errors.ownReverseSent';
+  return null;
+}
+
+/** The coins came from a transfer on the chain: what arrived is what arrived. */
+async function coinsFixed(id: string, db: DbClient): Promise<boolean> {
+  const [chain, request] = await Promise.all([
+    db.chainTransaction.findFirst({ where: { OR: [{ linkedTransactionId: id }, { mergedTransactionId: id }] }, select: { id: true } }),
+    db.usdtDepositRequest.findFirst({ where: { transactionId: id }, select: { id: true } }),
+  ]);
+  return Boolean(chain || request);
+}
+
+/**
+ * A deal's payout put right — its money, its price, and the coins when they
+ * were typed — the manager's call alone.
+ *
+ * Done as the two things the system already trusts, a reversal and a
+ * recording, together or not at all, as `moveToTeller` does: the old deal's
+ * drawers are put back and the new one moves them at its own figures, on the
+ * same teller's account. The transfer on the chain and the counter's request
+ * follow the new deal. Afterwards the group and the desk are told exactly what
+ * they are told when the manager reverses a deal and records it again by hand:
+ * the old one deleted, the new one to carry out.
+ */
+export async function correctDeal(id: string, input: CorrectionInput, actor: Actor, db: DbClient = prisma): Promise<RecordedTransaction> {
+  if (!actor.permissions.includes('exchange.transaction.reverse')) {
+    throw errors.forbidden('exchange.transaction.reverse');
+  }
+  const toCurrency = input.toCurrency.trim().toUpperCase();
+
+  const done = await withTransaction(async (tx) => {
+    const original = await tx.transaction.findUnique({ where: { id } });
+    if (!original) throw errors.notFound('Transaction', id);
+    const refusal = refusalOf(original);
+    if (refusal) throw errors.precondition(`This deal cannot be corrected: ${refusal}`, refusal);
+
+    const fixed = await coinsFixed(id, tx);
+    const coins = input.fromAmount ?? original.fromAmount;
+    if (coins <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+    if (fixed && coins !== original.fromAmount) {
+      throw errors.precondition('The coins are what arrived on the chain', 'errors.correctCoinsFixed');
+    }
+
+    const currency = await tx.currency.findUnique({ where: { code: toCurrency }, select: { decimals: true, isActive: true } });
+    if (!currency || !currency.isActive) throw errors.notFound('Currency', toCurrency);
+    if (toCurrency === original.fromCurrency) {
+      throw errors.precondition('Both sides are the same currency', 'errors.sameCurrencyPair');
+    }
+
+    const sameMoney = toCurrency === original.toCurrency;
+    const was = { cash: original.payoutCashAmount, bank: original.payoutBankAmount };
+    const channel: RateChannel = was.bank > 0n && was.cash === 0n ? 'BROKER' : 'CASH';
+    // The price is checked against the deal's own, or the board's for another money.
+    const board = sameMoney ? null : await quoteExchange(original.fromCurrency, toCurrency, coins, channel, tx).catch(() => null);
+    if (!priceIsSane(input.rate, sameMoney ? original.rate : (board?.rate ?? null))) {
+      throw errors.precondition('That price is too far from the deal’s', 'errors.correctPriceFar');
+    }
+
+    const paid = payoutFor(coins, input.rate, currency.decimals);
+    if (paid <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+    if (sameMoney && coins === original.fromAmount && paid === original.toAmount) {
+      throw errors.precondition('Nothing to correct', 'errors.correctNothing');
+    }
+    const profit = sameMoney
+      ? profitAtSameMid({ fromAmount: original.fromAmount, toAmount: original.toAmount, profit: original.profitAmount }, coins, paid)
+      : board
+        ? board.toAmount + board.profit - paid
+        : 0n;
+
+    const before = `${toDecimalString(original.fromAmount, 2)} ${original.fromCurrency} ← ${toDecimalString(original.toAmount, 2)} ${original.toCurrency}`;
+    const after = `${toDecimalString(coins, 2)} ${original.fromCurrency} ← ${toDecimalString(paid, 2)} ${toCurrency}`;
+    const reason = `تصحيح المبلغ: ${before} إلى ${after}`;
+    const reversed = await reverse(id, reason, actor, tx, { quiet: true });
+
+    const payout = dividePayout(paid, was, currency.decimals);
+    const posted = await record(
+      {
+        type: original.type as TransactionType,
+        branchId: original.branchId,
+        fromCurrency: original.fromCurrency,
+        fromAmount: coins,
+        toCurrency,
+        toAmount: paid,
+        intake: { cash: original.intakeCashAmount, broker: original.intakeBrokerAmount },
+        intakeChannel: original.intakeBankChannel,
+        payout,
+        payoutChannel: original.payoutBankChannel,
+        payoutAccount: original.payoutAccount,
+        rate: input.rate,
+        rateId: sameMoney && input.rate === original.rate ? original.rateId : null,
+        profitAmount: profit,
+        customerId: original.customerId,
+        counterpartyName: original.counterpartyName,
+        counterpartyPhone: original.counterpartyPhone,
+        mergedParts: original.mergedParts,
+        notes: [original.notes, `مصحّحة من ${original.reference}`].filter(Boolean).join(' — '),
+      },
+      actor,
+      tx,
+      { createdBy: original.createdById, quiet: true },
+    );
+
+    // What arrived on the chain, and the request it settled, follow the deal.
+    await tx.chainTransaction.updateMany({ where: { linkedTransactionId: id }, data: { linkedTransactionId: posted.id } });
+    await tx.chainTransaction.updateMany({ where: { mergedTransactionId: id }, data: { mergedTransactionId: posted.id } });
+    await tx.usdtDepositRequest.updateMany({ where: { transactionId: id }, data: { transactionId: posted.id } });
+
+    await audit.record(
+      {
+        action: 'UPDATE',
+        module: 'exchange',
+        entityType: 'Transaction',
+        entityId: posted.id,
+        summaryEn: `Corrected ${original.reference} as ${posted.reference}: ${before} to ${after}`,
+        summaryAr: `تصحيح العملية ${original.reference} بالرقم ${posted.reference}: ${before} إلى ${after}`,
+        actor,
+        before: { reference: original.reference, fromAmount: original.fromAmount.toString(), toAmount: original.toAmount.toString(), toCurrency: original.toCurrency, rate: original.rate.toString() },
+        after: { reference: posted.reference, fromAmount: coins.toString(), toAmount: paid.toString(), toCurrency, rate: input.rate.toString() },
+      },
+      tx,
+    );
+
+    return { posted, reversalId: reversed.reversalId, type: original.type, from: original.reference };
+  }, db);
+
+  // Told now that both are written: as a reversal and a recording by hand are.
+  emitAsync('transaction.reversed', { transactionId: id, reversalId: done.reversalId, actorId: actor.id });
+  emitAsync('transaction.posted', {
+    transactionId: done.posted.id,
+    reference: done.posted.reference,
+    type: done.type as TransactionType,
+    actorId: actor.id,
+  });
+  log.info('Deal corrected', { from: done.from, to: done.posted.reference });
+  return done.posted;
+}

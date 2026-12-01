@@ -172,7 +172,8 @@ async function keep(
         select: { id: true },
       })
     : null;
-  await prisma.tellerChatMessage.create({
+  const kept = await prisma.tellerChatMessage.create({
+    select: { id: true },
     data: {
       chatId: row.id,
       fromMe,
@@ -204,6 +205,16 @@ async function keep(
   if (!group && !fromMe && text.trim()) {
     void import('./transfer-status')
       .then(({ answerStatus }) => answerStatus(ownerId, row.id, phone, text))
+      .catch(() => undefined);
+  }
+  // A remittance notice sent on a number the office chose: taken in by itself; nothing on any other.
+  if (!group && !fromMe && extra.mediaId && extra.mediaKind === 'image') {
+    void import('./remittance-intake.service')
+      .then(({ intakePhoto }) => intakePhoto({ ownerId, chatId: row.id, messageId: kept.id, imageId: extra.mediaId!, caption: text }))
+      .catch(() => undefined);
+  } else if (!group && !fromMe && text.trim()) {
+    void import('./remittance-intake.service')
+      .then(({ intakeAnswer }) => intakeAnswer({ ownerId, chatId: row.id, text }))
       .catch(() => undefined);
   }
   return row.id;

@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Camera,
   Check,
+  Coins,
   Landmark,
   Pencil,
   Printer,
@@ -26,6 +27,7 @@ import { DateText, Money, Rate, StatusBadge } from '@/ui/display';
 import { PartsBar } from '../../../bank/parts';
 import { cn } from '@/ui/utils';
 import { shrinkPhoto } from '@/ui/proof-photo';
+import { CorrectDeal } from './correct-deal';
 
 /**
  * One transaction, and what it did to the drawers.
@@ -151,6 +153,10 @@ export function TransactionDetail({
     ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP', 'USDT_RECEIVE'].includes(transaction.type) &&
     !transaction.transferConfirmedAt &&
     others.length > 0;
+
+  // The amount and money put right: the manager, on USDT taken in and not yet sent by the bank.
+  const [correcting, setCorrecting] = useState(false);
+  const canCorrect = canReverse && transaction.type === 'USDT_RECEIVE' && !transaction.transferConfirmedAt;
 
   const [addingProof, setAddingProof] = useState(false);
   const isSale = transaction.type === 'USDT_SALE';
@@ -649,6 +655,11 @@ export function TransactionDetail({
                   {t('transactions.changeIntake')}
                 </Button>
               )}
+              {canCorrect && (
+                <Button variant="secondary" fullWidth icon={<Coins />} onClick={() => setCorrecting(true)}>
+                  تصحيح المبلغ والعملة
+                </Button>
+              )}
               {canMove && (
                 <Button
                   variant="secondary"
@@ -849,6 +860,8 @@ export function TransactionDetail({
           required
         />
       </ConfirmDialog>
+
+      {canCorrect && <CorrectDeal id={transaction.id} open={correcting} onClose={() => setCorrecting(false)} />}
 
       {/* --- A deal recorded on the wrong account ------------------------ */}
       <ConfirmDialog

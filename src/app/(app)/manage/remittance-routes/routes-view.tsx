@@ -10,6 +10,7 @@ import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { Field, Input, Select } from '@/ui/form';
 import { networkLabel } from '../inbox/notice-panel';
 import { ImportRoutes } from './import-routes';
+import { IntakePanel } from './intake-panel';
 
 type Direction = 'IN' | 'OUT' | 'BOTH';
 
@@ -169,6 +170,7 @@ export function RoutesView({ networks, countries }: { networks: string[]; countr
           {t('remitRoutes.add')}
         </Button>
       </div>
+      <IntakePanel />
       <ImportRoutes open={importing} onClose={() => setImporting(false)} groups={groups ?? []} onDone={load} />
 
       {routes === null ? (
