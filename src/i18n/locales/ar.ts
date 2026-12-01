@@ -4147,7 +4147,7 @@ const ar: Dictionary = {
     importUnread: 'تعذّرت قراءة الملف — جرّب ملفاً أوضح أو صورة للقائمة',
     correctNotHere: 'تصحيح المبلغ متاح لحركات استلام USDT فقط',
     correctCoinsFixed: 'مبلغ الـ USDT هو ما وصل على الشبكة ولا يُغيَّر — غيّر عملة الصرف أو السعر فقط',
-    correctPriceFar: 'السعر بعيد جداً عن سعر الحركة أو سعر اللوحة — تأكد منه',
+    correctPriceFar: 'السعر الناتج {price} بعيد جداً عن السعر المرجعي {against} — تأكد من المبلغ والعملة',
     correctNothing: 'لم يتغير شيء في المبلغ أو العملة',
     whatsappNoGroup: 'اختر مجموعة الواتساب أولاً',
     whatsappWelcomeEmpty: 'اكتب الرسالة الترحيبية أولاً',

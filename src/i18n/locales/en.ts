@@ -4146,7 +4146,7 @@ const en = {
     importUnread: 'The file could not be read — try a clearer file or a photo of the list',
     correctNotHere: 'Only a USDT receipt can have its amount corrected',
     correctCoinsFixed: 'The USDT amount is what arrived on the chain and cannot change — change the payout money or the price only',
-    correctPriceFar: 'That price is too far from the deal’s or the board’s — check it',
+    correctPriceFar: 'The price {price} is too far from {against} (the deal’s, the board’s, or one dollar a coin into dollars) — check it',
     correctNothing: 'Nothing changed in the amount or the money',
     whatsappNoGroup: 'Choose the WhatsApp group first',
     whatsappWelcomeEmpty: 'Write the welcome message first',

@@ -3,7 +3,8 @@ import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { emitAsync } from '@/core/events/bus';
 import { createLogger } from '@/core/logger/logger';
-import { roundToDecimals, toDecimalString } from '@/core/money/money';
+import { MONEY_FACTOR, roundToDecimals, toDecimalString } from '@/core/money/money';
+import { isPercentPair } from '@/modules/usdt/percent-payout';
 import * as audit from '@/modules/audit/audit.service';
 import { quoteExchange, type RateChannel } from './rates.service';
 import { record, reverse, type Actor, type RecordedTransaction } from './transaction.service';
@@ -104,19 +105,23 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     const sameMoney = toCurrency === original.toCurrency;
     const was = { cash: original.payoutCashAmount, bank: original.payoutBankAmount };
     const channel: RateChannel = was.bank > 0n && was.cash === 0n ? 'BROKER' : 'CASH';
-    // The price is checked against the deal's own, or the board's for another money.
-    const board = sameMoney ? null : await quoteExchange(original.fromCurrency, toCurrency, coins, channel, tx).catch(() => null);
-    if (!priceIsSane(input.rate, sameMoney ? original.rate : (board?.rate ?? null))) {
-      throw errors.precondition('That price is too far from the deal’s', 'errors.correctPriceFar');
-    }
+    // USDT into dollars is a coin for a dollar less a percentage, never the board's: as at the counter.
+    const byPercent = isPercentPair(original.fromCurrency, toCurrency);
+    // The price is checked against the deal's own, one for one into dollars, or the board's for another money.
+    const board = sameMoney || byPercent ? null : await quoteExchange(original.fromCurrency, toCurrency, coins, channel, tx).catch(() => null);
+    const against = sameMoney ? original.rate : byPercent ? MONEY_FACTOR : (board?.rate ?? null);
+    const tooFar = (price: bigint) =>
+      errors.precondition('That price is too far from the deal’s', 'errors.correctPriceFar', {
+        price: toDecimalString(price, 4),
+        against: against ? toDecimalString(against, 4) : '—',
+      });
+    if (!priceIsSane(input.rate, against)) throw tooFar(input.rate);
 
     // The payout as typed, or the coins at the price; the price it comes to is what the deal records.
     const paid = input.toAmount !== undefined ? roundToDecimals(input.toAmount, currency.decimals) : payoutFor(coins, input.rate, currency.decimals);
     if (paid <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
     const applied = rateOf(coins, paid);
-    if (!priceIsSane(applied, sameMoney ? original.rate : (board?.rate ?? null))) {
-      throw errors.precondition('That amount is too far from the deal’s', 'errors.correctPriceFar');
-    }
+    if (!priceIsSane(applied, against)) throw tooFar(applied);
     const percent = input.percent?.trim().replace(/%/g, '');
     const percentNote = percent && Number(percent) !== 0 && Number.isFinite(Number(percent)) ? `النسبة: ${percent}%` : null;
     if (sameMoney && coins === original.fromAmount && paid === original.toAmount) {
@@ -124,9 +129,11 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     }
     const profit = sameMoney
       ? profitAtSameMid({ fromAmount: original.fromAmount, toAmount: original.toAmount, profit: original.profitAmount }, coins, paid)
-      : board
-        ? board.toAmount + board.profit - paid
-        : 0n;
+      : byPercent
+        ? coins - paid
+        : board
+          ? board.toAmount + board.profit - paid
+          : 0n;
 
     const before = `${toDecimalString(original.fromAmount, 2)} ${original.fromCurrency} ← ${toDecimalString(original.toAmount, 2)} ${original.toCurrency}`;
     const after = `${toDecimalString(coins, 2)} ${original.fromCurrency} ← ${toDecimalString(paid, 2)} ${toCurrency}`;
