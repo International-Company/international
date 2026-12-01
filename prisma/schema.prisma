@@ -2531,6 +2531,27 @@ model BotRemittanceRequest {
   @@map("bot_remittance_requests")
 }
 
+/// An agent's answer in their group, read by the AI: what it says of the
+/// remittance waiting there — confirmed, refused, asking for something, or a
+/// different sum. Shown beside the remittance; it decides nothing by itself.
+model AgentReplyReading {
+  id        String   @id @default(cuid())
+  /// The agent's message, kept in teller_chat_messages.
+  messageId String   @unique
+  noticeId  String?
+  /// CONFIRMED | REJECTED | NEEDS_INFO | AMOUNT_DIFF | OTHER
+  verdict   String
+  amount    BigInt?
+  currency  String?
+  /// What the agent asks for, in a few words, when they ask.
+  ask       String?
+  summary   String?
+  createdAt DateTime @default(now())
+
+  @@index([noticeId])
+  @@map("agent_reply_readings")
+}
+
 /// A group on a teller's own number that the teller chose to follow from the
 /// inbox. Only these of the number's groups are read: reading every group the
 /// number is in held up the whole server.

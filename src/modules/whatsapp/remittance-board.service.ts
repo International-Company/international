@@ -127,6 +127,12 @@ export async function remittanceBoard(
     select: { id: true, note: true },
     take: 5000,
   });
+  // What the AI read in each agent's latest answer, beside its remittance.
+  const readings = await prisma.agentReplyReading.findMany({
+    where: { noticeId: { in: rows.map((row) => row.id) } },
+    orderBy: { createdAt: 'desc' },
+    select: { noticeId: true, verdict: true, amount: true, currency: true, ask: true, summary: true, createdAt: true },
+  });
   const byNumber = new Map<string, string[]>();
   for (const entry of numbered) {
     const key = referenceKey(noteReference(entry.note));
@@ -300,6 +306,8 @@ export async function remittanceBoard(
       /** Taken in by the private number's bot, or from a teller's conversation. */
       source: row.chatId.startsWith('bot:') ? ('bot' as const) : ('teller' as const),
       /** Other notices of the last month with this one's remittance number. */
+      /** The agent's latest answer as the AI read it. */
+      reading: readings.find((entry) => entry.noticeId === row.id) ?? null,
       duplicates: row.status === 'DISMISSED' ? 0 : (byNumber.get(referenceKey(noteReference(row.note))) ?? []).filter((id) => id !== row.id).length,
       country: row.country,
       customerName: row.customerName,

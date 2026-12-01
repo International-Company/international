@@ -40,6 +40,7 @@ import { Marked } from '@/ui/marked';
 import { typedDigits, wordsMatch } from '@/lib/arabic-search';
 import { networkLabel } from '../inbox/notice-panel';
 import { PartsBar } from '../../bank/parts';
+import { readingTag, type Verdict } from '@/modules/whatsapp/agent-reading';
 
 type Stage = 'received' | 'sent' | 'answered' | 'decided' | 'remitted' | 'paid' | 'told';
 type State = 'new' | 'checking' | 'confirmed' | 'remitted' | 'done' | 'rejected' | 'stale' | 'dismissed';
@@ -58,6 +59,8 @@ interface Line {
   source: 'bot' | 'teller';
   /** Other notices of the last month with this remittance's number. */
   duplicates: number;
+  /** The agent's latest answer as the AI read it. */
+  reading: { verdict: Verdict; amount: string | null; currency: string | null; ask: string | null; summary: string | null } | null;
   country: string | null;
   customerName: string | null;
   customerPhone: string | null;
@@ -640,6 +643,21 @@ export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A
                         className="mt-1 max-w-[10rem]"
                       />
                     )}
+                  {/* What the agent said, as the AI read it: before anyone decides. */}
+                  {line.reading && !closed(line.state) && line.reading.verdict !== 'OTHER' && (() => {
+                    const tag = readingTag({ ...line.reading, amount: line.reading.amount ? BigInt(line.reading.amount) : null });
+                    return (
+                      <span
+                        title={line.reading.summary ?? undefined}
+                        className={cn(
+                          'mt-1 block max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-bold w-fit',
+                          tag.tone === 'success' ? 'bg-success-subtle text-success-text' : tag.tone === 'danger' ? 'bg-danger-subtle text-danger-text' : 'bg-warning-subtle text-warning-text',
+                        )}
+                      >
+                        {tag.text}
+                      </span>
+                    );
+                  })()}
                   </span>
                   {/* The track: each step lit once it is done, the one it waits on pulsing. */}
                   <span className="flex items-center" aria-label={t(`remitBoard.state.${line.state}`)}>

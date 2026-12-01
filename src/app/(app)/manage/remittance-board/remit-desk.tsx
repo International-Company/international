@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, Bot, Workflow } from 'lucide-react';
+import { Activity, Bot, MessagesSquare, Workflow } from 'lucide-react';
 import { cn } from '@/ui/utils';
 import { BoardView } from './board-view';
 import { BotSettings } from './bot-settings';
 import { RemitTrack } from './remit-track';
+import { RemitFeed } from './remit-feed';
 
-type Mode = 'work' | 'track' | 'bot';
+type Mode = 'work' | 'track' | 'watch' | 'bot';
 
 /**
  * The remittances desk, as the bank desk is laid out: the work itself first,
@@ -23,12 +24,13 @@ export function RemitDesk({ everyone }: { everyone: boolean }) {
   useEffect(() => {
     const asked = new URLSearchParams(window.location.search).get('tab');
     if (asked === 'bot' && everyone) setMode('bot');
-    else if (asked === 'track') setMode('track');
+    else if (asked === 'track' || asked === 'watch') setMode(asked);
   }, [everyone]);
 
   const tabs: { key: Mode; icon: React.ReactNode; label: string; manager?: boolean }[] = [
     { key: 'work', icon: <Workflow className="size-4" />, label: 'مكتب الاستقبال' },
     { key: 'track', icon: <Activity className="size-4" />, label: 'التتبع' },
+    { key: 'watch', icon: <MessagesSquare className="size-4" />, label: 'مراقبة القروبات' },
     { key: 'bot', icon: <Bot className="size-4" />, label: 'بوت الاستقبال', manager: true },
   ];
 
@@ -56,6 +58,13 @@ export function RemitDesk({ everyone }: { everyone: boolean }) {
       </div>
       {mode === 'bot' ? (
         <BotSettings inline />
+      ) : mode === 'watch' ? (
+        <RemitFeed
+          onOpen={(id) => {
+            setFocus(id);
+            setMode('work');
+          }}
+        />
       ) : mode === 'track' ? (
         <RemitTrack
           onOpen={(id) => {

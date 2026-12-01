@@ -200,6 +200,12 @@ async function keep(
         }),
       )
       .catch((error) => log.warn('Could not read an agent’s answer for a notice', { error }));
+    // And read for what it says — confirmed, refused, asking, another sum — to show beside the remittance.
+    void import('./agent-reading.service')
+      .then(({ readAgentReply }) =>
+        readAgentReply({ ownerId, agentChat: chat, messageId: kept.id, quotedId: quoted?.id ?? null, text }),
+      )
+      .catch(() => undefined);
   }
   // A customer asking after their transfer: answered at once, when there is one to speak of.
   if (!group && !fromMe && text.trim()) {

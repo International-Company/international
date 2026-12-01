@@ -652,6 +652,12 @@ export const SETTINGS: SettingDefinition[] = [
       'عند إرفاق إشعار بنك بحركة لعميل له محادثة مع الرقم الخاص، يُرسل له الإشعار هناك مع «تم التحويل بنجاح ✔» والجهة التي حُوّل إليها. كل إشعار مرة واحدة.',
   },
   {
+    key: 'remittance.agentAi', category: 'whatsapp', type: 'boolean', defaultValue: true,
+    labelEn: 'Read agents’ answers with AI', labelAr: 'قراءة ردود الوكلاء بالذكاء الاصطناعي',
+    descriptionEn: 'An agent’s answer in a group where a remittance waits is read — confirmed, refused, asking for something, or a different sum — and shown beside the remittance. It decides nothing by itself.',
+    descriptionAr: 'رد الوكيل في مجموعة تنتظر فيها حوالة يُقرأ — مؤكدة، مرفوضة، يطلب معلومة، أو مبلغ مختلف — ويظهر بجانب الحوالة. لا يقرّر شيئاً وحده.',
+  },
+  {
     key: 'remittance.autoConfirm', category: 'whatsapp', type: 'boolean', defaultValue: true,
     labelEn: 'Confirm a remittance from the agent’s answer', labelAr: 'تأكيد الحوالة تلقائياً من رد الوكيل',
     descriptionEn:
