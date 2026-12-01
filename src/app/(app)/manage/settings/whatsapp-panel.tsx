@@ -226,6 +226,7 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
           canManage={canManage}
           busy={busy === 'reconnect'}
           onReconnect={() => void act({ action: 'reconnect', account: 'main' })}
+          onUnlink={() => setConfirmUnlink(true)}
           label={t('whatsapp.connecting')}
         />
       )}
@@ -494,6 +495,7 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
               canManage={canManage}
               busy={busy === 'reconnect'}
               onReconnect={() => void act({ action: 'reconnect', account })}
+              onUnlink={() => setConfirmUnlinkNumber(account)}
               label={t('whatsapp.connecting')}
             />
           )}
@@ -595,12 +597,15 @@ function Reconnecting({
   canManage,
   busy,
   onReconnect,
+  onUnlink,
   label,
 }: {
   retryIn: number | null;
   canManage: boolean;
   busy: boolean;
   onReconnect: () => void;
+  /** Unlinked here and linked again with a new QR, when trying again does not bring it back. */
+  onUnlink: () => void;
   label: string;
 }) {
   const { locale } = useLocale();
@@ -618,9 +623,14 @@ function Reconnecting({
         )}
       </span>
       {canManage && (
-        <Button size="sm" variant="secondary" loading={busy} onClick={onReconnect} className="ms-auto">
-          {ar ? 'إعادة الاتصال الآن' : 'Reconnect now'}
-        </Button>
+        <span className="ms-auto flex gap-2">
+          <Button size="sm" variant="secondary" loading={busy} onClick={onReconnect}>
+            {ar ? 'إعادة الاتصال الآن' : 'Reconnect now'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onUnlink}>
+            {ar ? 'فك الربط' : 'Unlink'}
+          </Button>
+        </span>
       )}
     </div>
   );
