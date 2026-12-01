@@ -1,9 +1,9 @@
 import 'server-only';
+import { currentWaVersion } from './wa-version';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
-  fetchLatestBaileysVersion,
   isJidBroadcast,
   isJidGroup,
   isJidNewsletter,
@@ -359,9 +359,8 @@ async function open(userId: string): Promise<void> {
       (row) => row.chat,
     ),
   );
-  const version = await fetchLatestBaileysVersion()
-    .then((latest) => latest.version)
-    .catch(() => undefined);
+  // As the office's numbers: the version WhatsApp Web is on now, or it refuses the link (405).
+  const version = await currentWaVersion().catch(() => undefined);
 
   const sock = makeWASocket({
     auth: state,

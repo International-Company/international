@@ -1,9 +1,9 @@
 import 'server-only';
+import { currentWaVersion } from './wa-version';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
-  fetchLatestBaileysVersion,
   generateMessageIDV2,
   isJidBroadcast,
   isJidGroup,
@@ -268,12 +268,8 @@ async function open(account: Account): Promise<void> {
   holder.openedAt = Date.now();
 
   const { state, saveCreds } = await databaseAuthState(prisma, prefixOf(account));
-  // WhatsApp refuses clients that claim an old version; ask which is current.
-  // Asked of GitHub with no time limit of its own: a slow answer must not hold the number unlinked.
-  const version = await Promise.race([
-    fetchLatestBaileysVersion().then((latest) => latest.version),
-    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8_000)),
-  ]).catch(() => undefined);
+  // WhatsApp refuses clients that claim an old version (405); ask WhatsApp Web which is current.
+  const version = await currentWaVersion().catch(() => undefined);
 
   const sock = makeWASocket({
     auth: state,
