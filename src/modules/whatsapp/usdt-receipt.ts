@@ -6,7 +6,7 @@ import { formatFigure } from './report-command';
 import { recordMessage } from './bot-store';
 import { keepMedia } from './chat-images';
 import { candidateNumbers } from './inbox-numbers';
-import { privateNumberAddress, sendPrivateImage } from './whatsapp.service';
+import { privateNumberAddress, sendPrivateImage, snapshot } from './whatsapp.service';
 import { usdtReceiptImage } from './usdt-receipt-image';
 import { ltr } from './customer-transfer';
 
@@ -73,6 +73,19 @@ export async function tellUsdtReceipt(transactionId: string, actor: { name: stri
   // Only for a customer on file: a passer-by's number is not one to write to unasked.
   const phone = deal.customer?.phone?.trim();
   if (!phone) return false;
+
+  // The private number down: said plainly, not taken for a customer without WhatsApp.
+  if ((await snapshot('private')).status !== 'CONNECTED') {
+    log.warn('The private number is not connected; a USDT receipt was not sent');
+    const { alertManager } = await import('@/modules/bank/alerts.service');
+    await alertManager({
+      key: `usdt-receipt-down:${new Date().toISOString().slice(0, 13)}`,
+      titleAr: 'لم يُرسل إيصال USDT — الرقم الخاص غير متصل',
+      bodyAr: 'إيصالات استلام USDT للزبائن تُرسل من الرقم الخاص، وهو غير متصل الآن. افتح الإعدادات ← واتساب وأعد اتصاله.',
+      link: '/manage/settings',
+    }).catch(() => undefined);
+    return false;
+  }
 
   let jid: string | null = null;
   for (const digits of candidateNumbers(phone)) {
