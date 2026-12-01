@@ -15,6 +15,7 @@ import {
   reactOn,
   replyToSent,
   answerInGroup,
+  isLinked,
   type GroupSighting,
 } from '@/modules/whatsapp/whatsapp.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
@@ -635,6 +636,20 @@ export async function forwardByHand(
   }
 }
 
+/**
+ * A moment for WhatsApp to come back before a send by hand is refused: right
+ * after a restart, or WhatsApp's own brief drop, the numbers reconnect within
+ * seconds. Only the desk's own forward waits; the bot's work is left as it is.
+ */
+async function linkedWithin(ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (!isLinked()) {
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return true;
+}
+
 async function passOn(
   message: NonNullable<Awaited<ReturnType<typeof prisma.groupMessage.findUnique>>>,
   targets: WatchedGroup[],
@@ -648,6 +663,9 @@ async function passOn(
       : null;
   if (!text && !photo) throw errors.validation([{ path: 'text', message: 'Nothing to send' }]);
 
+  if (!(await linkedWithin(20_000))) {
+    throw errors.precondition('WhatsApp is not linked', 'errors.whatsappNotLinked');
+  }
   const done: string[] = [];
   for (const target of targets) {
     try {
