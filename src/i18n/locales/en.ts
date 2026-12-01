@@ -4142,6 +4142,8 @@ const en = {
     inboxEditTooLate: 'More than a quarter of an hour has passed, and WhatsApp no longer allows an edit. You can delete it and send another',
     inboxDeleteTooLate: 'More than two days have passed, and WhatsApp no longer allows deleting it for everyone',
     whatsappNotLinked: 'The WhatsApp number is not linked — link it in the settings first',
+    importNoKey: 'Reading files needs the AI key (ANTHROPIC_API_KEY) on the server',
+    importUnread: 'The file could not be read — try a clearer file or a photo of the list',
     whatsappNoGroup: 'Choose the WhatsApp group first',
     whatsappWelcomeEmpty: 'Write the welcome message first',
     whatsappWelcomeFailed: 'It reached {reached} of {total} groups. Check the number is linked and in those groups.',

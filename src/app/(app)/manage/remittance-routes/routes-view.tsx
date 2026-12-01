@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Pencil, Plus, Route as RouteIcon, Trash2, Users } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, FileUp, Pencil, Plus, Route as RouteIcon, Trash2, Users } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
@@ -9,6 +9,7 @@ import { Badge, Button, Card, EmptyState, Skeleton } from '@/ui/primitives';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { Field, Input, Select } from '@/ui/form';
 import { networkLabel } from '../inbox/notice-panel';
+import { ImportRoutes } from './import-routes';
 
 type Direction = 'IN' | 'OUT' | 'BOTH';
 
@@ -42,6 +43,8 @@ export function RoutesView({ networks, countries }: { networks: string[]; countr
   const [groupQuery, setGroupQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<RouteRow | null>(null);
+  /** The file import's window. */
+  const [importing, setImporting] = useState(false);
 
   const failure = useCallback(
     (cause: unknown) =>
@@ -63,6 +66,18 @@ export function RoutesView({ networks, countries }: { networks: string[]; countr
   }, [failure]);
 
   useEffect(load, [load]);
+
+  /** The groups to choose from, read once when first needed. */
+  const loadGroups = () => {
+    if (groups !== null) return;
+    api
+      .get<Group[]>('/api/remittance-routes/groups')
+      .then(setGroups)
+      .catch((cause) => {
+        setGroups([]);
+        failure(cause);
+      });
+  };
 
   const openForm = (row: RouteRow | null) => {
     setForm(
@@ -139,11 +154,22 @@ export function RoutesView({ networks, countries }: { networks: string[]; countr
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          variant="secondary"
+          icon={<FileUp />}
+          onClick={() => {
+            loadGroups();
+            setImporting(true);
+          }}
+        >
+          استيراد من ملف
+        </Button>
         <Button icon={<Plus />} onClick={() => openForm(null)}>
           {t('remitRoutes.add')}
         </Button>
       </div>
+      <ImportRoutes open={importing} onClose={() => setImporting(false)} groups={groups ?? []} onDone={load} />
 
       {routes === null ? (
         <Skeleton className="h-40" />
