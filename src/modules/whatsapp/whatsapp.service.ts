@@ -549,7 +549,14 @@ async function open(account: Account): Promise<void> {
           tellOwn(message.key.remoteJid, message.key.id, (words ?? under)!, !words, holder.me?.id);
         }
       }
-      if (!firstSighting(shared.seen, `${message.key.remoteJid}:${message.key.id}`)) continue;
+      /*
+       * Once each, per number that hears it. The private number keeps its own
+       * count: linked to the same phone as the main number, a customer's message
+       * reaches both, and the main number seeing it first must not keep it from
+       * the bot. On two phones the two never hear the same message anyway.
+       */
+      const sightingKey = `${account === 'private' ? 'private:' : ''}${message.key.remoteJid}:${message.key.id}`;
+      if (!firstSighting(shared.seen, sightingKey)) continue;
       const content = normalizeMessageContent(message.message);
       const caption =
         account === 'private'
