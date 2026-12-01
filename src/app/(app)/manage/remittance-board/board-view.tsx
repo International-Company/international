@@ -159,7 +159,7 @@ function waitedText(minutes: number, t: ReturnType<typeof useLocale>['t']): stri
  * figures across the top, a row each with its track from notice to money
  * paid, the step it waits on coloured by how long, and the whole of it beside.
  */
-export function BoardView({ everyone }: { everyone: boolean }) {
+export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A remittance to open, asked for from another tab. */ focus?: string | null }) {
   const { t, locale } = useLocale();
   const toast = useToast();
   const [board, setBoard] = useState<Board | null>(null);
@@ -172,6 +172,10 @@ export function BoardView({ everyone }: { everyone: boolean }) {
   const [group, setGroup] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  // Opened from the track or another tab: the remittance shown at once.
+  useEffect(() => {
+    if (focus) setOpen(focus);
+  }, [focus]);
   const [loading, setLoading] = useState(false);
 
   /** What was last read: the next look asks only whether it changed. */
