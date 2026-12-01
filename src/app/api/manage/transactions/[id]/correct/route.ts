@@ -37,6 +37,8 @@ const bodySchema = z.object({
   toCurrency: z.string().min(3).max(10),
   rate: z.string().min(1).max(40),
   fromAmount: z.string().max(40).nullish(),
+  toAmount: z.string().max(40).nullish(),
+  percent: z.string().max(12).nullish(),
 });
 
 /** The deal put right: reversed and recorded again at the new figures, as one. */
@@ -51,6 +53,8 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
         toCurrency: body.toCurrency,
         rate: parseMoney(body.rate),
         fromAmount: body.fromAmount ? parseMoney(body.fromAmount) : undefined,
+        toAmount: body.toAmount ? parseMoney(body.toAmount) : undefined,
+        percent: body.percent ?? null,
       },
       actor,
     ),

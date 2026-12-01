@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseMoney } from '../src/core/money/money.ts';
-import { dividePayout, payoutFor, priceIsSane, profitAtSameMid } from '../src/modules/exchange/deal-correction.ts';
+import { dividePayout, lessPercent, payoutFor, percentOff, priceIsSane, profitAtSameMid } from '../src/modules/exchange/deal-correction.ts';
 
 /**
  * A deal's amount and money put right. Pinned: the payout at the corrected
@@ -47,5 +47,16 @@ describe('correcting a deal’s figures', () => {
     assert.equal(priceIsSane(0n, m('3.13')), false);
     // Another money with no board price: taken as typed.
     assert.equal(priceIsSane(m('0.709'), null), true);
+  });
+
+  it('takes a percentage off the price, and reads it back from a typed payout', () => {
+    const base = payoutFor(m('4112'), m('3.13'), 2); // 12870.56
+    assert.equal(lessPercent(base, m('2'), 2), m('12613.15'));
+    assert.equal(lessPercent(base, 0n, 2), base);
+    assert.equal(lessPercent(m('4112'), m('1.5'), 2), m('4050.32'));
+    assert.equal(percentOff(base, m('12613.15')), m('2'));
+    assert.equal(percentOff(m('4112'), m('4050.32')), m('1.5'));
+    // Paid more than the price: a negative percentage, a gift.
+    assert.equal(percentOff(m('100'), m('101')), m('-1'));
   });
 });

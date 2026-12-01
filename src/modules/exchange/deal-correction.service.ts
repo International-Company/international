@@ -3,12 +3,12 @@ import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { emitAsync } from '@/core/events/bus';
 import { createLogger } from '@/core/logger/logger';
-import { toDecimalString } from '@/core/money/money';
+import { roundToDecimals, toDecimalString } from '@/core/money/money';
 import * as audit from '@/modules/audit/audit.service';
 import { quoteExchange, type RateChannel } from './rates.service';
 import { record, reverse, type Actor, type RecordedTransaction } from './transaction.service';
 import type { TransactionType } from './transaction-types';
-import { dividePayout, payoutFor, priceIsSane, profitAtSameMid } from './deal-correction';
+import { dividePayout, payoutFor, priceIsSane, profitAtSameMid, rateOf } from './deal-correction';
 
 const log = createLogger('exchange:correction');
 
@@ -22,6 +22,10 @@ export interface CorrectionInput {
   rate: bigint;
   /** The coins, when not fixed by a transfer that arrived on the chain. */
   fromAmount?: bigint;
+  /** What the customer is paid, when typed rather than the coins at the price. */
+  toAmount?: bigint;
+  /** The percentage taken off the price, as typed: kept in the deal's note. */
+  percent?: string | null;
 }
 
 /** What a correction would come to, and whether the coins may change: for the form, before anything moves. */
@@ -106,8 +110,15 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
       throw errors.precondition('That price is too far from the deal’s', 'errors.correctPriceFar');
     }
 
-    const paid = payoutFor(coins, input.rate, currency.decimals);
+    // The payout as typed, or the coins at the price; the price it comes to is what the deal records.
+    const paid = input.toAmount !== undefined ? roundToDecimals(input.toAmount, currency.decimals) : payoutFor(coins, input.rate, currency.decimals);
     if (paid <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+    const applied = rateOf(coins, paid);
+    if (!priceIsSane(applied, sameMoney ? original.rate : (board?.rate ?? null))) {
+      throw errors.precondition('That amount is too far from the deal’s', 'errors.correctPriceFar');
+    }
+    const percent = input.percent?.trim().replace(/%/g, '');
+    const percentNote = percent && Number(percent) !== 0 && Number.isFinite(Number(percent)) ? `النسبة: ${percent}%` : null;
     if (sameMoney && coins === original.fromAmount && paid === original.toAmount) {
       throw errors.precondition('Nothing to correct', 'errors.correctNothing');
     }
@@ -136,14 +147,14 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
         payout,
         payoutChannel: original.payoutBankChannel,
         payoutAccount: original.payoutAccount,
-        rate: input.rate,
-        rateId: sameMoney && input.rate === original.rate ? original.rateId : null,
+        rate: applied,
+        rateId: sameMoney && applied === original.rate ? original.rateId : null,
         profitAmount: profit,
         customerId: original.customerId,
         counterpartyName: original.counterpartyName,
         counterpartyPhone: original.counterpartyPhone,
         mergedParts: original.mergedParts,
-        notes: [original.notes, `مصحّحة من ${original.reference}`].filter(Boolean).join(' — '),
+        notes: [original.notes, percentNote, `مصحّحة من ${original.reference}`].filter(Boolean).join(' — '),
       },
       actor,
       tx,
@@ -165,7 +176,7 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
         summaryAr: `تصحيح العملية ${original.reference} بالرقم ${posted.reference}: ${before} إلى ${after}`,
         actor,
         before: { reference: original.reference, fromAmount: original.fromAmount.toString(), toAmount: original.toAmount.toString(), toCurrency: original.toCurrency, rate: original.rate.toString() },
-        after: { reference: posted.reference, fromAmount: coins.toString(), toAmount: paid.toString(), toCurrency, rate: input.rate.toString() },
+        after: { reference: posted.reference, fromAmount: coins.toString(), toAmount: paid.toString(), toCurrency, rate: applied.toString(), percent: percent || null },
       },
       tx,
     );

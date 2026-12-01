@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { convert, parseMoney, toDecimalString } from '@/core/money/money';
+import { lessPercent, percentOff } from '@/modules/exchange/deal-correction';
 import { Alert, Button, Skeleton } from '@/ui/primitives';
 import { Dialog, useToast } from '@/ui/overlay';
 import { Field, Input, Select } from '@/ui/form';
@@ -50,6 +51,9 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
   const [currency, setCurrency] = useState('');
   const [rate, setRate] = useState('');
   const [coins, setCoins] = useState('');
+  /** The percentage off the price, and the payout: each follows the other as it is typed. */
+  const [percent, setPercent] = useState('0');
+  const [payout, setPayout] = useState('');
   const [busy, setBusy] = useState(false);
 
   const failure = (cause: unknown) =>
@@ -65,6 +69,8 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
         setCurrency(read.toCurrency);
         setRate(shown(read.rate, 6));
         setCoins(shown(read.fromAmount));
+        setPercent('0');
+        setPayout(shown(read.toAmount));
       })
       .catch((cause) => {
         failure(cause);
@@ -73,25 +79,61 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);
 
+  const decimalsOf = (code: string) => facts?.currencies.find((entry) => entry.code === code)?.decimals ?? 2;
+
+  /** A percentage as typed, scaled as money is; null when it is not a number. */
+  const percentValue = (value: string): bigint | null => {
+    try {
+      return parseMoney(value.replace(/[%,\s]/g, '') || '0');
+    } catch {
+      return null;
+    }
+  };
+
+  /** The payout from the coins, the price and the percentage: what follows any of them being typed. */
+  const follow = (next: { coins?: string; rate?: string; percent?: string; code?: string }) => {
+    const howMany = typed(next.coins ?? coins);
+    const price = typed(next.rate ?? rate);
+    const off = percentValue(next.percent ?? percent);
+    if (!howMany || !price || off === null) return;
+    const places = decimalsOf(next.code ?? currency);
+    setPayout(shown(lessPercent(convert(howMany, price, places), off, places)));
+  };
+
+  /** A payout typed by hand: the percentage it comes to off the price is shown. */
+  const typePayout = (value: string) => {
+    setPayout(value);
+    const howMany = typed(coins);
+    const price = typed(rate);
+    const given = typed(value);
+    if (!howMany || !price || !given) return;
+    setPercent(shown(percentOff(convert(howMany, price, decimalsOf(currency)), given)));
+  };
+
   /** Another money: its price from the board, to start from; the deal's own when it is the same again. */
   const pick = (code: string) => {
     setCurrency(code);
     if (!facts) return;
     if (code === facts.toCurrency) {
       setRate(shown(facts.rate, 6));
+      follow({ code, rate: shown(facts.rate, 6) });
       return;
     }
     setRate('');
+    setPayout('');
     api
       .get<Facts>(`/api/manage/transactions/${id}/correct?to=${code}`)
-      .then((read) => setRate(read.boardRate ? shown(read.boardRate, 6) : ''))
+      .then((read) => {
+        const board = read.boardRate ? shown(read.boardRate, 6) : '';
+        setRate(board);
+        if (board) follow({ code, rate: board });
+      })
       .catch(() => undefined);
   };
 
-  const decimals = facts?.currencies.find((entry) => entry.code === currency)?.decimals ?? 2;
   const amount = typed(coins);
   const price = typed(rate);
-  const paid = useMemo(() => (amount && price ? convert(amount, price, decimals) : null), [amount, price, decimals]);
+  const paid = typed(payout);
   const unchanged =
     facts !== null && currency === facts.toCurrency && amount === BigInt(facts.fromAmount) && paid === BigInt(facts.toAmount);
 
@@ -102,6 +144,8 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
       const posted = await api.post<{ id: string; reference: string }>(`/api/manage/transactions/${id}/correct`, {
         toCurrency: currency,
         rate: rate.replace(/,/g, '').trim(),
+        toAmount: payout.replace(/,/g, '').trim(),
+        percent: percent.replace(/[%,\s]/g, '') || null,
         fromAmount: facts.coinsFixed ? null : coins.replace(/,/g, '').trim(),
       });
       toast.success('تم تصحيح الحركة', posted.reference);
@@ -140,7 +184,7 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
             <Field label={`المبلغ المستلم (${facts.fromCurrency})`} hint={facts.coinsFixed ? 'وصل على الشبكة، لا يُغيَّر' : undefined}>
               {(props) => (
                 <div className="relative">
-                  <Input {...props} dir="ltr" inputMode="decimal" value={coins} disabled={facts.coinsFixed} onChange={(event) => setCoins(event.target.value)} />
+                  <Input {...props} dir="ltr" inputMode="decimal" value={coins} disabled={facts.coinsFixed} onChange={(event) => { setCoins(event.target.value); follow({ coins: event.target.value }); }} />
                   {facts.coinsFixed && <Lock className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-content-tertiary" />}
                 </div>
               )}
@@ -156,10 +200,37 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
               )}
             </Field>
             <Field label={`السعر (1 ${facts.fromCurrency} = ? ${currency})`} hint={currency === facts.toCurrency ? 'سعر الحركة نفسه' : 'من سعر اللوحة الآن — عدّله إن لزم'}>
-              {(props) => <Input {...props} dir="ltr" inputMode="decimal" value={rate} onChange={(event) => setRate(event.target.value)} />}
+              {(props) => (
+                <Input
+                  {...props}
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={rate}
+                  onChange={(event) => {
+                    setRate(event.target.value);
+                    follow({ rate: event.target.value });
+                  }}
+                />
+              )}
             </Field>
-            <Field label={`مبلغ الصرف (${currency})`} hint="يُحسب من المبلغ × السعر">
-              {(props) => <Input {...props} dir="ltr" readOnly value={paid ? shown(paid) : '—'} className="font-semibold" />}
+            <Field label="النسبة المئوية %" hint="تُخصم من المبلغ × السعر، وتظهر وحدها إن كتبت المبلغ">
+              {(props) => (
+                <Input
+                  {...props}
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={percent}
+                  onChange={(event) => {
+                    setPercent(event.target.value);
+                    follow({ percent: event.target.value });
+                  }}
+                />
+              )}
+            </Field>
+            <Field label={`مبلغ الصرف (${currency})`} hint="يُحسب وحده، ويمكنك كتابته بنفسك" className="sm:col-span-2">
+              {(props) => (
+                <Input {...props} dir="ltr" inputMode="decimal" value={payout} onChange={(event) => typePayout(event.target.value)} className="text-base font-bold" />
+              )}
             </Field>
           </div>
 

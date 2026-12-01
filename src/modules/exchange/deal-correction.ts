@@ -42,3 +42,14 @@ export function priceIsSane(rate: bigint, against: bigint | null): boolean {
 
 /** A rate per coin from two figures, for showing. */
 export const rateOf = (coins: bigint, paid: bigint) => (coins > 0n ? (paid * MONEY_FACTOR) / coins : 0n);
+
+/** The payout at a price less a percentage taken off it: 4112 × 3.13 less 2%. The percentage is scaled as money is. */
+export function lessPercent(base: bigint, percent: bigint, decimals: number): bigint {
+  return roundToDecimals(base - (base * percent) / (100n * MONEY_FACTOR), decimals);
+}
+
+/** The percentage a typed payout comes to off the price's: what it gives up, scaled as money is, to two places. */
+export function percentOff(base: bigint, paid: bigint): bigint {
+  if (base <= 0n) return 0n;
+  return roundToDecimals(((base - paid) * 100n * MONEY_FACTOR) / base, 2);
+}
