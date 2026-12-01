@@ -31,6 +31,7 @@ export const GET = route({
 
 const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('connect'), account: z.enum(ACCOUNTS).default('main') }),
+  z.object({ action: z.literal('reconnect'), account: z.enum(ACCOUNTS).default('main') }),
   z.object({ action: z.literal('disconnect'), account: z.enum(ACCOUNTS).default('main') }),
   z.object({ action: z.literal('group'), id: z.string().max(120), name: z.string().max(200) }),
   z.object({
@@ -50,6 +51,9 @@ export const POST = route<z.infer<typeof bodySchema>>({
   bodySchema,
   handler: async ({ body, actor }) => {
     switch (body.action) {
+      case 'reconnect':
+        await whatsapp.reconnect(body.account);
+        break;
       case 'connect':
         await whatsapp.connect(body.account);
         break;

@@ -34,6 +34,8 @@ interface Snapshot {
   number: string | null;
   name: string | null;
   error: string | null;
+  /** Seconds until the server tries the number again, while it waits. */
+  retryIn?: number | null;
 }
 
 interface Link extends Snapshot {
@@ -219,10 +221,13 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
       )}
 
       {link.status === 'CONNECTING' && (
-        <p className="flex items-center gap-2 text-sm text-content-secondary">
-          <Loader2 className="size-4 animate-spin" />
-          {t('whatsapp.connecting')}
-        </p>
+        <Reconnecting
+          retryIn={link.retryIn ?? null}
+          canManage={canManage}
+          busy={busy === 'reconnect'}
+          onReconnect={() => void act({ action: 'reconnect', account: 'main' })}
+          label={t('whatsapp.connecting')}
+        />
       )}
 
       {/* --- The QR, with the steps on the phone ------------------------------ */}
@@ -483,6 +488,16 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
             </p>
           )}
 
+          {number.status === 'CONNECTING' && (
+            <Reconnecting
+              retryIn={number.retryIn ?? null}
+              canManage={canManage}
+              busy={busy === 'reconnect'}
+              onReconnect={() => void act({ action: 'reconnect', account })}
+              label={t('whatsapp.connecting')}
+            />
+          )}
+
           {number.status === 'WAITING_QR' && number.qrImage && (
             <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -567,6 +582,46 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
         cancelLabel={t('common.cancel')}
         tone="danger"
       />
+    </div>
+  );
+}
+
+/**
+ * A linked number not connected this moment: what it waits for, and a way to
+ * try it again at once — after a deploy, or WhatsApp's own brief drop.
+ */
+function Reconnecting({
+  retryIn,
+  canManage,
+  busy,
+  onReconnect,
+  label,
+}: {
+  retryIn: number | null;
+  canManage: boolean;
+  busy: boolean;
+  onReconnect: () => void;
+  label: string;
+}) {
+  const { locale } = useLocale();
+  const ar = locale !== 'en';
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-content-secondary">
+      <Loader2 className="size-4 animate-spin" />
+      <span>
+        {label}
+        {retryIn !== null && retryIn > 0 && (
+          <span className="text-content-tertiary">
+            {' '}
+            — {ar ? `محاولة تلقائية بعد ${retryIn} ثانية` : `trying again in ${retryIn}s`}
+          </span>
+        )}
+      </span>
+      {canManage && (
+        <Button size="sm" variant="secondary" loading={busy} onClick={onReconnect} className="ms-auto">
+          {ar ? 'إعادة الاتصال الآن' : 'Reconnect now'}
+        </Button>
+      )}
     </div>
   );
 }

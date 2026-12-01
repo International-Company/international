@@ -81,6 +81,8 @@ interface Session {
   me: { id: string; name: string | null } | null;
   error: string | null;
   retry: ReturnType<typeof setTimeout> | null;
+  /** When the waiting retry will try the number again, for the settings page to say. */
+  retryAt?: number | null;
   /** Bumped whenever a socket is replaced, so a stale one's events are ignored. */
   generation: number;
   /** The groups this number is in, as last read, and when. */
@@ -258,12 +260,15 @@ async function open(account: Account): Promise<void> {
   const generation = ++holder.generation;
   holder.status = 'CONNECTING';
   holder.error = null;
+  holder.retryAt = null;
 
   const { state, saveCreds } = await databaseAuthState(prisma, prefixOf(account));
   // WhatsApp refuses clients that claim an old version; ask which is current.
-  const version = await fetchLatestBaileysVersion()
-    .then((latest) => latest.version)
-    .catch(() => undefined);
+  // Asked of GitHub with no time limit of its own: a slow answer must not hold the number unlinked.
+  const version = await Promise.race([
+    fetchLatestBaileysVersion().then((latest) => latest.version),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8_000)),
+  ]).catch(() => undefined);
 
   const sock = makeWASocket({
     auth: state,
@@ -639,13 +644,13 @@ async function open(account: Account): Promise<void> {
           return;
         }
         holder.status = 'CONNECTING';
-        holder.retry = setTimeout(
-          () => {
-            holder.retry = null;
-            void open(account).catch((error) => fail(account, error));
-          },
-          replaced ? REPLACED_WAIT_MS : 5_000,
-        );
+        const wait = replaced ? REPLACED_WAIT_MS : 5_000;
+        holder.retryAt = Date.now() + wait;
+        holder.retry = setTimeout(() => {
+          holder.retry = null;
+          holder.retryAt = null;
+          void open(account).catch((error) => fail(account, error));
+        }, wait);
       });
     }
   });
@@ -706,6 +711,30 @@ export async function connect(account: Account = 'main'): Promise<void> {
   await open(account);
 }
 
+/**
+ * A number linked but not connected, tried again now rather than when its wait
+ * ends: pressed on the settings page. The socket in hand, if any, is let go
+ * first — its events are ignored from here — so only one tries the number.
+ */
+export async function reconnect(account: Account = 'main'): Promise<void> {
+  const holder = shared.sessions[account];
+  if (holder.status === 'CONNECTED' || holder.status === 'WAITING_QR') return;
+  if (!(await hasSession(prisma, prefixOf(account)))) return;
+  if (holder.retry) clearTimeout(holder.retry);
+  holder.retry = null;
+  holder.retryAt = null;
+  const old = holder.sock;
+  holder.sock = null;
+  holder.generation += 1;
+  try {
+    old?.end(undefined);
+  } catch {
+    // Already closed.
+  }
+  log.info('A number was tried again by hand', { account });
+  await open(account);
+}
+
 /** At server start: resumes every linked number, and does nothing for one that is not. */
 export async function resume(): Promise<void> {
   let first = true;
@@ -747,6 +776,8 @@ export interface LinkSnapshot {
   number: string | null;
   name: string | null;
   error: string | null;
+  /** Seconds until the number is tried again, while it waits. */
+  retryIn: number | null;
 }
 
 export async function snapshot(account: Account = 'main'): Promise<LinkSnapshot> {
@@ -757,6 +788,7 @@ export async function snapshot(account: Account = 'main'): Promise<LinkSnapshot>
     number: holder.me ? holder.me.id.split(':')[0]!.split('@')[0]! : null,
     name: holder.me?.name ?? null,
     error: holder.error,
+    retryIn: holder.retryAt ? Math.max(0, Math.ceil((holder.retryAt - Date.now()) / 1000)) : null,
   };
 }
 
