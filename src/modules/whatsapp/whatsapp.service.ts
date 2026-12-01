@@ -83,6 +83,10 @@ interface Session {
   retry: ReturnType<typeof setTimeout> | null;
   /** When the waiting retry will try the number again, for the settings page to say. */
   retryAt?: number | null;
+  /** When the last attempt to connect began. */
+  openedAt?: number;
+  /** The last drop told in the log, so a number failing every few seconds is told once a minute. */
+  toldClose?: { code: string; at: number };
   /** Bumped whenever a socket is replaced, so a stale one's events are ignored. */
   generation: number;
   /** The groups this number is in, as last read, and when. */
@@ -261,6 +265,7 @@ async function open(account: Account): Promise<void> {
   holder.status = 'CONNECTING';
   holder.error = null;
   holder.retryAt = null;
+  holder.openedAt = Date.now();
 
   const { state, saveCreds } = await databaseAuthState(prisma, prefixOf(account));
   // WhatsApp refuses clients that claim an old version; ask which is current.
@@ -602,6 +607,17 @@ async function open(account: Account): Promise<void> {
       const code = (
         update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
       )?.output?.statusCode;
+      // Why WhatsApp closed it, told once a minute while it keeps closing the same way.
+      const why = String(code ?? 'none');
+      if (!holder.toldClose || holder.toldClose.code !== why || Date.now() - holder.toldClose.at > 60_000) {
+        holder.toldClose = { code: why, at: Date.now() };
+        log.warn('WhatsApp closed the connection', {
+          account,
+          code: code ?? null,
+          reason: (update.lastDisconnect?.error as Error | undefined)?.message?.slice(0, 160) ?? null,
+          wasOpen: holder.me !== null,
+        });
+      }
       holder.sock = null;
       holder.qr = null;
 
@@ -719,6 +735,8 @@ export async function connect(account: Account = 'main'): Promise<void> {
 export async function reconnect(account: Account = 'main'): Promise<void> {
   const holder = shared.sessions[account];
   if (holder.status === 'CONNECTED' || holder.status === 'WAITING_QR') return;
+  // An attempt under way is left to finish: pressing again would only start it over.
+  if (!holder.retry && holder.openedAt && Date.now() - holder.openedAt < 30_000) return;
   if (!(await hasSession(prisma, prefixOf(account)))) return;
   if (holder.retry) clearTimeout(holder.retry);
   holder.retry = null;
