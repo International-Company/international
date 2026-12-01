@@ -145,6 +145,13 @@ export const SETTINGS: SettingDefinition[] = [
   },
   {
     // The groups that carry the transfers out: chosen on the «بنك» page, offered first when passing one on.
+    // How the bot answers once a transfer is sent: words, receipts, marks, parts, and the question it asks.
+    key: 'bank.sentReply', category: 'operations', type: 'json', defaultValue: {},
+    labelEn: 'How the bot answers a sent transfer', labelAr: 'رد البوت عند تنفيذ التحويل',
+    descriptionEn: 'Set on the Bank page.', descriptionAr: 'يُضبط من صفحة «بنك».',
+    hidden: true,
+  },
+  {
     // What the watcher of each executing group does: when to ask, when to tell, whether to answer refusals there.
     key: 'bank.groupWatch', category: 'operations', type: 'json', defaultValue: {},
     labelEn: 'Watcher of the executing groups', labelAr: 'مراقب مجموعات التنفيذ',

@@ -256,6 +256,9 @@ export function paidOf(rows: { amount: bigint | null; currency: string | null; r
 async function announce(kind: ReceiptKind, id: string) {
   const target = await targetOf(kind, id);
   if (!target?.pending || !target.reply) return;
+  // The office may keep parts paid out of the group.
+  const { sentReply } = await import('./sent-reply.service');
+  if (!(await sentReply()).partNotice) return;
   const rows = await prisma.transferPayment.findMany({ where: { kind, refId: id } });
   const fresh = rows.filter((row) => row.amount && !row.announcedAt);
   if (fresh.length === 0) return;

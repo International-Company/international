@@ -906,10 +906,15 @@ export function registerWhatsappSubscribers(): void {
    */
   on('transaction.transferSent', 'whatsapp-announce-sent', async ({ transactionId, proofId }) => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+    const { sentReply } = await import('@/modules/bank/sent-reply.service');
+    const { pickReceipts, renderWords, sumWords } = await import('@/modules/bank/sent-reply');
+    const reply = await sentReply();
     const deal = await prisma.transaction.findUnique({
       where: { id: transactionId },
       select: {
         reference: true,
+        payoutBankAmount: true,
+        toCurrency: true,
         ...DEAL_ACCOUNT_SELECT,
         announcedChat: true,
         announcedMessageId: true,
@@ -925,7 +930,7 @@ export function registerWhatsappSubscribers(): void {
     const chat = deal.copyChat ?? deal.announcedChat;
     const messageId = deal.copyChat ? deal.copyMessageId : deal.announcedMessageId;
     if (!chat || !messageId) {
-      await markMessages(deal, (await receiptFiles('deal', transactionId)).length ? RECEIPT_MARK : SENT_MARK);
+      if (reply.marks) await markMessages(deal, (await receiptFiles('deal', transactionId)).length ? RECEIPT_MARK : SENT_MARK);
       return;
     }
     /*
@@ -936,11 +941,14 @@ export function registerWhatsappSubscribers(): void {
     const given = proofId
       ? await prisma.transactionProof.findUnique({ where: { id: proofId }, select: { data: true, mimeType: true } })
       : null;
-    const files = given ? [{ bytes: Buffer.from(given.data), mimeType: given.mimeType }] : await receiptFiles('deal', transactionId);
+    const all = given ? [{ bytes: Buffer.from(given.data), mimeType: given.mimeType }] : await receiptFiles('deal', transactionId);
     // Sent with its receipt: 👍; sent with none yet: ✅, turned 👍 when one comes.
-    await markMessages(deal, files.length ? RECEIPT_MARK : SENT_MARK);
+    if (reply.marks) await markMessages(deal, all.length ? RECEIPT_MARK : SENT_MARK);
+    if (!reply.reply) return;
+    // The receipts the office chose to go under the words.
+    const files = pickReceipts(all, reply.receipts);
     // The number it went to, as the desk shows it: the account, else the receiver's phone.
-    const words = sentWords(dealAccount(deal));
+    const words = renderWords(reply.words, { account: dealAccount(deal), amount: sumWords(deal.payoutBankAmount, deal.toCurrency) });
     try {
       if (files.length === 0) await replyToSent(chat, messageId, words);
       for (const [index, file] of files.entries()) {

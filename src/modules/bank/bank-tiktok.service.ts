@@ -6,7 +6,8 @@ import { createLogger } from '@/core/logger/logger';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
 import { reactTo, replyToSent, sendImage, sentStub } from '@/modules/whatsapp/whatsapp.service';
-import { sentWords } from '@/modules/whatsapp/sent-words';
+import { pickReceipts, renderWords, sumWords } from './sent-reply';
+import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
 
@@ -209,7 +210,7 @@ export async function markTiktokSent(id: string, receipt: string | null, actor: 
   if (typeof image === 'string') throw errors.precondition('That photo cannot be kept', image);
   const row = await prisma.tiktokWithdrawal.findUnique({
     where: { id },
-    select: { deletedAt: true, sentAt: true, bankChat: true, bankMessageId: true, account: true, receiptId: true },
+    select: { deletedAt: true, sentAt: true, bankChat: true, bankMessageId: true, account: true, receiptId: true, payoutAmount: true, cashAmount: true },
   });
   if (!row) throw errors.notFound('TiktokWithdrawal', id);
   if (row.deletedAt || row.sentAt) {
@@ -225,12 +226,15 @@ export async function markTiktokSent(id: string, receipt: string | null, actor: 
   if (row.bankChat && row.bankMessageId) {
     const chat = row.bankChat;
     const messageId = row.bankMessageId;
-    await reactTo(chat, messageId, '✅').catch((error) => log.warn('Could not mark a TikTok transfer sent', { error }));
-    // Every receipt it has, the first with the words under it; the words alone when there is none.
-    const files = await receiptFiles('tiktok', id);
-    const words = sentWords(row.account);
+    const reply = await sentReply();
+    if (reply.marks) {
+      await reactTo(chat, messageId, '✅').catch((error) => log.warn('Could not mark a TikTok transfer sent', { error }));
+    }
+    // As the office set it: by default every receipt it has, the first with the words under it.
+    const files = reply.reply ? pickReceipts(await receiptFiles('tiktok', id), reply.receipts) : [];
+    const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.payoutAmount - row.cashAmount, 'ILS') });
     try {
-      if (files.length === 0) await replyToSent(chat, messageId, words);
+      if (reply.reply && files.length === 0) await replyToSent(chat, messageId, words);
       for (const [index, file] of files.entries()) {
         await sendImage(chat, file.bytes, index === 0 ? words : '', sentStub(chat, messageId), file.mimeType);
       }

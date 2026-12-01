@@ -791,8 +791,10 @@ export const INQUIRY = '❓ استعلام: هل تم تنفيذ هذا التح
 export async function askForward(
   entry: { id: string; targetChat: string; targetWaId: string | null; auto: boolean; byUserId: string | null; reactor: string | null },
   name: string,
-  text: string = INQUIRY,
+  asked?: string | null,
 ): Promise<void> {
+  // The office's words for it, unless these were written for this one.
+  const text = asked?.trim() || (await (await import('./sent-reply.service')).sentReply()).inquiry || INQUIRY;
   const chat = entry.targetChat;
   const waId = entry.targetWaId;
   if (!waId) throw errors.precondition('It was not passed on to any group', 'errors.notForwarded');
@@ -815,7 +817,7 @@ export async function askForward(
  */
 export async function inquire(messageId: string, actor: Actor & { name: string }, words?: string | null) {
   requireDesk(actor);
-  const text = words?.trim().slice(0, 1000) || INQUIRY;
+  const text = words?.trim().slice(0, 1000) || (await (await import('./sent-reply.service')).sentReply()).inquiry || INQUIRY;
   const message = await prisma.groupMessage.findUnique({ where: { id: messageId } });
   if (!message) throw errors.notFound('GroupMessage', messageId);
   const forwards = await prisma.groupForward.findMany({

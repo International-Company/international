@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Ban, BarChart3, Eye, Images, MessagesSquare, Workflow, X } from 'lucide-react';
+import { Activity, Ban, BarChart3, Bot, Eye, Images, MessagesSquare, Workflow, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { cn } from '@/ui/utils';
 import { BankTable } from './bank-table';
 import { LateRequests } from './late-requests';
 import { GroupWatch } from './group-watch';
+import { BotSettings } from './bot-settings';
 import { GroupFeed } from './group-feed';
 import { TransferDetail } from './transfer-detail';
 import { ForwardSheet, type Group } from './forward-panel';
@@ -28,7 +29,7 @@ import { keyOf, type Line } from './desk-types';
  */
 export function BankDesk({ canSendReport = false }: { canSendReport?: boolean }) {
   const { t } = useLocale();
-  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'monitor' | 'cancelled' | 'performance' | 'receipts'>('work');
+  const [mode, setMode] = useState<'work' | 'track' | 'watch' | 'monitor' | 'bot' | 'cancelled' | 'performance' | 'receipts'>('work');
   // Opened on a tab by the link: the evening report's opens the groups' performance.
   useEffect(() => {
     const asked = new URLSearchParams(window.location.search).get('tab');
@@ -123,6 +124,7 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
             { key: 'track', icon: <Activity className="size-4" />, label: t('bankTrack.tab') },
             { key: 'watch', icon: <MessagesSquare className="size-4" />, label: t('bankDesk.watchTab') },
             { key: 'monitor', icon: <Eye className="size-4" />, label: 'مراقب التنفيذ' },
+            { key: 'bot', icon: <Bot className="size-4" />, label: 'بوت المجموعات' },
             { key: 'cancelled', icon: <Ban className="size-4" />, label: t('bankCancelled.tab') },
             { key: 'receipts', icon: <Images className="size-4" />, label: t('bankArchive.tab') },
             { key: 'performance', icon: <BarChart3 className="size-4" />, label: t('groupPerf.tab') },
@@ -149,6 +151,8 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
 
       {mode === 'monitor' ? (
         <GroupWatch />
+      ) : mode === 'bot' ? (
+        <BotSettings />
       ) : mode === 'receipts' ? (
         <ReceiptsArchive />
       ) : mode === 'performance' ? (

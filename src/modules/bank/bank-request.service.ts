@@ -6,8 +6,10 @@ import { createLogger } from '@/core/logger/logger';
 import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
-import { answerInGroup } from '@/modules/whatsapp/whatsapp.service';
-import { RECEIPT_MARK, sentWords } from '@/modules/whatsapp/sent-words';
+import { answerInGroup, reactOn } from '@/modules/whatsapp/whatsapp.service';
+import { RECEIPT_MARK, SENT_MARK } from '@/modules/whatsapp/sent-words';
+import { pickReceipts, renderWords, sumWords } from './sent-reply';
+import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
 import { readTransferRequest, type ReadRequest } from './transfer-request';
@@ -308,19 +310,28 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     data: { status: 'SENT', sentAt: new Date(), sentByName: actor.name },
   });
 
-  // Answered with every receipt it has, the first with the words under it.
-  const files = await receiptFiles('request', id);
-  const words = sentWords(row.account);
+  // Answered as the office set it: by default every receipt it has, the first with the words under it.
+  const reply = await sentReply();
+  const all = await receiptFiles('request', id);
+  const files = pickReceipts(all, reply.receipts);
+  const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
   const quote = { id: row.waId, author: row.senderJid, text: row.text };
   try {
-    if (files.length === 0) await answerInGroup(row.chat, quote, { text: words }, '✅');
-    for (const [index, file] of files.entries()) {
-      await answerInGroup(
-        row.chat,
-        quote,
-        { image: file.bytes, mimetype: file.mimeType, caption: index === 0 ? words : '' },
-        index === 0 ? RECEIPT_MARK : undefined,
-      );
+    if (!reply.reply) {
+      // No answer, but the mark all the same when the office keeps marks.
+      if (reply.marks) {
+        await reactOn(row.chat, { id: row.waId, fromMe: false, author: row.senderJid }, all.length ? RECEIPT_MARK : SENT_MARK);
+      }
+    } else {
+      if (files.length === 0) await answerInGroup(row.chat, quote, { text: words }, reply.marks ? (all.length ? RECEIPT_MARK : SENT_MARK) : undefined);
+      for (const [index, file] of files.entries()) {
+        await answerInGroup(
+          row.chat,
+          quote,
+          { image: file.bytes, mimetype: file.mimeType, caption: index === 0 ? words : '' },
+          index === 0 && reply.marks ? RECEIPT_MARK : undefined,
+        );
+      }
     }
   } catch (error) {
     log.warn('Could not answer a transfer request in its group', { error });

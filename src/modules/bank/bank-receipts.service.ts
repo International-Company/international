@@ -188,24 +188,37 @@ async function addReceiptRow(
 export function tellCopies(kind: ReceiptKind, id: string, receiptId: string, file: ReceiptFile): void {
   void (async () => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+    const { sentReply } = await import('./sent-reply.service');
+    const { renderWords, sumWords } = await import('./sent-reply');
+    const { forward } = await sentReply();
+    if (!forward.reply && !forward.marks) return;
     const copies = await forwardedCopies(kind, id);
     if (copies.length === 0) return;
     const [payments, account] = await Promise.all([import('./transfer-payments.service'), accountOf(kind, id)]);
     const part =
       (await payments.hasPartBefore(kind, id, receiptId)) || (await payments.coverOf(kind, id, receiptId)) === 'short';
-    const caption = (part ? partWords : sentWords)(account);
+    const target = await payments.transferTarget(kind, id).catch(() => null);
+    // A part is said as a part; the whole in the office's words.
+    const caption = part
+      ? partWords(account)
+      : renderWords(forward.words, { account, amount: target ? sumWords(target.total, target.currency) : null });
     for (const copy of copies) {
       try {
         if (copy.ours) {
-          await sendImage(copy.chat, file.bytes, caption, sentStub(copy.chat, copy.waId), file.mimeType);
-          await reactTo(copy.chat, copy.waId, SENT_MARK).catch(() => undefined);
-        } else {
+          if (forward.reply) {
+            if (forward.withReceipt) await sendImage(copy.chat, file.bytes, caption, sentStub(copy.chat, copy.waId), file.mimeType);
+            else await sendText(copy.chat, caption, sentStub(copy.chat, copy.waId));
+          }
+          if (forward.marks) await reactTo(copy.chat, copy.waId, SENT_MARK).catch(() => undefined);
+        } else if (forward.reply) {
           await answerInGroup(
             copy.chat,
             { id: copy.waId, author: copy.author, text: copy.text },
-            { image: file.bytes, mimetype: file.mimeType, caption },
-            SENT_MARK,
+            forward.withReceipt ? { image: file.bytes, mimetype: file.mimeType, caption } : { text: caption },
+            forward.marks ? SENT_MARK : undefined,
           );
+        } else if (forward.marks) {
+          await reactOn(copy.chat, { id: copy.waId, fromMe: false, author: copy.author }, SENT_MARK).catch(() => undefined);
         }
       } catch (error) {
         log.warn('Could not answer a forwarded copy with its receipt', { kind, error });
@@ -404,7 +417,12 @@ export async function relayReceipt(kind: ReceiptKind, id: string, file: ReceiptF
  */
 async function tellGroup(kind: ReceiptKind, id: string, file: ReceiptFile, part = false) {
   if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
-  const words = part ? partWords : sentWords;
+  const { sentReply } = await import('./sent-reply.service');
+  const { renderWords } = await import('./sent-reply');
+  const reply = await sentReply();
+  // The office answers without receipts, or not at all: a later receipt is kept, not carried back.
+  if (!reply.reply || reply.receipts === 'none') return;
+  const words = part ? partWords : (account: string | null | undefined) => renderWords(reply.words, { account });
   try {
     if (kind === 'request') {
       const row = await prisma.bankRequest.findUnique({ where: { id } });
@@ -454,12 +472,16 @@ async function tellGroup(kind: ReceiptKind, id: string, file: ReceiptFile, part 
  */
 export async function answerSentInGroup(kind: 'request' | 'tiktok', id: string): Promise<void> {
   if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+  const { sentReply } = await import('./sent-reply.service');
+  const { pickReceipts, renderWords, sumWords } = await import('./sent-reply');
+  const reply = await sentReply();
+  if (!reply.reply) return;
   try {
-    const files = await receiptFiles(kind, id);
+    const files = pickReceipts(await receiptFiles(kind, id), reply.receipts);
     if (kind === 'request') {
       const row = await prisma.bankRequest.findUnique({ where: { id } });
       if (!row) return;
-      const words = sentWords(row.account);
+      const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
       const quote = { id: row.waId, author: row.senderJid, text: row.text };
       if (files.length === 0) await answerInGroup(row.chat, quote, { text: words });
       for (const [index, file] of files.entries()) {
@@ -469,13 +491,13 @@ export async function answerSentInGroup(kind: 'request' | 'tiktok', id: string):
     }
     const row = await prisma.tiktokWithdrawal.findUnique({
       where: { id },
-      select: { account: true, bankChat: true, bankMessageId: true, announcedChat: true, announcedMessageId: true },
+      select: { account: true, payoutAmount: true, cashAmount: true, bankChat: true, bankMessageId: true, announcedChat: true, announcedMessageId: true },
     });
     if (!row) return;
     const chat = row.bankChat && row.bankMessageId ? row.bankChat : row.announcedChat;
     const messageId = row.bankChat && row.bankMessageId ? row.bankMessageId : row.announcedMessageId;
     if (!chat || !messageId) return;
-    const words = sentWords(row.account);
+    const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.payoutAmount - row.cashAmount, 'ILS') });
     if (files.length === 0) {
       await sendText(chat, words, sentStub(chat, messageId));
     }
