@@ -93,6 +93,14 @@ const today = (): DayRange => {
 
 const minutesSince = (at: string, now: number) => Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
 
+/**
+ * Today's list and remainders as last read in this tab: shown the moment the
+ * desk is opened again, while it is read afresh behind them. Held in memory
+ * only — gone with the tab, never written to the browser's storage.
+ */
+let lastDesk: Desk | null = null;
+let lastRemains: Line[] | null = null;
+
 export function BankTable({
   selectedKey,
   onOpen,
@@ -127,9 +135,10 @@ export function BankTable({
 }) {
   const { t, locale } = useLocale();
   const toast = useToast();
-  const [desk, setDesk] = useState<Desk | null>(null);
+  // Today's list as last read, shown at once on coming back to the page while it is read again.
+  const [desk, setDesk] = useState<Desk | null>(() => lastDesk);
   /** What is left of the transfers of the last fortnight, open or closed: the remainders' figure and list. */
-  const [remains, setRemains] = useState<Line[] | null>(null);
+  const [remains, setRemains] = useState<Line[] | null>(() => lastRemains);
   const [loading, setLoading] = useState(false);
   const [days, setDays] = useState<DayRange>(today);
   const [query, setQuery] = useState('');
@@ -179,6 +188,11 @@ export function BankTable({
       ]);
       setDesk(read);
       if (left) setRemains(left.lines);
+      // Only today's plain list is kept to show first: a search or other days are read fresh.
+      if (!asked) {
+        lastDesk = read;
+        if (left) lastRemains = left.lines;
+      }
     } catch (cause) {
       toast.error(
         t('errors.title'),
@@ -956,6 +970,11 @@ export function BankTable({
                                 <span className="max-w-[9rem] truncate text-primary-text">→ {line.forwardedTo!.map((entry) => entry.group).join('، ')}</span>
                               )}
                               {walletChip(line)}
+                              {line.unsentMessage && stateOf(line) !== 'done' && (
+                                <span className="font-medium text-warning-text" title="سُجّلت في النظام ولم تصل رسالتها لمجموعة التحويلات بعد">
+                                  ⏳ لم تصل للمجموعة
+                                </span>
+                              )}
                               {askedOf(line) && stateOf(line) !== 'done' && (
                                 <span className="font-medium text-warning-text" title={askedOf(line)!.inquiredBy ?? ''}>
                                   ❓ {clockOf(askedOf(line)!.inquiredAt!)}

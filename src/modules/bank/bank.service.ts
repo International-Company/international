@@ -15,7 +15,8 @@ import * as settings from '@/modules/settings/settings.service';
 import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { confirmTransfer, type Actor } from '@/modules/exchange/transaction.service';
-import { TRANSACTION_TYPE_META, type TransactionType } from '@/modules/exchange/transaction-types';
+import { TRANSACTION_TYPE_META, TRANSACTION_TYPES, type TransactionType } from '@/modules/exchange/transaction-types';
+import { copyGroupFor, groupFor, parseRoutes } from '@/modules/whatsapp/group-routes';
 
 const log = createLogger('bank');
 
@@ -118,6 +119,8 @@ export function deskLine(row: Row) {
       name: row.createdBy?.fullNameAr ?? null,
       phone: null as string | null,
     },
+    // Recorded, but its message not in the group yet: shown all the same, and said so.
+    unsentMessage: !(row.copyChat && row.copyMessageId) && !(row.announcedChat && row.announcedMessageId),
     // Its message in the groups: the transfers group's copy first, else its own announcement.
     messageRef: (row.copyChat && row.copyMessageId
       ? { chat: row.copyChat, waId: row.copyMessageId }
@@ -239,11 +242,41 @@ export async function desk(
    * there, and the requests written there. With no such group set, every
    * transfer, as before.
    */
-  const bank = await bankGroup();
+  const [bank, routes, mainGroup, groups, executors] = await Promise.all([
+    bankGroup(),
+    settings.getString('whatsapp.groupRoutes').then(parseRoutes),
+    settings.getString('whatsapp.groupId').then((id) => id.trim()),
+    watched(),
+    executorGroups(),
+  ]);
+  /*
+   * A deal routed to the bank group is the desk's the moment it is recorded,
+   * not only once its message reached the group: a slow or a down WhatsApp no
+   * longer keeps it off the list. Only of the last days, so nothing old and
+   * never routed comes back.
+   */
+  const routedHere = bank
+    ? TRANSACTION_TYPES.filter(
+        (type) => copyGroupFor(type, routes, mainGroup) === bank.id || groupFor(type, routes, mainGroup) === bank.id,
+      )
+    : [];
+  const notYetSent = routedHere.length
+    ? [
+        {
+          type: { in: routedHere },
+          unannounced: false,
+          copyMessageId: null,
+          announcedMessageId: null,
+          createdAt: { gte: new Date(Date.now() - 3 * 24 * 3_600_000) },
+        },
+      ]
+    : [];
   const inBankGroup = bank
-    ? { OR: [{ copyChat: bank.id }, { announcedChat: bank.id }] }
+    ? { OR: [{ copyChat: bank.id }, { announcedChat: bank.id }, ...notYetSent] }
     : {};
-  const [waiting, sent] = await Promise.all([
+  const groupName = (chat: string) => groups.find((group) => group.id === chat)?.name ?? null;
+  // The requests and TikTok transfers read beside the deals, all at once.
+  const [waiting, sent, requests, tiktok] = await Promise.all([
     db.transaction.findMany({
       where: {
         status: 'PENDING_TRANSFER',
@@ -265,6 +298,9 @@ export async function desk(
       take: 100,
       select: SELECT,
     }),
+    forDesk(groupName, range ?? null, db, bank?.id ?? null),
+    // TikTok withdrawals whose transfer went to the bank group: transfers like the rest.
+    tiktokForDesk(range ?? null, db, bank?.id ?? null),
   ]);
   const inRange = term
     ? await db.transaction.findMany({
@@ -291,16 +327,12 @@ export async function desk(
         select: SELECT,
       })
     : null;
-  // The groups' requests beside the deals, each list in the order things happened.
-  const groups = await watched();
-  const groupName = (chat: string) => groups.find((group) => group.id === chat)?.name ?? null;
-  const requests = await forDesk(groupName, range ?? null, db, bank?.id ?? null);
-  // TikTok withdrawals whose transfer went to the bank group: transfers like the rest.
-  const tiktok = await tiktokForDesk(range ?? null, db, bank?.id ?? null);
   // Looked for: what matches, of any day, in place of the days' list.
   if (term) {
-    requests.range = await searchRequests(term, groupName, db, bank?.id ?? null);
-    tiktok.range = await searchTiktok(term, db, bank?.id ?? null);
+    [requests.range, tiktok.range] = await Promise.all([
+      searchRequests(term, groupName, db, bank?.id ?? null),
+      searchTiktok(term, db, bank?.id ?? null),
+    ]);
   }
   const byTime = <T extends { at: Date }>(list: T[]) =>
     list.sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -316,25 +348,36 @@ export async function desk(
   const refs = [...lists.waiting, ...lists.sent, ...(lists.range ?? [])]
     .map((line) => line.messageRef)
     .filter((ref): ref is { chat: string; waId: string } => Boolean(ref));
-  const kept = refs.length
-    ? await db.groupMessage.findMany({
-        where: { OR: refs.map((ref) => ({ chat: ref.chat, waId: ref.waId })) },
-        select: { id: true, chat: true, waId: true },
-      })
-    : [];
+  const kindOfLine = (source: string | undefined) =>
+    (source === 'group' ? 'request' : source === 'tiktok' ? 'tiktok' : 'deal') as 'deal' | 'request' | 'tiktok';
+  const countedLines = [...lists.waiting, ...lists.sent, ...(lists.range ?? [])].filter((line) => line.status !== 'REVERSED');
+  const [kept, forwards, paid, assigned] = await Promise.all([
+    refs.length
+      ? db.groupMessage.findMany({
+          where: { OR: refs.map((ref) => ({ chat: ref.chat, waId: ref.waId })) },
+          select: { id: true, chat: true, waId: true },
+        })
+      : Promise.resolve([]),
+    refs.length
+      ? db.groupForward.findMany({
+          where: { OR: refs.map((ref) => ({ sourceChat: ref.chat, sourceWaId: ref.waId })) },
+          orderBy: { createdAt: 'asc' },
+          select: { sourceChat: true, sourceWaId: true, targetChat: true, targetName: true, auto: true, createdAt: true, inquiredAt: true, inquiredBy: true },
+        })
+      : Promise.resolve([]),
+    paidSoFar(countedLines.map((line) => ({ kind: kindOfLine((line as { source?: string }).source), id: line.id, currency: line.currency }))),
+    countedLines.length
+      ? db.ewalletAssignment.findMany({
+          where: { refId: { in: countedLines.map((line) => line.id) }, status: { in: ['ASSIGNED', 'DONE'] } },
+          select: { kind: true, refId: true, status: true, tellerId: true },
+        })
+      : Promise.resolve([]),
+  ]);
   /*
    * Where each was passed on to. Passed on by a person, or to one of the groups
    * that carry transfers out, a transfer still waiting is "forwarded": someone
    * has it in hand. A rule copying it elsewhere does not count.
    */
-  const executors = await executorGroups();
-  const forwards = refs.length
-    ? await db.groupForward.findMany({
-        where: { OR: refs.map((ref) => ({ sourceChat: ref.chat, sourceWaId: ref.waId })) },
-        orderBy: { createdAt: 'asc' },
-        select: { sourceChat: true, sourceWaId: true, targetChat: true, targetName: true, auto: true, createdAt: true, inquiredAt: true, inquiredBy: true },
-      })
-    : [];
   const handedOn = (ref: { chat: string; waId: string } | null) =>
     ref
       ? forwards
@@ -354,10 +397,6 @@ export async function desk(
   const kindOf = (source: string | undefined) =>
     (source === 'group' ? 'request' : source === 'tiktok' ? 'tiktok' : 'deal') as 'deal' | 'request' | 'tiktok';
   // Waiting, and sent: one closed short of its sum is shown so, with what is left of it.
-  const counted = [...lists.waiting, ...lists.sent, ...(lists.range ?? [])].filter((line) => line.status !== 'REVERSED');
-  const paid = await paidSoFar(
-    counted.map((line) => ({ kind: kindOf((line as { source?: string }).source), id: line.id, currency: line.currency })),
-  );
   /*
    * Today's sent transfers whose receipts were never read — closed before the
    * desk read receipts — read once in the background, so one closed short of
@@ -376,12 +415,6 @@ export async function desk(
     }
   }
   // Handed to a teller's Jawwal Pay wallet: whose, and whether it was sent from there.
-  const assigned = counted.length
-    ? await db.ewalletAssignment.findMany({
-        where: { refId: { in: counted.map((line) => line.id) }, status: { in: ['ASSIGNED', 'DONE'] } },
-        select: { kind: true, refId: true, status: true, tellerId: true },
-      })
-    : [];
   const walletTellers = assigned.length
     ? await db.user.findMany({
         where: { id: { in: [...new Set(assigned.map((row) => row.tellerId))] } },
