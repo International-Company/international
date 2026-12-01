@@ -75,6 +75,65 @@ export async function fromGroup(message: GroupMessageRef, db: DbClient = prisma)
   return true;
 }
 
+/** The transfers asked while the numbers were down, waiting for the desk to look at, with their group's name. */
+export async function lateRequests(actor: Actor) {
+  requireDesk(actor);
+  const rows = await prisma.lateGroupRequest.findMany({
+    where: { status: 'OPEN', createdAt: { gte: new Date(Date.now() - 3 * 24 * 3_600_000) } },
+    orderBy: { sentAt: 'asc' },
+    take: 200,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    chat: row.chat,
+    senderName: row.senderName,
+    text: row.text,
+    account: row.account,
+    name: row.name,
+    channel: row.channel,
+    amount: row.amount.toString(),
+    currency: row.currency,
+    sentAt: row.sentAt.toISOString(),
+  }));
+}
+
+/** One of them added to the desk's list as the bot would have, or put aside. */
+export async function decideLate(id: string, action: 'ADD' | 'DISMISS', actor: Actor & { name: string }) {
+  requireDesk(actor);
+  // Claimed first, so two people pressing at once add it once.
+  const claimed = await prisma.lateGroupRequest.updateMany({
+    where: { id, status: 'OPEN' },
+    data: { status: action === 'ADD' ? 'ADDED' : 'DISMISSED', decidedByName: actor.name, decidedAt: new Date() },
+  });
+  if (claimed.count === 0) throw errors.conflict('Already decided', 'bankDesk.late.gone');
+  if (action === 'DISMISS') return { ok: true };
+  const row = await prisma.lateGroupRequest.findUniqueOrThrow({ where: { id } });
+  await prisma.bankRequest
+    .create({
+      data: {
+        chat: row.chat,
+        waId: row.waId,
+        senderJid: row.senderJid,
+        senderName: row.senderName,
+        senderPhone: row.senderPhone,
+        text: row.text,
+        account: row.account,
+        name: row.name,
+        channel: row.channel,
+        amount: row.amount,
+        currency: row.currency,
+        auto: false,
+        addedByName: actor.name,
+        createdAt: row.sentAt,
+      },
+    })
+    .catch((error: { code?: string }) => {
+      if (error?.code !== 'P2002') throw error;
+    });
+  log.info('A transfer request that arrived late was added to the list', { by: actor.name });
+  return { ok: true };
+}
+
 /** A group message the bot could not read, added to the desk's list by a person. */
 export async function addByHand(
   messageId: string,

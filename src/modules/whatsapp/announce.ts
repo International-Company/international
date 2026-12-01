@@ -1128,6 +1128,7 @@ async function groupNames(): Promise<Map<string, string>> {
  * and still standing: one deleted since is not sent.
  */
 export async function unsentDeals(hours = 72): Promise<UnsentDeal[]> {
+  if (!(await settings.getBoolean('whatsapp.enabled'))) return [];
   const deals = await prisma.transaction.findMany({
     where: {
       createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
@@ -1169,6 +1170,38 @@ export async function unsentDeals(hours = 72): Promise<UnsentDeal[]> {
       took: `${figure(deal.toAmount)} ${deal.toCurrency}`,
       group: names.get(group) ?? group,
     }));
+}
+
+/** Sent once, a little after a number comes back; a second return meanwhile waits for it. */
+let catchUp: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * A number back after being down: half a minute later, once it has settled,
+ * the deals of the last twelve hours never sent go to their groups, marked
+ * late. Deals of the last two minutes are left to their own sending.
+ */
+export function catchUpAfterReconnect(): void {
+  if (catchUp) return;
+  catchUp = setTimeout(() => {
+    void (async () => {
+      try {
+        const due = (await unsentDeals(12)).filter((deal) => Date.now() - new Date(deal.createdAt).getTime() > 2 * 60_000);
+        if (due.length === 0) return;
+        log.info('Sending the deals missed while WhatsApp was down', { count: due.length });
+        let sent = 0;
+        for (const [index, deal] of due.entries()) {
+          if (!isLinked()) break;
+          if (index > 0) await new Promise((resolve) => setTimeout(resolve, 1_500));
+          if ((await resendDeal(deal.id).catch(() => 'FAILED')) === 'SENT') sent += 1;
+        }
+        log.info('Deals missed while WhatsApp was down were sent', { sent, of: due.length });
+      } catch (error) {
+        log.warn('Could not send the deals missed while WhatsApp was down', { error });
+      } finally {
+        catchUp = null;
+      }
+    })();
+  }, 30_000);
 }
 
 /** One deal sent at a time, so a double press never sends it twice. */

@@ -68,6 +68,9 @@ setInterval(() => {
  */
 const STALE_AFTER_MS = 30 * 60_000;
 
+/** A group's words missed while down are put aside for a person if no older than this. */
+const LATE_KEEP_MS = 24 * 60 * 60_000;
+
 /** How long a copy knocked off by another waits before trying the number again. */
 const REPLACED_WAIT_MS = 2 * 60_000;
 
@@ -85,6 +88,8 @@ interface Session {
   retryAt?: number | null;
   /** When the last attempt to connect began. */
   openedAt?: number;
+  /** Since when a linked number has not been connected; null while it is, or once unlinked on purpose. */
+  downSince?: number | null;
   /** The last drop told in the log, so a number failing every few seconds is told once a minute. */
   toldClose?: { code: string; at: number };
   /** Bumped whenever a socket is replaced, so a stale one's events are ignored. */
@@ -184,7 +189,20 @@ export interface GroupReaction {
 
 type ReactionListener = (reaction: GroupReaction) => Promise<void> | void;
 
+/** Someone's words in a group, reaching the link after it was down: for a person to look at. */
+export interface LateGroupText {
+  chat: string;
+  waId: string;
+  author: string | null;
+  name: string | null;
+  phone: string | null;
+  text: string;
+  at: Date;
+}
+
 interface Shared {
+  /** Told of a group's words that arrived late; never acted on by the bot. */
+  lateListeners?: ((late: LateGroupText) => Promise<void> | void)[];
   sessions: Record<Account, Session>;
   /** Who is told of a message arriving — kept here so a reconnect keeps them. */
   listeners: Listener[];
@@ -266,6 +284,7 @@ async function open(account: Account): Promise<void> {
   holder.error = null;
   holder.retryAt = null;
   holder.openedAt = Date.now();
+  holder.downSince ??= Date.now();
 
   const { state, saveCreds } = await databaseAuthState(prisma, prefixOf(account));
   // WhatsApp refuses clients that claim an old version (405); ask WhatsApp Web which is current.
@@ -354,6 +373,34 @@ async function open(account: Account): Promise<void> {
       const sentAt = toNumber(message.messageTimestamp) * 1000;
       if (sentAt > 0 && Date.now() - sentAt > STALE_AFTER_MS) {
         stale++;
+        // Someone's words in a group, missed while the link was down: put aside for a person, never acted on.
+        if (
+          account !== 'private' &&
+          !message.key.fromMe &&
+          message.key.remoteJid.endsWith('@g.us') &&
+          message.key.id &&
+          Date.now() - sentAt < LATE_KEEP_MS
+        ) {
+          const seenLate = normalizeMessageContent(message.message);
+          const words = seenLate?.conversation ?? seenLate?.extendedTextMessage?.text ?? '';
+          if (words.trim() && firstSighting(shared.groupSeen, `late:${message.key.remoteJid}:${message.key.id}`)) {
+            const author = message.key.participant ?? null;
+            const late: LateGroupText = {
+              chat: message.key.remoteJid,
+              waId: message.key.id,
+              author,
+              name: message.pushName ?? null,
+              phone: [message.key.participantAlt, author].find((jid) => jid?.endsWith('@s.whatsapp.net')) ?? null,
+              text: words,
+              at: new Date(sentAt),
+            };
+            for (const listener of (shared.lateListeners ??= [])) {
+              void Promise.resolve()
+                .then(() => listener(late))
+                .catch((error) => log.error('A late group message handler failed', { error }));
+            }
+          }
+        }
         continue;
       }
       // The private number hears people writing to it, and nothing else.
@@ -594,12 +641,18 @@ async function open(account: Account): Promise<void> {
       holder.status = 'CONNECTED';
       holder.qr = null;
       holder.error = null;
+      holder.downSince = null;
+      // Back: the deals recorded while it was down go to their groups now, marked late.
+      if (account !== 'private') {
+        void import('./announce').then((module) => module.catchUpAfterReconnect()).catch(() => undefined);
+      }
       holder.me = sock.user ? { id: sock.user.id, name: sock.user.name ?? null } : null;
       log.info('WhatsApp linked', { account, id: holder.me?.id });
       void groupsOf(account, true).catch(() => undefined);
     }
 
     if (update.connection === 'close') {
+      holder.downSince ??= Date.now();
       const code = (
         update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
       )?.output?.statusCode;
@@ -776,10 +829,30 @@ export async function disconnect(account: Account = 'main'): Promise<void> {
   holder.me = null;
   holder.error = null;
   holder.groups = null;
+  holder.downSince = null;
   if (sock) {
     await sock.logout().catch(() => sock.end(undefined));
   }
   await clearSession(prisma, prefixOf(account));
+}
+
+/** Told of a group's words that reached the link late, after it was down. */
+export function onLateGroupText(listener: (late: LateGroupText) => Promise<void> | void): void {
+  (shared.lateListeners ??= []).push(listener);
+}
+
+/**
+ * Whether the office's numbers are up, for a watcher outside WhatsApp: each
+ * linked number down longer than this many minutes is named by role. Unlinked
+ * on purpose, or never linked, is not down.
+ */
+export function downNumbers(minutes = 10): { account: Account; minutes: number }[] {
+  return ACCOUNTS.flatMap((account) => {
+    const since = shared.sessions[account].downSince;
+    if (!since) return [];
+    const down = Math.floor((Date.now() - since) / 60_000);
+    return down >= minutes ? [{ account, minutes: down }] : [];
+  });
 }
 
 export interface LinkSnapshot {

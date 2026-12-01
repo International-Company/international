@@ -6,6 +6,7 @@ import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { cn } from '@/ui/utils';
 import { BankTable } from './bank-table';
+import { LateRequests } from './late-requests';
 import { GroupFeed } from './group-feed';
 import { TransferDetail } from './transfer-detail';
 import { ForwardSheet, type Group } from './forward-panel';
@@ -159,6 +160,8 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
           }}
         />
       ) : (
+        <>
+        <LateRequests onAdded={changed} />
         <BankTable
           selectedKey={selectedKey}
           onOpen={choose}
@@ -178,6 +181,7 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
           version={version}
           onChanged={changed}
         />
+        </>
       )}
 
       {mode === 'work' && selected && (

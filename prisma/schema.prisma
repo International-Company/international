@@ -3034,3 +3034,32 @@ model AuditTellerDay {
   @@index([day])
   @@map("audit_teller_days")
 }
+
+/// A transfer asked in a followed group while the office's numbers were down,
+/// reaching the link only when it came back. Never acted on by the bot: put
+/// before the bank desk to add to its list, or put aside.
+model LateGroupRequest {
+  id          String    @id @default(cuid())
+  chat        String
+  waId        String
+  senderJid   String?
+  senderName  String?
+  senderPhone String?
+  text        String    @default("")
+  account     String
+  name        String?
+  channel     String?
+  amount      BigInt
+  currency    String    @default("ILS")
+  /// When it was written in the group.
+  sentAt      DateTime
+  /// OPEN | ADDED | DISMISSED
+  status      String    @default("OPEN")
+  decidedByName String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([chat, waId])
+  @@index([status, createdAt])
+  @@map("late_group_requests")
+}

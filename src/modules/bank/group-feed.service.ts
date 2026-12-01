@@ -16,7 +16,9 @@ import {
   replyToSent,
   answerInGroup,
   isLinked,
+  onLateGroupText,
   type GroupSighting,
+  type LateGroupText,
 } from '@/modules/whatsapp/whatsapp.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
 import { transferChannels } from '@/modules/exchange/machine.service';
@@ -138,6 +140,41 @@ async function keep(sighting: GroupSighting): Promise<void> {
   }
 }
 
+/**
+ * A transfer asked in a watched group while the numbers were down, reaching
+ * the link only now: put aside for the desk — never added by itself, for it
+ * may have been sent by hand meanwhile. One already on the list is left.
+ */
+async function keepLate(late: LateGroupText): Promise<void> {
+  const groups = await watched();
+  if (!groups.some((group) => group.id === late.chat)) return;
+  const read = readTransferRequest(late.text, await transferChannels());
+  if (!read) return;
+  const listed = await prisma.bankRequest.findUnique({ where: { chat_waId: { chat: late.chat, waId: late.waId } }, select: { id: true } });
+  if (listed) return;
+  await prisma.lateGroupRequest
+    .create({
+      data: {
+        chat: late.chat,
+        waId: late.waId,
+        senderJid: late.author,
+        senderName: late.name?.slice(0, 120) ?? null,
+        senderPhone: late.phone?.split('@')[0] ?? null,
+        text: late.text.slice(0, 2000),
+        account: read.account,
+        name: read.name,
+        channel: read.channel,
+        amount: read.amount,
+        currency: read.currency,
+        sentAt: late.at,
+      },
+    })
+    .catch((error: { code?: string }) => {
+      if (error?.code !== 'P2002') throw error;
+    });
+  log.info('A transfer request that arrived late was put aside for the desk');
+}
+
 /** What was older than the office keeps, with the files only it held. */
 export async function sweep(): Promise<number> {
   const days = Math.max(1, await settings.getNumber(RETENTION_SETTING));
@@ -197,6 +234,9 @@ export function registerGroupFeed(): void {
   registered = true;
   onGroupSighting((sighting) =>
     keep(sighting).catch((error) => log.warn('Could not keep a group message', { error })),
+  );
+  onLateGroupText((late) =>
+    keepLate(late).catch((error) => log.warn('Could not keep a late transfer request', { error })),
   );
   // Hourly, so a busy group never grows the database past what the office keeps.
   const timer = setInterval(
