@@ -4152,6 +4152,8 @@ const en = {
     correctNotHere: 'Only a USDT receipt can have its amount corrected',
     correctCoinsFixed: 'The USDT amount is what arrived on the chain and cannot change — change the payout money or the price only',
     correctPriceFar: 'The price {price} is too far from {against} (the deal’s, the board’s, or one dollar a coin into dollars) — check it',
+    correctPartlyPaid: 'Part of this deal’s transfer was already sent — it is not corrected, or the whole sum would be asked for again. Reverse it by hand after checking what went',
+    correctNoBoard: 'The board has no price for that money — add one first, or correct in the same money',
     correctNothing: 'Nothing changed in the amount or the money',
     whatsappNoGroup: 'Choose the WhatsApp group first',
     whatsappWelcomeEmpty: 'Write the welcome message first',

@@ -429,7 +429,9 @@ async function open(account: Account): Promise<void> {
           if (
             typed?.protocolMessage ||
             typed?.reactionMessage ||
-            message.key.remoteJid.split('@')[0] === self
+            message.key.remoteJid.split('@')[0] === self ||
+            // Sent by the system itself from the other number on this phone: no one took the chat over.
+            (message.key.id && sentByBot(message.key.id))
           ) {
             continue;
           }
@@ -713,6 +715,7 @@ async function open(account: Account): Promise<void> {
         if (!linked) {
           holder.status = 'OFF';
           holder.error = 'qrExpired';
+          holder.downSince = null;
           return;
         }
         holder.status = 'CONNECTING';
@@ -766,6 +769,24 @@ function fail(account: Account, error: unknown) {
   holder.error = 'failed';
   log.error('WhatsApp connection failed', { account, error });
   recordIssue('whatsapp', 'WhatsApp connection failed', { account, error });
+  /*
+   * Still linked — a database blip at a deploy, a moment the line would not
+   * open — so tried again in a minute, as a dropped line is. A number unlinked
+   * stays off until someone links it.
+   */
+  const generation = holder.generation;
+  void hasSession(prisma, prefixOf(account))
+    .then((linked) => {
+      if (!linked || generation !== holder.generation || holder.retry || holder.status !== 'OFF') return;
+      holder.status = 'CONNECTING';
+      holder.retryAt = Date.now() + 60_000;
+      holder.retry = setTimeout(() => {
+        holder.retry = null;
+        holder.retryAt = null;
+        void open(account).catch((next) => fail(account, next));
+      }, 60_000);
+    })
+    .catch(() => undefined);
 }
 
 /** Starts linking a number: shows a QR when it is not linked, or resumes it when it is. */
@@ -780,7 +801,11 @@ export async function connect(account: Account = 'main'): Promise<void> {
   }
   if (holder.retry) clearTimeout(holder.retry);
   holder.retry = null;
-  await open(account);
+  // A first attempt that fails is said as one, not left "connecting" for ever.
+  await open(account).catch((error) => {
+    fail(account, error);
+    throw error;
+  });
 }
 
 /**
@@ -1301,7 +1326,9 @@ export async function sendText(
   quoted?: WAMessage,
 ): Promise<SentMessage> {
   const sock = await socketFor(jid);
-  const sent = await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
+  // To a person: marked as the system's own, so the private number on the same phone does not take it for staff.
+  const own = jid.endsWith('@g.us') ? {} : { messageId: botPictureId(sock) };
+  const sent = await sock.sendMessage(jid, { text }, { ...(quoted ? { quoted } : {}), ...own });
   tellOwn(jid, sent?.key.id, text, false, sock.user?.id);
   return sent;
 }

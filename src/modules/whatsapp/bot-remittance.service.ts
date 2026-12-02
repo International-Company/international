@@ -19,6 +19,7 @@ import {
   readAccount,
   readMethod,
   readName,
+  notAnAnswer,
   type BotRemittanceSettings,
   type Step,
 } from './bot-remittance';
@@ -142,8 +143,31 @@ async function takePhoto(incoming: IncomingText, chosen: BotRemittanceSettings, 
       return true;
     }
   }
-  // A second notice while the first was still being asked about: the first goes with what it has.
-  if (open) await post(open.id, chosen).catch((error) => log.warn('Could not post an earlier notice', { reason: String(error) }));
+  /*
+   * A second photo while the first is still being asked about: the same
+   * remittance — another screen of it — unless both carry numbers and they
+   * differ. The same one goes on being asked about; another posts the first.
+   */
+  if (open) {
+    const sameOne = !reference || !referenceKey(open.reference) || referenceKey(open.reference) === reference;
+    if (sameOne) {
+      const fill = {
+        ...(!open.reference && read.reference ? { reference: read.reference.trim().slice(0, 40) } : {}),
+        ...(!open.country && read.country?.trim() ? { country: read.country.trim().slice(0, 80) } : {}),
+      };
+      const draft = { name: open.name, country: open.country, method: open.method, account: open.account, ...fill };
+      const next = nextStep(draft);
+      await prisma.botRemittanceRequest.updateMany({ where: { id: open.id, status: 'COLLECTING' }, data: { ...fill, step: next } });
+      if (next === 'DONE') {
+        await post(open.id, chosen);
+        await say(incoming, chosen.done);
+      } else {
+        await say(incoming, `وصلتنا الصورة ✅\n${question(next, await channels(), draft.method)}`, true);
+      }
+      return true;
+    }
+    await post(open.id, chosen).catch((error) => log.warn('Could not post an earlier notice', { reason: String(error) }));
+  }
 
   const kept = await keepMedia({ bytes: media.data, mimeType: media.mimeType }, null);
   const network = read.network && networks.includes(read.network) ? read.network : null;
@@ -175,6 +199,7 @@ async function takePhoto(incoming: IncomingText, chosen: BotRemittanceSettings, 
 async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings, open: Request): Promise<boolean> {
   const answer = (incoming.text ?? '').trim();
   if (!answer) return false;
+  if (!CANCEL.test(answer) && notAnAnswer(answer)) return false;
   const store = await import('./bot-store');
   await store.recordMessage(incoming.chat, incoming.senderPhone, 'customer', answer, { waId: incoming.message.key.id ?? undefined }).catch(() => undefined);
 
@@ -198,7 +223,8 @@ async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings,
     const method = readMethod(answer, ways);
     if (method) value = { method };
   } else if (step === 'ACCOUNT') {
-    const account = readAccount(answer) ?? (open.tries >= 1 && answer.length >= 3 ? answer.slice(0, 80) : null);
+    // An account is digits: words are never taken for one.
+    const account = readAccount(answer);
     if (account) value = { account };
   }
 
@@ -209,14 +235,19 @@ async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings,
       await say(incoming, chosen.done);
       return true;
     }
-    await prisma.botRemittanceRequest.update({ where: { id: open.id }, data: { tries: { increment: 1 } } });
+    await prisma.botRemittanceRequest.updateMany({ where: { id: open.id, status: 'COLLECTING' }, data: { tries: { increment: 1 } } });
     await say(incoming, `لم أفهم الإجابة 🙏\n${question(step, ways, open.method)}`);
     return true;
   }
 
   const draft = { name: open.name, country: open.country, method: open.method, account: open.account, ...value };
   const next = nextStep(draft);
-  await prisma.botRemittanceRequest.update({ where: { id: open.id }, data: { ...value, step: next, tries: 0 } });
+  // Written only while it is still being asked about: posted meanwhile by the half-hour clock, it is a person's now.
+  const kept = await prisma.botRemittanceRequest.updateMany({ where: { id: open.id, status: 'COLLECTING' }, data: { ...value, step: next, tries: 0 } });
+  if (kept.count !== 1) {
+    await say(incoming, chosen.done);
+    return true;
+  }
   if (next === 'DONE') {
     await post(open.id, chosen);
     await say(incoming, chosen.done);
@@ -241,10 +272,62 @@ async function post(requestId: string, chosen: BotRemittanceSettings): Promise<v
     data: { status: 'POSTED', postedAt: new Date() },
   });
   if (claimed.count !== 1) return;
+  let made: Awaited<ReturnType<typeof makeNotice>>;
+  try {
+    made = await makeNotice(requestId, chosen);
+  } catch (error) {
+    await prisma.botRemittanceRequest.updateMany({ where: { id: requestId, status: 'POSTED', noticeId: null }, data: { status: 'COLLECTING', postedAt: null } }).catch(() => undefined);
+    throw error;
+  }
+  const { request, notice, missing } = made;
+  const notices = await import('./remittance-notice.service');
+
+  const caption = cardCaption({
+    number: requestNumber(request.id),
+    country: request.country,
+    network: notices.networkWord(request.network),
+    amount: request.amount && request.currency ? `${toDecimalString(request.amount, 2).replace(/\.00$/, '')} ${request.currency}` : null,
+    reference: request.reference,
+    name: request.name ?? request.pushName,
+    phone: request.phone,
+    method: request.method,
+    account: request.account,
+    missing,
+  });
+  try {
+    const { sendMedia, sendText } = await import('./whatsapp.service');
+    const image = request.imageId ? await prisma.chatImage.findUnique({ where: { id: request.imageId }, select: { data: true, mimeType: true } }) : null;
+    const sent = await inTime(
+      image ? sendMedia(chosen.group!, { kind: 'image', data: Buffer.from(image.data), mimeType: image.mimeType }, caption) : sendText(chosen.group!, caption),
+    );
+    await prisma.botRemittanceRequest.update({ where: { id: request.id }, data: { groupChat: chosen.group, groupWaId: sent?.key.id ?? null } });
+  } catch (error) {
+    log.warn('A remittance card could not be posted in the requests group; it is on the board', {
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+  }
+  log.info('A remittance from the private number is on the board', { missing: missing.length });
+
+  if (chosen.autoSend && request.country) {
+    await inTime(sendToAgent(notice.id, null)).catch((error) =>
+      log.info('A remittance from the bot was left for a person to send', { reason: error instanceof Error ? error.message : 'unknown' }),
+    );
+  }
+}
+
+/** WhatsApp given this long to take a send: past it the customer's next message is not kept waiting behind it. */
+function inTime<T>(work: Promise<T>, ms = 45_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('WhatsApp did not answer in time')), ms))),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** The notice on the board, made from the request as it stands. */
+async function makeNotice(requestId: string, chosen: BotRemittanceSettings) {
   const request = await prisma.botRemittanceRequest.findUniqueOrThrow({ where: { id: requestId } });
   const missing = missingOf(request).map((entry) => MISSING_WORD[entry]);
-
-  const notices = await import('./remittance-notice.service');
   const way = request.method === CASH ? 'نقداً من المكتب' : request.method ? `${request.method}${request.account ? ` ${request.account}` : ''}` : null;
   const notice = await prisma.remittanceNotice.create({
     data: {
@@ -269,38 +352,7 @@ async function post(requestId: string, chosen: BotRemittanceSettings): Promise<v
     },
   });
   await prisma.botRemittanceRequest.update({ where: { id: request.id }, data: { noticeId: notice.id } });
-
-  const caption = cardCaption({
-    number: requestNumber(request.id),
-    country: request.country,
-    network: notices.networkWord(request.network),
-    amount: request.amount && request.currency ? `${toDecimalString(request.amount, 2).replace(/\.00$/, '')} ${request.currency}` : null,
-    reference: request.reference,
-    name: request.name ?? request.pushName,
-    phone: request.phone,
-    method: request.method,
-    account: request.account,
-    missing,
-  });
-  try {
-    const { sendMedia, sendText } = await import('./whatsapp.service');
-    const image = request.imageId ? await prisma.chatImage.findUnique({ where: { id: request.imageId }, select: { data: true, mimeType: true } }) : null;
-    const sent = image
-      ? await sendMedia(chosen.group!, { kind: 'image', data: Buffer.from(image.data), mimeType: image.mimeType }, caption)
-      : await sendText(chosen.group!, caption);
-    await prisma.botRemittanceRequest.update({ where: { id: request.id }, data: { groupChat: chosen.group, groupWaId: sent?.key.id ?? null } });
-  } catch (error) {
-    log.warn('A remittance card could not be posted in the requests group; it is on the board', {
-      reason: error instanceof Error ? error.message : 'unknown',
-    });
-  }
-  log.info('A remittance from the private number is on the board', { missing: missing.length });
-
-  if (chosen.autoSend && request.country) {
-    await sendToAgent(notice.id, null).catch((error) =>
-      log.info('A remittance from the bot was left for a person to send', { reason: error instanceof Error ? error.message : 'unknown' }),
-    );
-  }
+  return { request, notice, missing };
 }
 
 /** Every half-hour-quiet request posted with what it has: run each minute. */

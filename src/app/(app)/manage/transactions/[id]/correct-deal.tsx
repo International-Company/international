@@ -29,6 +29,9 @@ interface Facts {
 const shown = (scaled: string | bigint, places = 2) =>
   toDecimalString(BigInt(scaled), places).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
 
+/** USDT into dollars, priced as the counter prices it: a dollar a coin, less a percentage. */
+const percentPair = (from: string, to: string) => from.toUpperCase() === 'USDT' && to.toUpperCase() === 'USD';
+
 const typed = (value: string): bigint | null => {
   try {
     const parsed = parseMoney(value.replace(/,/g, '').trim() || 'x');
@@ -67,10 +70,17 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
       .then((read) => {
         setFacts(read);
         setCurrency(read.toCurrency);
-        setRate(shown(read.rate, 6));
         setCoins(shown(read.fromAmount));
-        setPercent('0');
-        setPayout(shown(read.toAmount));
+        const places = read.currencies.find((entry) => entry.code === read.toCurrency)?.decimals ?? 2;
+        setPayout(shown(read.toAmount, places));
+        // Into dollars the price is a coin for a dollar and the deal's own cut its percentage: never taken twice.
+        if (percentPair(read.fromCurrency, read.toCurrency)) {
+          setRate('1');
+          setPercent(shown(percentOff(BigInt(read.fromAmount), BigInt(read.toAmount))));
+        } else {
+          setRate(shown(read.rate, 6));
+          setPercent('0');
+        }
       })
       .catch((cause) => {
         failure(cause);
@@ -97,7 +107,7 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
     const off = percentValue(next.percent ?? percent);
     if (!howMany || !price || off === null) return;
     const places = decimalsOf(next.code ?? currency);
-    setPayout(shown(lessPercent(convert(howMany, price, places), off, places)));
+    setPayout(shown(lessPercent(convert(howMany, price, places), off, places), places));
   };
 
   /** A payout typed by hand: the percentage it comes to off the price is shown. */
@@ -114,9 +124,18 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
   const pick = (code: string) => {
     setCurrency(code);
     if (!facts) return;
+    if (percentPair(facts.fromCurrency, code)) {
+      // Dollars: a coin for a dollar, less the percentage — the deal's own when it was in dollars.
+      const own = code === facts.toCurrency ? shown(percentOff(BigInt(facts.fromAmount), BigInt(facts.toAmount))) : '0';
+      setRate('1');
+      setPercent(own);
+      follow({ code, rate: '1', percent: own });
+      return;
+    }
     if (code === facts.toCurrency) {
       setRate(shown(facts.rate, 6));
-      follow({ code, rate: shown(facts.rate, 6) });
+      setPercent('0');
+      follow({ code, rate: shown(facts.rate, 6), percent: '0' });
       return;
     }
     setRate('');
@@ -240,7 +259,7 @@ export function CorrectDeal({ id, open, onClose }: { id: string; open: boolean; 
             </span>
             <ArrowLeft className="size-4 rotate-180 text-content-tertiary" />
             <span className="font-bold text-content">
-              {amount ? shown(amount) : '—'} {facts.fromCurrency} → {paid ? shown(paid) : '—'} {currency}
+              {amount ? shown(amount) : '—'} {facts.fromCurrency} → {paid ? shown(paid, decimalsOf(currency)) : '—'} {currency}
             </span>
           </div>
 

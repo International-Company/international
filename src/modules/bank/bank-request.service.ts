@@ -303,12 +303,28 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
   if (row.status !== 'PENDING') {
     throw errors.conflict('This request is not waiting on a transfer', 'errors.notPendingTransfer');
   }
-  // The receipt given now joins those the groups it was passed on to answered it with.
-  if (image) await addReceipt('request', id, image, { actorId: actor.id });
-  await prisma.bankRequest.update({
-    where: { id },
+  /*
+   * Claimed before anything is said: two presses, two people, or a receipt
+   * marked in an executing group at the same moment — only one goes on, so the
+   * group is answered once and the receipt kept once.
+   */
+  const claimed = await prisma.bankRequest.updateMany({
+    where: { id, status: 'PENDING' },
     data: { status: 'SENT', sentAt: new Date(), sentByName: actor.name },
   });
+  if (claimed.count !== 1) {
+    throw errors.conflict('This request is not waiting on a transfer', 'errors.notPendingTransfer');
+  }
+  // The receipt given now joins those the groups it was passed on to answered it with.
+  if (image) {
+    try {
+      await addReceipt('request', id, image, { actorId: actor.id });
+    } catch (error) {
+      // Not kept: back to waiting, as it was, for the desk to try again.
+      await prisma.bankRequest.updateMany({ where: { id, status: 'SENT' }, data: { status: 'PENDING', sentAt: null, sentByName: null } });
+      throw error;
+    }
+  }
 
   // Answered as the office set it: by default every receipt it has, the first with the words under it.
   const reply = await sentReply();

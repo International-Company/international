@@ -24,6 +24,8 @@ async function reachable(id: string, viewer: Viewer) {
 export async function sendFromBoard(id: string, group: string | null, viewer: Viewer) {
   const notice = await reachable(id, viewer);
   if (notice.direction !== 'IN') throw errors.precondition('Only a received remittance is sent from here', 'errors.noticeDecided');
+  // Put aside, decided or paid: brought back first, never sent from here as it is.
+  if (notice.status !== 'NEW' && notice.status !== 'CHECKING') throw errors.conflict('This remittance has moved on', 'errors.noticeDecided');
   const { sendToAgent } = await import('./bot-remittance.service');
   await sendToAgent(notice.id, group);
   log.info('A remittance was sent to its agent from the board');
@@ -33,6 +35,7 @@ export async function sendFromBoard(id: string, group: string | null, viewer: Vi
 /** Confirmed or refused, as the agent said. */
 export async function decideFromBoard(id: string, decision: 'CONFIRMED' | 'REJECTED', viewer: Viewer, by: string) {
   const notice = await reachable(id, viewer);
+  if (notice.status === 'DISMISSED') throw errors.conflict('Brought back first', 'errors.noticeDecided');
   const { decideNotice } = await import('./remittance-notice.service');
   await decideNotice(notice.ownerId, notice.id, decision, by);
   return { ok: true };

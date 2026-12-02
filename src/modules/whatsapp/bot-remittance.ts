@@ -96,10 +96,30 @@ export function readMethod(answer: string, channels: string[]): string | null {
   return found.length === 1 ? found[0]! : null;
 }
 
-/** A name as written on the remittance: letters, two words at least. */
+/**
+ * Not an answer to what was asked: a question of its own, or a thanks or a
+ * greeting. The bot answers it as it always does, and the request waits on.
+ */
+export function notAnAnswer(text: string): boolean {
+  const said = plain(text);
+  if (!said) return true;
+  if (/[?؟]/.test(text)) return true;
+  const words = said.split(' ');
+  if (QUESTION_WORDS.has(words[0]!)) return true;
+  return words.every((word) => SMALL_TALK.has(word));
+}
+
+const QUESTION_WORDS = new Set(['كم', 'شو', 'ايش', 'وين', 'متي', 'ليش', 'ليه', 'هل', 'كيف', 'بدي', 'ممكن', 'لو', 'اديش', 'قديش', 'سعر']);
+const SMALL_TALK = new Set([
+  'شكرا', 'مشكور', 'تسلم', 'تمام', 'اوكي', 'اوك', 'ok', 'طيب', 'ماشي', 'مرحبا', 'اهلا', 'هلا', 'السلام', 'عليكم', 'وعليكم', 'صباح', 'مساء', 'الخير', 'النور',
+  'يعطيك', 'العافيه', 'الله', 'حبيبي', 'اخي', 'اخوي', 'نعم', 'اه', 'لا', 'خلص', 'انتظر', 'لحظه', 'ثواني',
+]);
+
+/** A name as written on the remittance: letters, two words at least, and not words of talk. */
 export function readName(answer: string): string | null {
   const name = answer.replace(/[^\p{L}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (name.length < 3 || name.length > 80) return null;
+  if (plain(name).split(' ').some((word) => SMALL_TALK.has(word) || QUESTION_WORDS.has(word))) return null;
   return name.split(' ').length >= 2 ? name : null;
 }
 

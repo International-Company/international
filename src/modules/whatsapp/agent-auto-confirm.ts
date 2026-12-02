@@ -41,12 +41,14 @@ export async function confirmFromAgentReply(input: {
     });
     noticeId = notice?.id ?? null;
   } else {
+    // Every notice still waiting in that group counts — an older one too — so a «تم» about it never confirms another.
     const notices = await prisma.remittanceNotice.findMany({
-      where: { ...waiting, agentChat: input.agentChat, sentAt: { gte: new Date(Date.now() - UNQUOTED_WINDOW_MS) } },
-      select: { id: true },
+      where: { ...waiting, agentChat: input.agentChat },
+      select: { id: true, sentAt: true },
       take: 2,
     });
-    noticeId = notices.length === 1 ? notices[0]!.id : null;
+    const only = notices.length === 1 ? notices[0]! : null;
+    noticeId = only && only.sentAt && Date.now() - only.sentAt.getTime() <= UNQUOTED_WINDOW_MS ? only.id : null;
   }
   if (!noticeId) return;
 

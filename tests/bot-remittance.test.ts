@@ -7,6 +7,7 @@ import {
   methodMenu,
   missingOf,
   nextStep,
+  notAnAnswer,
   parseBotRemittance,
   readAccount,
   readMethod,
@@ -98,5 +99,18 @@ describe('the bot taking a remittance in', () => {
     const short = cardCaption({ number: '#R-1', country: null, network: null, amount: null, reference: null, name: null, phone: null, method: CASH, account: null, missing: ['الاسم'] });
     assert.ok(short.includes('💳 الاستلام: نقداً من المكتب'));
     assert.ok(short.includes('⚠️ لم يُكمل الزبون: الاسم'));
+  });
+
+  it('leaves a question or a thanks to the bot, and never takes it for a name', () => {
+    assert.equal(notAnAnswer('كم سعر الدولار؟'), true);
+    assert.equal(notAnAnswer('كم سعر الدولار'), true);
+    assert.equal(notAnAnswer('تمام شكرا'), true);
+    assert.equal(notAnAnswer('السلام عليكم'), true);
+    assert.equal(notAnAnswer('أحمد محمد علي'), false);
+    assert.equal(notAnAnswer('تركيا'), false);
+    assert.equal(notAnAnswer('2'), false);
+    assert.equal(readName('تمام شكرا'), null);
+    assert.equal(readName('شكرا جزيلا'), null);
+    assert.equal(readName('سامي عودة'), 'سامي عودة');
   });
 });

@@ -33,7 +33,7 @@ export interface CorrectionInput {
 export async function correctionFacts(id: string, db: DbClient = prisma) {
   const deal = await db.transaction.findUnique({ where: { id } });
   if (!deal) throw errors.notFound('Transaction', id);
-  const linked = await coinsFixed(id, db);
+  const [linked, paid] = await Promise.all([coinsFixed(id, db), partlyPaid(id, db)]);
   return {
     reference: deal.reference,
     type: deal.type,
@@ -43,7 +43,7 @@ export async function correctionFacts(id: string, db: DbClient = prisma) {
     toAmount: deal.toAmount,
     rate: deal.rate,
     coinsFixed: linked,
-    refusal: refusalOf(deal),
+    refusal: refusalOf(deal) ?? (paid ? 'errors.correctPartlyPaid' : null),
   };
 }
 
@@ -54,6 +54,19 @@ function refusalOf(deal: { type: string; status: string; reversalOfId: string | 
   // Once the bank has sent it, the money has left: putting the figure right here would say it is still owed.
   if (deal.transferConfirmedAt) return 'errors.ownReverseSent';
   return null;
+}
+
+/**
+ * Part of its transfer already sent — a payment read off a receipt, or the
+ * receipt kept under it. Those stay with the deal they were sent for: a
+ * correction would ask for the whole sum again, and it would be sent twice.
+ */
+async function partlyPaid(id: string, db: DbClient): Promise<boolean> {
+  const [payment, proof] = await Promise.all([
+    db.transferPayment.findFirst({ where: { kind: 'deal', refId: id }, select: { id: true } }),
+    db.transactionProof.findFirst({ where: { transactionId: id, kind: 'TRANSFER' }, select: { id: true } }),
+  ]);
+  return Boolean(payment || proof);
 }
 
 /** The coins came from a transfer on the chain: what arrived is what arrived. */
@@ -88,6 +101,7 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     if (!original) throw errors.notFound('Transaction', id);
     const refusal = refusalOf(original);
     if (refusal) throw errors.precondition(`This deal cannot be corrected: ${refusal}`, refusal);
+    if (await partlyPaid(id, tx)) throw errors.precondition('Part of its transfer was already sent', 'errors.correctPartlyPaid');
 
     const fixed = await coinsFixed(id, tx);
     const coins = input.fromAmount ?? original.fromAmount;
@@ -109,6 +123,8 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     const byPercent = isPercentPair(original.fromCurrency, toCurrency);
     // The price is checked against the deal's own, one for one into dollars, or the board's for another money.
     const board = sameMoney || byPercent ? null : await quoteExchange(original.fromCurrency, toCurrency, coins, channel, tx).catch(() => null);
+    // Another money with no price on the board: nothing to check a slip against, so not done here.
+    if (!sameMoney && !byPercent && !board) throw errors.precondition('No board price for that money', 'errors.correctNoBoard');
     const against = sameMoney ? original.rate : byPercent ? MONEY_FACTOR : (board?.rate ?? null);
     const tooFar = (price: bigint) =>
       errors.precondition('That price is too far from the deal’s', 'errors.correctPriceFar', {
@@ -122,6 +138,8 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     if (paid <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
     const applied = rateOf(coins, paid);
     if (!priceIsSane(applied, against)) throw tooFar(applied);
+    // Into dollars a coin is worth a dollar at most: more would be the office paying to take it.
+    if (isPercentPair(original.fromCurrency, toCurrency) && applied > MONEY_FACTOR) throw tooFar(applied);
     const percent = input.percent?.trim().replace(/%/g, '');
     const percentNote = percent && Number(percent) !== 0 && Number.isFinite(Number(percent)) ? `النسبة: ${percent}%` : null;
     if (sameMoney && coins === original.fromAmount && paid === original.toAmount) {

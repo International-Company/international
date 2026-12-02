@@ -34,11 +34,20 @@ function requireSupervisor(actor: Actor): void {
 /** A day as Palestine counts it, from midnight to midnight. */
 export function dayRange(day: string): { from: Date; to: Date } {
   const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
-  const noon = new Date(Date.UTC(year, month - 1, date, 12));
-  const local = new Date(noon.toLocaleString('en-US', { timeZone: 'Asia/Hebron' }));
-  const offset = local.getTime() - new Date(noon.toLocaleString('en-US', { timeZone: 'UTC' })).getTime();
-  const from = new Date(Date.UTC(year, month - 1, date) - offset);
-  return { from, to: new Date(from.getTime() + 86_400_000) };
+  return { from: new Date(midnightOf(year, month, date)), to: new Date(midnightOf(year, month, date + 1)) };
+}
+
+/** Palestine's midnight starting a day, as a moment: its offset read at that very midnight, not at noon. */
+function midnightOf(year: number, month: number, date: number): number {
+  const wall = Date.UTC(year, month - 1, date);
+  const offsetAt = (at: number) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Hebron', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - at;
+  };
+  // Twice: the offset at a first guess, then at the moment that guess gives — right across a change of clock.
+  const first = wall - offsetAt(wall);
+  return wall - offsetAt(first);
 }
 
 /** Today, as Palestine counts it: YYYY-MM-DD. */

@@ -195,11 +195,12 @@ export async function sendForCheck(ownerId: string, id: string, agentChat: strin
   // The agent checks the notice, not the customer: their name and number stay with the office.
   const caption = `🔍 للتشييك — ${networkWord(notice.network)}${amount}`;
 
+  const started = new Date();
   await answer(ownerId, followed.id, caption, Buffer.from(image.data).toString('base64'));
-  // The message it went as: the newest the teller's number wrote there, carrying a photo.
+  // The message it went as: the photo with these very words, written there by this send — not another sent meanwhile.
   const sent = await prisma.tellerChatMessage.findFirst({
-    where: { chatId: followed.id, fromMe: true, imageId: { not: null } },
-    orderBy: { createdAt: 'desc' },
+    where: { chatId: followed.id, fromMe: true, imageId: { not: null }, text: caption, createdAt: { gte: new Date(started.getTime() - 1_000) } },
+    orderBy: { createdAt: 'asc' },
     select: { id: true },
   });
   const group = await prisma.tellerChat.findUnique({ where: { id: followed.id }, select: { name: true, phone: true } });
