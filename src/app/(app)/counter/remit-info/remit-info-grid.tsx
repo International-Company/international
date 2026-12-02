@@ -81,6 +81,13 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
   const [adding, setAdding] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [calcCode, setCalcCode] = useState<string>('');
+  /** On a phone or tablet the two halves take turns: the countries, or the calculator. */
+  const [pane, setPane] = useState<'countries' | 'calc'>('countries');
+  const calcFor = (code: string) => {
+    setCalcCode(code);
+    setPane('calc');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const failure = useCallback(
     (cause: unknown) =>
@@ -160,8 +167,32 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
         )}
       </div>
 
+      {/* Below the wide screen the countries and the calculator are one tap apart, not a page of scrolling. */}
+      <div role="tablist" className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-sunken p-1 ring-1 ring-border-subtle lg:hidden">
+        {(
+          [
+            ['countries', 'الدول'],
+            ['calc', 'حاسبة الحوالات'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={pane === key}
+            onClick={() => setPane(key)}
+            className={cn(
+              'h-10 rounded-xl text-sm font-semibold transition-all',
+              pane === key ? 'bg-surface text-content shadow-[var(--shadow-sm)]' : 'text-content-tertiary',
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="space-y-4">
+        <div className={cn('min-w-0 space-y-4', pane !== 'countries' && 'hidden lg:block')}>
           <CountrySearch countries={list} query={query} onQuery={setQuery} onOpen={open} />
 
           {recentRows.length > 0 && !query && (
@@ -194,7 +225,7 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
               ]}
             />
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <div className="-mx-4 flex gap-x-4 overflow-x-auto px-4 text-xs [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:gap-y-1 sm:px-0">
             {(
               [
                 ['all', 'الكل', counts.all],
@@ -203,7 +234,7 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
                 ['stale', 'أسعار تحتاج تحديث', counts.stale],
               ] as const
             ).map(([key, label, count]) => (
-              <label key={key} className="inline-flex cursor-pointer items-center gap-1.5 text-content-secondary">
+              <label key={key} className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-content-secondary">
                 <input type="radio" name="way" checked={way === key} onChange={() => setWay(key)} className="accent-[var(--color-primary)]" />
                 {label} <span className="text-content-tertiary">({count})</span>
               </label>
@@ -231,16 +262,16 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
                   <h2 className="pt-2 text-xs font-semibold text-content-tertiary">
                     {REGION_NAMES[r]} <span className="font-normal">({rows.length})</span>
                   </h2>
-                  <BoxGrid rows={rows} onCalc={setCalcCode} />
+                  <BoxGrid rows={rows} onCalc={calcFor} />
                 </Fragment>
               );
             })
           ) : (
-            <BoxGrid rows={shown} onCalc={setCalcCode} />
+            <BoxGrid rows={shown} onCalc={calcFor} />
           )}
         </div>
 
-        <div className="lg:sticky lg:top-4">
+        <div className={cn('mx-auto w-full max-w-xl lg:sticky lg:top-4 lg:max-w-none', pane !== 'calc' && 'hidden lg:block')}>
           {calcCountry ? (
             <CalculatorCard
               key={calcCountry.code}
@@ -414,7 +445,7 @@ function CountrySearch({
               onQuery('');
             }
           }}
-          placeholder="ابحث باسم الدولة بالعربي أو الإنجليزي، أو باسم العملة أو رمزها"
+          placeholder="ابحث عن دولة أو عملة"
           className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-content outline-none placeholder:text-content-tertiary"
         />
         {query ? (
@@ -422,7 +453,7 @@ function CountrySearch({
             مسح
           </button>
         ) : (
-          <kbd className="me-3 rounded border border-border-base px-1.5 font-mono text-[10px] text-content-tertiary">/</kbd>
+          <kbd className="me-3 hidden rounded sm:inline border border-border-base px-1.5 font-mono text-[10px] text-content-tertiary">/</kbd>
         )}
       </div>
 

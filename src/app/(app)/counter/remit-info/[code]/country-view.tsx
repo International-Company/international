@@ -19,6 +19,7 @@ import {
   LOCAL,
   upsideDown,
   type Base,
+  type Method,
 } from '@/modules/remit-info/remit-info';
 import type { InfoCountry } from '@/modules/remit-info/remit-info.service';
 import { Flag } from '../flag';
@@ -115,7 +116,7 @@ export function CountryView({ code, manager }: { code: string; manager: boolean 
             </div>
           </div>
           {manager && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
               <Button size="sm" variant="secondary" onClick={() => setEditing('rates')}>تعديل الأسعار</Button>
               <Button size="sm" variant="secondary" onClick={() => setEditing('methods')}>تعديل الطرق</Button>
               <Button size="sm" variant="secondary" onClick={() => setEditing('info')}>المعلومات</Button>
@@ -132,7 +133,7 @@ export function CountryView({ code, manager }: { code: string; manager: boolean 
         </div>
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 md:grid-cols-2">
         <CalculatorCard country={country} />
         <div className="space-y-6">
           <RatesCard country={country} />
@@ -237,7 +238,7 @@ function RateTd({ value, base, currency }: { value: string; base: Base; currency
           <div className="font-mono font-semibold text-content">
             {value} <span className="text-xs font-normal text-content-tertiary">{currency}</span>
           </div>
-          <div dir="ltr" className="text-right font-mono text-[11px] text-content-tertiary">
+          <div dir="ltr" className="hidden text-right font-mono text-[11px] text-content-tertiary sm:block">
             1 {currency} = {inverse} {base}
           </div>
         </>
@@ -253,60 +254,105 @@ function MethodsTable({ country, manager }: { country: InfoCountry; manager: boo
   const methods = manager ? country.methods : country.methods.filter((method) => method.active);
   const unitOf = (code: string) => (code === LOCAL ? country.currencyAr : BASE_NAMES[code as Base] ?? code);
 
+  /** One method's facts as words, the same on the phone's card and the wide table's row. */
+  const factsOf = (method: Method) => {
+    const fee = figure(method.fee);
+    const min = figure(method.min);
+    const max = figure(method.max);
+    const feeInShekels =
+      fee !== null && method.feeKind === 'FLAT' && method.feeCurrency !== 'ILS'
+        ? convert(fee, method.feeCurrency, 'ILS', country.rates, 'SEND')
+        : null;
+    return {
+      way: method.way === 'BOTH' ? 'إرسال واستقبال' : method.way === 'SEND' ? 'إرسال' : 'استقبال',
+      fee: fee === null ? '—' : method.feeKind === 'PERCENT' ? `${method.fee}%` : `${fmt(fee)} ${unitOf(method.feeCurrency)}`,
+      feeInShekels: feeInShekels === null ? null : `≈ ${fmt(feeInShekels)} شيكل`,
+      limits:
+        min === null && max === null
+          ? '—'
+          : [min !== null && `من ${fmt(min)}`, max !== null && `إلى ${fmt(max)}`].filter(Boolean).join(' ') +
+            ` ${unitOf(method.limitCurrency)}`,
+    };
+  };
+
   return (
     <Panel title="طرق الإرسال والاستقبال">
       {methods.length === 0 ? (
         <p className="py-4 text-center text-sm text-content-tertiary">لا طرق مسجّلة لهذه الدولة بعد.</p>
       ) : (
-        <div className="-mx-4 -my-4 overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-surface-sunken text-xs text-content-tertiary">
-              <tr>
-                {['الطريقة', 'الاتجاه', 'العمولة', 'الحدود', 'مدة الوصول', 'المطلوب من الزبون', 'ملاحظات'].map((h) => (
-                  <th key={h} className="px-4 py-2 text-start font-normal">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle align-top">
-              {methods.map((method) => {
-                const fee = figure(method.fee);
-                const min = figure(method.min);
-                const max = figure(method.max);
-                const feeInShekels =
-                  fee !== null && method.feeKind === 'FLAT' && method.feeCurrency !== 'ILS'
-                    ? convert(fee, method.feeCurrency, 'ILS', country.rates, 'SEND')
-                    : null;
-                const way = method.way === 'BOTH' ? 'إرسال واستقبال' : method.way === 'SEND' ? 'إرسال' : 'استقبال';
-                return (
-                  <tr key={method.id} className={cn(!method.active && 'text-content-tertiary')}>
-                    <td className="px-4 py-3 font-semibold text-content">
-                      {method.name}
-                      {!method.active && <div className="text-[11px] font-normal text-danger-text">متوقفة</div>}
-                    </td>
-                    <td className="px-4 py-3 text-content-secondary">{way}</td>
-                    <td className="px-4 py-3 font-mono text-content">
-                      {fee === null ? '—' : method.feeKind === 'PERCENT' ? `${method.fee}%` : `${fmt(fee)} ${unitOf(method.feeCurrency)}`}
-                      {feeInShekels !== null && <div className="text-[11px] text-content-tertiary">≈ {fmt(feeInShekels)} شيكل</div>}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-content">
-                      {min === null && max === null ? '—' : (
-                        <>
-                          {min !== null && <div>من {fmt(min)}</div>}
-                          {max !== null && <div>إلى {fmt(max)}</div>}
-                          <div className="text-[11px] text-content-tertiary">{unitOf(method.limitCurrency)}</div>
-                        </>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-content">{method.duration || '—'}</td>
-                    <td className="whitespace-pre-wrap px-4 py-3 text-content">{method.requirements || '—'}</td>
-                    <td className="whitespace-pre-wrap px-4 py-3 text-content-secondary">{method.notes || '—'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* A phone: a card each, the facts one under the other. */}
+          <div className="-mx-4 -my-4 divide-y divide-border-subtle md:hidden">
+            {methods.map((method) => {
+              const facts = factsOf(method);
+              return (
+                <div key={method.id} className={cn('space-y-2 px-4 py-3', !method.active && 'opacity-60')}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold text-content">{method.name}</span>
+                    <span className={cn('shrink-0 text-xs', method.active ? 'text-content-tertiary' : 'text-danger-text')}>
+                      {method.active ? facts.way : 'متوقفة'}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                    <MethodFact label="العمولة" value={facts.fee} hint={facts.feeInShekels} />
+                    <MethodFact label="الحدود" value={facts.limits} />
+                    {method.duration && <MethodFact label="مدة الوصول" value={method.duration} />}
+                    {method.requirements && <MethodFact label="المطلوب من الزبون" value={method.requirements} wide />}
+                    {method.notes && <MethodFact label="ملاحظات" value={method.notes} wide />}
+                  </dl>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Wider: one table, a row each. */}
+          <div className="-mx-4 -my-4 hidden overflow-x-auto md:block">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-sunken text-xs text-content-tertiary">
+                <tr>
+                  {['الطريقة', 'الاتجاه', 'العمولة', 'الحدود', 'مدة الوصول', 'المطلوب من الزبون', 'ملاحظات'].map((h) => (
+                    <th key={h} className="px-4 py-2 text-start font-normal">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle align-top">
+                {methods.map((method) => {
+                  const facts = factsOf(method);
+                  return (
+                    <tr key={method.id} className={cn(!method.active && 'text-content-tertiary')}>
+                      <td className="px-4 py-3 font-semibold text-content">
+                        {method.name}
+                        {!method.active && <div className="text-[11px] font-normal text-danger-text">متوقفة</div>}
+                      </td>
+                      <td className="px-4 py-3 text-content-secondary">{facts.way}</td>
+                      <td className="px-4 py-3 tabular-nums text-content">
+                        {facts.fee}
+                        {facts.feeInShekels && <div className="text-[11px] text-content-tertiary">{facts.feeInShekels}</div>}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-content">{facts.limits}</td>
+                      <td className="px-4 py-3 text-content">{method.duration || '—'}</td>
+                      <td className="whitespace-pre-wrap px-4 py-3 text-content">{method.requirements || '—'}</td>
+                      <td className="whitespace-pre-wrap px-4 py-3 text-content-secondary">{method.notes || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Panel>
+  );
+}
+
+function MethodFact({ label, value, hint, wide }: { label: string; value: string; hint?: string | null; wide?: boolean }) {
+  return (
+    <div className={cn('min-w-0', wide && 'col-span-2')}>
+      <dt className="text-[11px] text-content-tertiary">{label}</dt>
+      <dd className="whitespace-pre-wrap tabular-nums text-content">
+        {value}
+        {hint && <span className="ms-1 text-[11px] text-content-tertiary">{hint}</span>}
+      </dd>
+    </div>
   );
 }

@@ -230,7 +230,7 @@ export function CalculatorCard({
               aria-checked={active}
               onClick={() => turn(way)}
               className={cn(
-                'flex h-12 flex-col items-center justify-center rounded-xl text-sm font-semibold transition-all',
+                'flex h-12 min-w-0 flex-col items-center justify-center rounded-xl px-1 text-sm font-semibold transition-all',
                 active
                   ? way === 'SEND'
                     ? 'bg-primary text-white shadow-[var(--shadow-sm)]'
@@ -238,9 +238,9 @@ export function CalculatorCard({
                   : 'text-content-secondary hover:bg-surface hover:text-content',
               )}
             >
-              <span>{way === 'SEND' ? `إرسال إلى ${country.nameAr}` : `استقبال من ${country.nameAr}`}</span>
-              <span className={cn('text-[11px] font-medium', active ? 'text-white/80' : 'text-content-tertiary')}>
-                {way === 'SEND' ? `الزبون يدفع · المستفيد يستلم ${country.currency}` : `حوالة ${country.currency} · الزبون يستلم هنا`}
+              <span className="max-w-full truncate">{way === 'SEND' ? `إرسال إلى ${country.nameAr}` : `استقبال من ${country.nameAr}`}</span>
+              <span className={cn('max-w-full truncate text-[11px] font-medium', active ? 'text-white/80' : 'text-content-tertiary')}>
+                {way === 'SEND' ? `المستفيد يستلم ${country.currency}` : `حوالة بـ${country.currency}`}
               </span>
             </button>
           );
@@ -290,16 +290,16 @@ export function CalculatorCard({
           </div>
 
           {methods.length > 0 && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 ring-1 ring-border-subtle">
+            <div className="flex flex-col gap-2 rounded-2xl bg-surface px-4 py-3 ring-1 ring-border-subtle sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <span className="shrink-0 text-sm text-content-secondary">الطريقة</span>
-              <div className="flex flex-wrap justify-end gap-1 rounded-full bg-surface-sunken p-1">
+              <div className="flex flex-wrap gap-1 rounded-2xl bg-surface-sunken p-1 sm:justify-end sm:rounded-full">
                 {methods.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setMethodId(m.id)}
                     className={cn(
-                      'h-9 rounded-full px-3.5 text-sm transition-all',
+                      'h-9 flex-1 rounded-full px-3.5 text-sm transition-all sm:flex-none',
                       methodId === m.id ? 'bg-surface font-semibold text-content shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
                     )}
                   >
@@ -407,19 +407,21 @@ function AmountRow({
   return (
     <div
       className={cn(
-        'rounded-[1.35rem] px-4 transition-colors duration-150',
+        'rounded-[1.35rem] px-3 transition-colors duration-150 sm:px-4',
         hero ? 'py-6' : 'py-5',
         active ? 'bg-primary-subtle' : 'bg-surface-sunken',
       )}
     >
       <span className="text-xs font-medium text-content-secondary">{label}</span>
-      <div className="mt-3 flex items-center gap-3">
+      <div className="mt-3 flex items-center gap-2 sm:gap-3">
         {pill}
         <input
           type="text"
           dir="ltr"
           inputMode="decimal"
           autoComplete="off"
+          // Sizes itself and never drops below 16px, as the machine's fields do.
+          data-zoom-safe=""
           aria-label={label}
           value={value}
           placeholder="0"
