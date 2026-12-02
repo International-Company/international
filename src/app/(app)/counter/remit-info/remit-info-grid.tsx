@@ -39,7 +39,7 @@ function headline(country: InfoCountry): Base | null {
 }
 
 const priced = (country: InfoCountry) =>
-  BASES.some((base) => rateFor(country.rates, base, 'SEND') !== null || rateFor(country.rates, base, 'RECEIVE') !== null);
+  BASES.some((base) => base !== country.currency && (rateFor(country.rates, base, 'SEND') !== null || rateFor(country.rates, base, 'RECEIVE') !== null));
 
 const aliasesOf = (code: string) => WORLD.find((w) => w.code === code)?.aliases;
 
@@ -252,7 +252,7 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
                   <select
                     value={calcCode}
                     onChange={(event) => setCalcCode(event.target.value)}
-                    className="h-10 w-full rounded-md border border-border-base bg-surface px-2.5 text-sm font-semibold text-content outline-none focus:border-primary"
+                    className="h-12 w-full rounded-2xl bg-surface px-4 text-base font-semibold text-content shadow-[var(--shadow-sm)] outline-none ring-1 ring-border-subtle focus:ring-primary"
                   >
                     {REGIONS.map((r) => {
                       const rows = pricedList.filter((country) => regionOf(country.code) === r);
