@@ -31,6 +31,7 @@ import { cn } from '@/ui/utils';
 import { Lightbox } from '../manage/inbox/chat-ui';
 import { SearchTypeahead } from '@/ui/search-typeahead';
 import { Marked } from '@/ui/marked';
+import { RecoverReceipts } from './recover-receipts';
 import { typedDigits, wordsMatch } from '@/lib/arabic-search';
 
 /** A receipt on the screen answering what was typed: any name or number on it, however it is spelt. */
@@ -184,6 +185,8 @@ export function ReceiptsArchive() {
     return params.toString();
   }, [from, to, asked, category, source, limit]);
 
+  /** Read again after receipts were found: the same days, the list as it now is. */
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
     const had = cache.current.get(key);
@@ -200,7 +203,7 @@ export function ReceiptsArchive() {
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, version]);
 
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text).then(
@@ -249,6 +252,12 @@ export function ReceiptsArchive() {
             <h2 className="text-lg font-black">{t('bankArchive.title')}</h2>
             <p className="text-xs text-white/80">{t('bankArchive.subtitle')}</p>
           </div>
+          <RecoverReceipts
+            onDone={() => {
+              cache.current.clear();
+              setVersion((current) => current + 1);
+            }}
+          />
           {data && (
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <span className="rounded-xl bg-white/15 px-3 py-1.5 text-center ring-1 ring-white/20">

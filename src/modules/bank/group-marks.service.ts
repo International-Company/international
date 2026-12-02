@@ -518,6 +518,88 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   await takeReceipt(sighting, one.found.ref.waId, file, one.found, true);
 }
 
+/**
+ * Receipts sent in the groups for transfers forwarded there by hand before the
+ * system could tell where they went — found again. Every photo of the last two
+ * days kept as answering a message, not taken yet nor refused, is read: one
+ * quoting a transfer's message is taken as any reply is; one quoting a copy the
+ * system never knew is matched to the single open transfer its account names —
+ * never a guess — and taken then, with every check a receipt goes through.
+ */
+export async function recoverReceipts(actor: { permissions: string[] }) {
+  if (!['bank.execute', 'exchange.transfer.confirm'].some((key) => actor.permissions.includes(key))) {
+    const { errors } = await import('@/core/errors/app-error');
+    throw errors.forbidden('bank.execute');
+  }
+  const since = new Date(Date.now() - OPEN_WINDOW_MS);
+  const replies = await prisma.groupReply.findMany({
+    where: { createdAt: { gte: since } },
+    orderBy: { createdAt: 'asc' },
+    take: 300,
+  });
+  const keys = replies.map((reply) => `${reply.chat}|${reply.waId}`);
+  const [proofs, receipts, refused] = await Promise.all([
+    prisma.transactionProof.findMany({ where: { sourceKey: { in: keys } }, select: { sourceKey: true } }),
+    prisma.transferReceipt.findMany({ where: { sourceKey: { in: keys } }, select: { sourceKey: true } }),
+    prisma.receiptRejection.findMany({ where: { OR: replies.map((reply) => ({ chat: reply.chat, waId: reply.waId })) }, select: { chat: true, waId: true } }),
+  ]);
+  const done = new Set([
+    ...proofs.map((row) => row.sourceKey!),
+    ...receipts.map((row) => row.sourceKey!),
+    ...refused.map((row) => `${row.chat}|${row.waId}`),
+  ]);
+  const left = replies.filter((reply) => !done.has(`${reply.chat}|${reply.waId}`));
+
+  const taken = async (reply: { chat: string; waId: string }) =>
+    Boolean(
+      (await prisma.transactionProof.findFirst({ where: { sourceKey: `${reply.chat}|${reply.waId}` }, select: { id: true } })) ??
+        (await prisma.transferReceipt.findFirst({ where: { sourceKey: `${reply.chat}|${reply.waId}` }, select: { id: true } })),
+    );
+  let read = 0;
+  let linked = 0;
+  for (const reply of left) {
+    // The cost of reading kept in hand: the most recent stay for the next press.
+    if (read >= 60) break;
+    const file = await prisma.chatImage.findUnique({ where: { id: reply.mediaId }, select: { data: true, mimeType: true } });
+    if (!file || !file.mimeType.startsWith('image/')) continue;
+    const photo = { bytes: Buffer.from(file.data), mimeType: file.mimeType, fileName: null };
+    const sighting = {
+      chat: reply.chat,
+      waId: reply.waId,
+      fromMe: false,
+      name: null,
+      phone: null,
+      text: '',
+      mediaKind: 'image' as const,
+      at: reply.createdAt,
+    };
+    try {
+      // Quoting a transfer's own message, or a copy the system knows: taken as the reply it was.
+      const quotedTransfer = await transferOf({ chat: reply.chat, waId: reply.quotedWaId });
+      if (quotedTransfer) {
+        read++;
+        await takeReceipt(sighting, reply.quotedWaId, photo);
+      } else {
+        // Quoting a copy nobody wrote down: its account names the transfer, or it is left.
+        const open = await openTransfers();
+        if (open.length === 0) break;
+        read++;
+        const reading = await readReceiptPhoto(photo);
+        if (!reading.available || !reading.account) continue;
+        const wide = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
+        const one = pickOne(wide, reading, false);
+        if (!one) continue;
+        await takeReceipt(sighting, one.found.ref.waId, photo, one.found, true);
+      }
+      if (await taken(reply)) linked++;
+    } catch (error) {
+      log.warn('Could not take a receipt found again in a group', { error });
+    }
+  }
+  log.info('Receipts looked for again in the groups', { photos: left.length, read, linked });
+  return { photos: left.length, read, linked };
+}
+
 /** Where a photo came from, for an alert: the group's name when it is known. */
 function groupWord(sighting: GroupSighting): string {
   const name = sighting.name?.trim();
