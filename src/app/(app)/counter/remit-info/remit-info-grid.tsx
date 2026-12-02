@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowDownLeft, ArrowUpRight, Clock, EyeOff, Globe2, Pin, Plus, Search, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
-import { Button, EmptyState, Skeleton } from '@/ui/primitives';
+import { Button, Skeleton } from '@/ui/primitives';
 import { Dialog, useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
-import { BASE_NAMES, BASES, figure, inverseOf, methodServes, type Base } from '@/modules/remit-info/remit-info';
+import { BASE_NAMES, BASES, figure, methodServes, type Base } from '@/modules/remit-info/remit-info';
 import { matchesSearch, WORLD } from '@/modules/remit-info/world';
 import type { InfoCountry } from '@/modules/remit-info/remit-info.service';
 import { Flag } from './flag';
@@ -40,9 +39,8 @@ function headline(country: InfoCountry): Base | null {
 
 /**
  * The remittance desk's reference sheet: a box for each country the office
- * deals with, its rates against the shekel at a glance, found by typing any of
- * its names — Arabic or English, the currency's name or code. Enter opens the
- * first one found.
+ * deals with, its rates at a glance, found by typing any of its names —
+ * Arabic or English, the currency's name or code. Enter opens the first found.
  */
 export function RemitInfoGrid({ manager }: { manager: boolean }) {
   const { t } = useLocale();
@@ -75,7 +73,7 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
 
   useEffect(load, [load]);
 
-  // «/» anywhere on the page goes to the search, as on the other desks.
+  // «/» anywhere on the page goes to the search.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -109,107 +107,71 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
 
   const open = (code: string) => router.push(`/counter/remit-info/${code.toLowerCase()}`);
 
-  const filters: { key: Filter; label: string; count: number; tone?: string }[] = [
+  const filters: { key: Filter; label: string; count: number }[] = [
     { key: 'all', label: 'الكل', count: counts.all },
-    { key: 'send', label: 'للإرسال', count: counts.send },
-    { key: 'receive', label: 'للاستقبال', count: counts.receive },
-    { key: 'stale', label: 'أسعار قديمة', count: counts.stale, tone: 'warning' },
+    { key: 'send', label: 'إرسال', count: counts.send },
+    { key: 'receive', label: 'استقبال', count: counts.receive },
+    { key: 'stale', label: 'أسعار تحتاج تحديث', count: counts.stale },
   ];
 
   return (
-    <div className="space-y-4">
-      {/* The page's head: what it is, and the search that is the way in. */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-primary-hover p-4 text-white shadow-[var(--shadow-md)] sm:p-6">
-        <Globe2 className="pointer-events-none absolute -end-6 -top-6 size-40 text-white/10" />
-        <div className="relative flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-extrabold sm:text-2xl">استعلام الحوالات</h1>
-            <p className="mt-1 text-sm text-white/80">
-              أسعار التصريف وطرق الإرسال والاستقبال لكل دولة، وماكينة حساب بأسعار المكتب.
-            </p>
-          </div>
-          {manager && (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-bold text-white ring-1 ring-white/25 hover:bg-white/25"
-            >
-              <Plus className="size-4" />
-              إضافة دولة
-            </button>
-          )}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border-subtle pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-content">استعلام الحوالات</h1>
+          <p className="mt-1 text-sm text-content-secondary">أسعار التصريف وطرق الإرسال والاستقبال لكل دولة.</p>
         </div>
-        <div className="relative mt-4">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-content-tertiary" />
-          <input
-            ref={searchRef}
-            value={query}
-            autoFocus
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && shown[0]) open(shown[0].code);
-              if (event.key === 'Escape') setQuery('');
-            }}
-            placeholder="ابحث عن دولة أو عملة… مصر، Turkey، دينار، EGP"
-            className="h-12 w-full rounded-xl bg-surface ps-11 pe-10 text-base text-content shadow-sm outline-none ring-2 ring-transparent placeholder:text-content-tertiary focus:ring-white/60"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="مسح"
-              className="absolute end-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-content-tertiary hover:bg-surface-hover"
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </div>
+        {manager && (
+          <Button variant="secondary" onClick={() => setAdding(true)}>
+            إضافة دولة
+          </Button>
+        )}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {filters.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setFilter(item.key)}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold ring-1 transition-colors',
-              filter === item.key
-                ? 'bg-primary text-white ring-primary'
-                : 'bg-surface text-content-secondary ring-border-subtle hover:bg-surface-hover',
-            )}
-          >
-            {item.label}
-            <span
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          ref={searchRef}
+          value={query}
+          autoFocus
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && shown[0]) open(shown[0].code);
+            if (event.key === 'Escape') setQuery('');
+          }}
+          placeholder="بحث باسم الدولة أو العملة"
+          className="h-10 w-full rounded-lg border border-border-base bg-surface px-3 text-sm text-content outline-none placeholder:text-content-tertiary focus:border-primary sm:max-w-sm"
+        />
+        <div className="flex flex-wrap gap-4 text-sm">
+          {filters.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setFilter(item.key)}
               className={cn(
-                'rounded-full px-1.5 text-[10px]',
+                'border-b-2 pb-1 transition-colors',
                 filter === item.key
-                  ? 'bg-white/20'
-                  : item.tone === 'warning' && item.count > 0
-                    ? 'bg-warning-subtle text-warning-text'
-                    : 'bg-surface-sunken',
+                  ? 'border-content font-semibold text-content'
+                  : 'border-transparent text-content-tertiary hover:text-content-secondary',
               )}
             >
-              {item.count}
-            </span>
-          </button>
-        ))}
+              {item.label} <span className="text-content-tertiary">({item.count})</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {countries === null ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 10 }, (_, i) => (
-            <Skeleton key={i} className="h-36 rounded-2xl" />
+            <Skeleton key={i} className="h-32 rounded-lg" />
           ))}
         </div>
       ) : countries.length === 0 ? (
-        <EmptyState
-          title="لا دول بعد"
-          description={manager ? 'أضف الدول التي يتعامل معها المكتب، ثم ضع أسعارها وطرقها.' : 'لم يُضف المدير أي دولة بعد.'}
-          action={manager ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>إضافة دولة</Button> : undefined}
-        />
+        <div className="rounded-lg border border-dashed border-border-base py-14 text-center text-sm text-content-secondary">
+          {manager ? 'لا دول بعد. أضف الدول التي يتعامل معها المكتب.' : 'لم تُضف أي دولة بعد.'}
+        </div>
       ) : shown.length === 0 ? (
-        <EmptyState title="لا نتائج" description={`لا دولة تطابق «${query}»`} />
+        <div className="py-14 text-center text-sm text-content-secondary">لا نتائج لـ «{query}»</div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {shown.map((country) => (
@@ -236,9 +198,6 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
 
 function CountryBox({ country }: { country: InfoCountry }) {
   const base = headline(country);
-  const active = country.methods.filter((method) => method.active);
-  const sends = active.some((method) => methodServes(method, 'SEND'));
-  const receives = active.some((method) => methodServes(method, 'RECEIVE'));
   const stale = isStale(country);
   const pair = base ? country.rates[base] : null;
 
@@ -246,71 +205,40 @@ function CountryBox({ country }: { country: InfoCountry }) {
     <Link
       href={`/counter/remit-info/${country.code.toLowerCase()}`}
       className={cn(
-        'group relative flex flex-col gap-2 rounded-2xl bg-surface p-3 shadow-[var(--shadow-sm)] ring-1 ring-border-subtle transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)] hover:ring-primary',
+        'flex flex-col rounded-lg border border-border-subtle bg-surface transition-colors hover:border-content-tertiary',
         !country.active && 'opacity-60',
       )}
     >
-      <div className="flex items-start gap-2.5">
-        <Flag code={country.code} className="h-8 w-11 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <span className="truncate text-sm font-extrabold text-content">{country.nameAr}</span>
-            {country.pinned && <Pin className="size-3 shrink-0 text-primary-text" />}
-            {!country.active && <EyeOff className="size-3 shrink-0 text-content-tertiary" />}
-          </div>
-          <div className="truncate text-[11px] text-content-tertiary">
-            {country.currencyAr} · <span className="font-mono">{country.currency}</span>
+      <div className="flex items-center gap-2.5 p-3">
+        <Flag code={country.code} className="h-6 w-9 shrink-0" />
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-content">{country.nameAr}</div>
+          <div className="truncate text-xs text-content-tertiary">
+            {country.currencyAr} · {country.currency}
           </div>
         </div>
       </div>
 
-      {pair && base ? (
-        <div className="grid grid-cols-2 gap-1.5 text-center">
-          <RateCell label="إرسال" value={pair.send} base={base} currency={country.currency} />
-          <RateCell label="استقبال" value={pair.receive} base={base} currency={country.currency} />
+      <div className="grid grid-cols-2 border-t border-border-subtle text-center">
+        <div className="border-e border-border-subtle px-2 py-2">
+          <div className="text-[11px] text-content-tertiary">إرسال</div>
+          <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.send) ? pair.send : '—'}</div>
         </div>
-      ) : (
-        <div className="rounded-lg bg-surface-sunken py-2 text-center text-[11px] text-content-tertiary">لا أسعار بعد</div>
-      )}
+        <div className="px-2 py-2">
+          <div className="text-[11px] text-content-tertiary">استقبال</div>
+          <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.receive) ? pair.receive : '—'}</div>
+        </div>
+      </div>
 
-      <div className="mt-auto flex items-center justify-between gap-1 text-[10px]">
-        <div className="flex gap-1">
-          {sends && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-primary-subtle px-1.5 py-0.5 font-bold text-primary-text">
-              <ArrowUpRight className="size-3" />
-              إرسال
-            </span>
-          )}
-          {receives && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-success-subtle px-1.5 py-0.5 font-bold text-success-text">
-              <ArrowDownLeft className="size-3" />
-              استقبال
-            </span>
-          )}
-        </div>
-        <span
-          className={cn('inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap', stale ? 'font-bold text-warning-text' : 'text-content-tertiary')}
-          title={country.ratesAt ? new Date(country.ratesAt).toLocaleString('ar') : undefined}
-        >
-          <Clock className="size-3" />
-          {ago(country.ratesAt)}
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-subtle px-3 py-1.5 text-[11px] text-content-tertiary">
+        <span className="truncate">
+          {base ? `مقابل 1 ${BASE_NAMES[base]}` : 'بلا أسعار'}
+          {country.pinned && ' · مثبّتة'}
+          {!country.active && ' · مخفية'}
         </span>
+        <span className={cn('shrink-0 whitespace-nowrap', stale && 'text-warning-text')}>{ago(country.ratesAt)}</span>
       </div>
     </Link>
-  );
-}
-
-function RateCell({ label, value, base, currency }: { label: string; value: string; base: Base; currency: string }) {
-  const priced = figure(value) !== null;
-  return (
-    <div className="rounded-lg bg-surface-sunken px-1 py-1.5" title={priced ? `1 ${currency} = ${inverseOf(value)} ${base}` : undefined}>
-      <div className="text-[10px] text-content-tertiary">
-        {label} · 1 {BASE_NAMES[base]}
-      </div>
-      <div className={cn('font-mono text-sm font-extrabold', priced ? 'text-content' : 'text-content-tertiary')}>
-        {priced ? value : '—'}
-      </div>
-    </div>
   );
 }
 
@@ -346,44 +274,35 @@ function AddCountry({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="إضافة دولة" description="اختر الدولة، ثم ضع أسعارها وطرق الإرسال والاستقبال فيها." size="lg">
+    <Dialog open={open} onClose={onClose} title="إضافة دولة" size="lg">
       <div className="space-y-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-content-tertiary" />
-          <input
-            value={query}
-            autoFocus
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && list[0]) void add(list[0].code);
-            }}
-            placeholder="اسم الدولة أو العملة"
-            className="h-11 w-full rounded-xl bg-surface-sunken ps-9 pe-3 text-sm text-content outline-none ring-1 ring-border-subtle focus:ring-primary"
-          />
-        </div>
-        <div className="grid max-h-[55vh] grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+        <input
+          value={query}
+          autoFocus
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && list[0]) void add(list[0].code);
+          }}
+          placeholder="اسم الدولة أو العملة"
+          className="h-10 w-full rounded-lg border border-border-base bg-surface px-3 text-sm text-content outline-none focus:border-primary"
+        />
+        <div className="max-h-[55vh] divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle">
           {list.map((row) => (
             <button
               key={row.code}
               type="button"
               disabled={busy !== null}
               onClick={() => void add(row.code)}
-              className="flex items-center gap-2.5 rounded-xl p-2 text-start ring-1 ring-border-subtle hover:bg-surface-hover disabled:opacity-60"
+              className="flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-hover disabled:opacity-60"
             >
-              <Flag code={row.code} className="h-6 w-8 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold text-content">{row.nameAr}</div>
-                <div className="truncate text-[11px] text-content-tertiary">
-                  {row.nameEn} · {row.currencyAr} <span className="font-mono">{row.currency}</span>
-                </div>
-              </div>
-              {have.has(row.code) ? (
-                <span className="shrink-0 rounded-full bg-success-subtle px-2 py-0.5 text-[10px] font-bold text-success-text">مضافة</span>
-              ) : busy === row.code ? (
-                <span className="shrink-0 text-[10px] text-content-tertiary">…</span>
-              ) : (
-                <Plus className="size-4 shrink-0 text-content-tertiary" />
-              )}
+              <Flag code={row.code} className="h-5 w-7 shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-sm text-content">
+                {row.nameAr} <span className="text-content-tertiary">— {row.nameEn}</span>
+              </span>
+              <span className="shrink-0 font-mono text-xs text-content-tertiary">{row.currency}</span>
+              <span className="w-14 shrink-0 text-end text-xs text-content-tertiary">
+                {have.has(row.code) ? 'مضافة' : busy === row.code ? '…' : ''}
+              </span>
             </button>
           ))}
           {list.length === 0 && <div className="py-6 text-center text-sm text-content-tertiary">لا نتائج</div>}

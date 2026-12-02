@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/ui/primitives';
 import { Dialog } from '@/ui/overlay';
 import { Switch } from '@/ui/form';
@@ -136,7 +135,7 @@ function RatesEditor({ country, rates, onChange }: { country: InfoCountry; rates
 
   return (
     <div className="space-y-3">
-      <p className="rounded-xl bg-surface-sunken p-3 text-xs leading-relaxed text-content-secondary">
+      <p className="rounded-md bg-surface-sunken p-3 text-xs leading-relaxed text-content-secondary">
         اكتب كم <b>{country.currencyAr}</b> تساوي <b>وحدة واحدة</b> من كل عملة، مثل: 1 دولار = 48.5 جنيه.
         <br />
         <b>سعر الإرسال</b>: ما يستلمه المستفيد هناك مقابل كل وحدة يدفعها الزبون هنا.{' '}
@@ -148,14 +147,13 @@ function RatesEditor({ country, rates, onChange }: { country: InfoCountry; rates
         {BASES.map((base) => {
           const wrong = upsideDown(rates[base]);
           return (
-            <div key={base} className={cn('rounded-xl p-3 ring-1', wrong ? 'bg-warning-subtle ring-warning/40' : 'ring-border-subtle')}>
+            <div key={base} className={cn('rounded-md border p-3', wrong ? 'border-warning' : 'border-border-subtle')}>
               <div className="mb-2 flex items-center justify-between text-sm font-extrabold text-content">
                 <span>
                   1 {BASE_NAMES[base]} <span className="font-mono text-xs text-content-tertiary">{base}</span>
                 </span>
                 {wrong && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-warning-text">
-                    <AlertTriangle className="size-3.5" />
+                  <span className="text-[11px] text-warning-text">
                     الإرسال أعلى من الاستقبال
                   </span>
                 )}
@@ -218,10 +216,9 @@ function MethodsEditor({ country, methods, onChange }: { country: InfoCountry; m
             type="button"
             disabled={methods.length >= 20}
             onClick={() => onChange([...methods, blankMethod(kind)])}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-surface px-2.5 text-xs font-bold text-content-secondary ring-1 ring-border-subtle hover:bg-surface-hover disabled:opacity-50"
+            className="h-8 rounded-md border border-border-base bg-surface px-2.5 text-xs text-content-secondary hover:bg-surface-hover disabled:opacity-50"
           >
-            <Plus className="size-3.5" />
-            {METHOD_NAMES[kind]}
+            + {METHOD_NAMES[kind]}
           </button>
         ))}
       </div>
@@ -231,7 +228,7 @@ function MethodsEditor({ country, methods, onChange }: { country: InfoCountry; m
       )}
 
       {methods.map((method, index) => (
-        <div key={method.id} className="space-y-3 rounded-xl p-3 ring-1 ring-border-subtle">
+        <div key={method.id} className="space-y-3 rounded-md border border-border-subtle p-3">
           <div className="flex flex-wrap items-center gap-2">
             <input
               className={cn(inputClass, 'max-w-xs flex-1 font-bold')}
@@ -256,9 +253,9 @@ function MethodsEditor({ country, methods, onChange }: { country: InfoCountry; m
             </div>
             <Switch checked={method.active} onCheckedChange={(active) => update(method.id, { active })} label={method.active ? 'متاحة' : 'متوقفة'} />
             <div className="ms-auto flex gap-1">
-              <IconButton label="أعلى" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="size-4" /></IconButton>
-              <IconButton label="أسفل" disabled={index === methods.length - 1} onClick={() => move(index, 1)}><ArrowDown className="size-4" /></IconButton>
-              <IconButton label="حذف" onClick={() => onChange(methods.filter((m) => m.id !== method.id))}><Trash2 className="size-4 text-danger-text" /></IconButton>
+              <IconButton label="أعلى" disabled={index === 0} onClick={() => move(index, -1)}>أعلى</IconButton>
+              <IconButton label="أسفل" disabled={index === methods.length - 1} onClick={() => move(index, 1)}>أسفل</IconButton>
+              <IconButton label="حذف" onClick={() => onChange(methods.filter((m) => m.id !== method.id))}><span className="text-danger-text">حذف</span></IconButton>
             </div>
           </div>
 
@@ -322,7 +319,7 @@ function IconButton({ label, disabled, onClick, children }: { label: string; dis
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex size-8 items-center justify-center rounded-lg text-content-secondary hover:bg-surface-hover disabled:opacity-30"
+      className="h-8 rounded-md px-2 text-xs text-content-secondary hover:bg-surface-hover disabled:opacity-30"
     >
       {children}
     </button>
