@@ -127,6 +127,7 @@ const en = {
     inbox: 'Customer WhatsApp',
     remittanceBoard: 'Remittance board',
     remittanceRoutes: 'Remittance routes',
+    remitInfo: 'Remittance lookup',
     internalAudit: 'Internal audit',
     myReviews: 'Review notes',
     ewallets: 'Jawwal Pay wallets',

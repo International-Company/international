@@ -117,6 +117,14 @@ export const NAVIGATION: NavSection[] = [
         shortcut: 'g h',
       },
       {
+        // Each country's rates, ways of sending and receiving, and a calculator at the office's prices.
+        href: '/counter/remit-info',
+        labelKey: 'nav.remitInfo',
+        icon: 'rates',
+        permissions: ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage'],
+        matchPrefix: true,
+      },
+      {
         href: '/treasury/handovers',
         labelKey: 'nav.handovers',
         icon: 'handover',

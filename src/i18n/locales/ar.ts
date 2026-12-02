@@ -129,6 +129,7 @@ const ar: Dictionary = {
     inbox: 'واتساب العملاء',
     remittanceBoard: 'لوحة الحوالات',
     remittanceRoutes: 'توجيه الحوالات',
+    remitInfo: 'استعلام الحوالات',
     internalAudit: 'التدقيق الداخلي',
     myReviews: 'ملاحظات التدقيق',
     ewallets: 'محافظ جوال باي',

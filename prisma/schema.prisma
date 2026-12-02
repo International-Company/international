@@ -3126,3 +3126,35 @@ model LateGroupRequest {
   @@index([status, createdAt])
   @@map("late_group_requests")
 }
+
+/// A country on the remittance desk's reference sheet: its currency's rates
+/// against the currencies remittances come in, sending and receiving, its ways
+/// of sending and receiving, and what the tellers should know. The manager
+/// writes it; the tellers read it and quote from it.
+model RemitInfoCountry {
+  id           String   @id @default(cuid())
+  /// ISO two-letter code; one row per country (checked in code).
+  code         String
+  nameAr       String
+  /// The currency the remittances are paid in there, and its name in words.
+  currency     String
+  currencyAr   String
+  /// JSON: { ILS: { send, receive }, USD: …, JOD: …, EUR: … } — local per one base, as typed.
+  rates        String   @default("{}")
+  /// JSON: the ways of sending and receiving, each with its fee, limits, time and requirements.
+  methods      String   @default("[]")
+  /// What the tellers should know about the country, free text.
+  notes        String   @default("")
+  /// Shown first.
+  pinned       Boolean  @default(false)
+  /// Hidden from the tellers while the office does not deal with it.
+  active       Boolean  @default(true)
+  /// When the rates were last changed, apart from the rest.
+  ratesAt      DateTime?
+  byName       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([code])
+  @@map("remit_info_countries")
+}
