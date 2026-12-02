@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale } from '@/i18n/provider';
@@ -9,12 +9,13 @@ import { say } from '@/lib/failure';
 import { Button, Skeleton } from '@/ui/primitives';
 import { Dialog, useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
-import { BASE_NAMES, BASES, figure, methodServes, type Base } from '@/modules/remit-info/remit-info';
-import { matchesSearch, WORLD } from '@/modules/remit-info/world';
+import { BASE_NAMES, BASES, figure, methodServes, rateFor, type Base } from '@/modules/remit-info/remit-info';
+import { foldSearch, matchesSearch, regionOf, REGION_NAMES, REGIONS, searchRank, WORLD, type Region } from '@/modules/remit-info/world';
 import type { InfoCountry } from '@/modules/remit-info/remit-info.service';
+import { CalculatorCard } from './calculator';
 import { Flag } from './flag';
 
-type Filter = 'all' | 'send' | 'receive' | 'stale';
+type Way = 'all' | 'send' | 'receive' | 'stale';
 
 /** Rates older than this are flagged on the box: a day-old price is a question to ask. */
 export const STALE_MS = 24 * 3600_000;
@@ -37,10 +38,37 @@ function headline(country: InfoCountry): Base | null {
   return BASES.find((base) => figure(country.rates[base].send) || figure(country.rates[base].receive)) ?? null;
 }
 
+const priced = (country: InfoCountry) =>
+  BASES.some((base) => rateFor(country.rates, base, 'SEND') !== null || rateFor(country.rates, base, 'RECEIVE') !== null);
+
+const aliasesOf = (code: string) => WORLD.find((w) => w.code === code)?.aliases;
+
+// The countries this browser opened last, for the way back to them. Only a
+// convenience: storage that is blocked or empty simply shows none.
+const RECENT_KEY = 'remit-info.recent';
+
+function readRecent(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((code) => typeof code === 'string').slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberCountry(code: string) {
+  try {
+    const list = [code, ...readRecent().filter((c) => c !== code)].slice(0, 6);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    // Storage blocked: nothing to remember with.
+  }
+}
+
 /**
- * The remittance desk's reference sheet: a box for each country the office
- * deals with, its rates at a glance, found by typing any of its names —
- * Arabic or English, the currency's name or code. Enter opens the first found.
+ * The remittance desk's reference sheet: the countries the office deals with,
+ * by region, found by typing any of their names, and beside them a calculator
+ * that quotes any of them at its own prices.
  */
 export function RemitInfoGrid({ manager }: { manager: boolean }) {
   const { t } = useLocale();
@@ -48,9 +76,11 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
   const router = useRouter();
   const [countries, setCountries] = useState<InfoCountry[] | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [region, setRegion] = useState<Region | 'all'>('all');
+  const [way, setWay] = useState<Way>('all');
   const [adding, setAdding] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [calcCode, setCalcCode] = useState<string>('');
 
   const failure = useCallback(
     (cause: unknown) =>
@@ -61,7 +91,7 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
     [toast, t],
   );
 
-  const load = useCallback(() => {
+  useEffect(() => {
     api
       .get<InfoCountry[]>('/api/remit-info')
       .then(setCountries)
@@ -69,50 +99,52 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
         setCountries([]);
         failure(cause);
       });
+    setRecent(readRecent());
   }, [failure]);
 
-  useEffect(load, [load]);
+  const list = countries ?? [];
+  const pricedList = useMemo(() => list.filter(priced), [list]);
 
-  // «/» anywhere on the page goes to the search.
+  // The calculator starts on the first country priced: the pinned come first.
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (event.key === '/' && !(target && /INPUT|TEXTAREA|SELECT/.test(target.tagName))) {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    if (!calcCode && pricedList[0]) setCalcCode(pricedList[0].code);
+  }, [pricedList, calcCode]);
 
+  const open = (code: string) => {
+    rememberCountry(code);
+    router.push(`/counter/remit-info/${code.toLowerCase()}`);
+  };
+
+  const passesWay = (country: InfoCountry) => {
+    const active = country.methods.filter((method) => method.active);
+    if (way === 'send') return active.some((method) => methodServes(method, 'SEND'));
+    if (way === 'receive') return active.some((method) => methodServes(method, 'RECEIVE'));
+    if (way === 'stale') return isStale(country);
+    return true;
+  };
+
+  /** What the grid shows: by rank while searching, by region otherwise. */
   const shown = useMemo(() => {
-    if (!countries) return [];
-    return countries.filter((country) => {
-      if (!matchesSearch(query, { ...country, aliases: WORLD.find((w) => w.code === country.code)?.aliases })) return false;
-      const active = country.methods.filter((method) => method.active);
-      if (filter === 'send') return active.some((method) => methodServes(method, 'SEND'));
-      if (filter === 'receive') return active.some((method) => methodServes(method, 'RECEIVE'));
-      if (filter === 'stale') return isStale(country);
-      return true;
-    });
-  }, [countries, query, filter]);
+    const rows = list
+      .map((country) => ({ country, rank: searchRank(query, { ...country, aliases: aliasesOf(country.code) }) }))
+      .filter(({ country, rank }) => rank > 0 && passesWay(country) && (region === 'all' || regionOf(country.code) === region));
+    if (foldSearch(query)) rows.sort((a, b) => b.rank - a.rank);
+    return rows.map((row) => row.country);
+    // passesWay reads `way`, listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, query, region, way]);
+
+  const regions = useMemo(() => REGIONS.filter((r) => list.some((country) => regionOf(country.code) === r)), [list]);
 
   const counts = useMemo(() => {
-    const list = countries ?? [];
     const serves = (direction: 'SEND' | 'RECEIVE') =>
       list.filter((c) => c.methods.some((m) => m.active && methodServes(m, direction))).length;
     return { all: list.length, send: serves('SEND'), receive: serves('RECEIVE'), stale: list.filter(isStale).length };
-  }, [countries]);
+  }, [list]);
 
-  const open = (code: string) => router.push(`/counter/remit-info/${code.toLowerCase()}`);
-
-  const filters: { key: Filter; label: string; count: number }[] = [
-    { key: 'all', label: 'الكل', count: counts.all },
-    { key: 'send', label: 'إرسال', count: counts.send },
-    { key: 'receive', label: 'استقبال', count: counts.receive },
-    { key: 'stale', label: 'أسعار تحتاج تحديث', count: counts.stale },
-  ];
+  const grouped = !foldSearch(query) && region === 'all' && regions.length > 1;
+  const calcCountry = list.find((country) => country.code === calcCode) ?? null;
+  const recentRows = recent.map((code) => list.find((country) => country.code === code)).filter(Boolean) as InfoCountry[];
 
   return (
     <div className="space-y-5">
@@ -128,63 +160,132 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          ref={searchRef}
-          value={query}
-          autoFocus
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && shown[0]) open(shown[0].code);
-            if (event.key === 'Escape') setQuery('');
-          }}
-          placeholder="بحث باسم الدولة أو العملة"
-          className="h-10 w-full rounded-lg border border-border-base bg-surface px-3 text-sm text-content outline-none placeholder:text-content-tertiary focus:border-primary sm:max-w-sm"
-        />
-        <div className="flex flex-wrap gap-4 text-sm">
-          {filters.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setFilter(item.key)}
-              className={cn(
-                'border-b-2 pb-1 transition-colors',
-                filter === item.key
-                  ? 'border-content font-semibold text-content'
-                  : 'border-transparent text-content-tertiary hover:text-content-secondary',
-              )}
-            >
-              {item.label} <span className="text-content-tertiary">({item.count})</span>
-            </button>
-          ))}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="space-y-4">
+          <CountrySearch countries={list} query={query} onQuery={setQuery} onOpen={open} />
+
+          {recentRows.length > 0 && !query && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="text-content-tertiary">آخر ما فُتح:</span>
+              {recentRows.map((country) => (
+                <button
+                  key={country.code}
+                  type="button"
+                  onClick={() => open(country.code)}
+                  className="text-content-secondary hover:text-content hover:underline"
+                >
+                  {country.nameAr}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2 border-b border-border-subtle">
+            <Tabs
+              value={region}
+              onChange={setRegion}
+              options={[
+                { key: 'all' as const, label: 'كل الدول', count: list.length },
+                ...regions.map((r) => ({
+                  key: r,
+                  label: REGION_NAMES[r],
+                  count: list.filter((country) => regionOf(country.code) === r).length,
+                })),
+              ]}
+            />
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {(
+              [
+                ['all', 'الكل', counts.all],
+                ['send', 'تقبل الإرسال', counts.send],
+                ['receive', 'تقبل الاستقبال', counts.receive],
+                ['stale', 'أسعار تحتاج تحديث', counts.stale],
+              ] as const
+            ).map(([key, label, count]) => (
+              <label key={key} className="inline-flex cursor-pointer items-center gap-1.5 text-content-secondary">
+                <input type="radio" name="way" checked={way === key} onChange={() => setWay(key)} className="accent-[var(--color-primary)]" />
+                {label} <span className="text-content-tertiary">({count})</span>
+              </label>
+            ))}
+          </div>
+
+          {countries === null ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {Array.from({ length: 8 }, (_, i) => (
+                <Skeleton key={i} className="h-32 rounded-lg" />
+              ))}
+            </div>
+          ) : list.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border-base py-14 text-center text-sm text-content-secondary">
+              {manager ? 'لا دول بعد. أضف الدول التي يتعامل معها المكتب.' : 'لم تُضف أي دولة بعد.'}
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="py-14 text-center text-sm text-content-secondary">لا دولة تطابق البحث.</div>
+          ) : grouped ? (
+            regions.map((r) => {
+              const rows = shown.filter((country) => regionOf(country.code) === r);
+              if (rows.length === 0) return null;
+              return (
+                <Fragment key={r}>
+                  <h2 className="pt-2 text-xs font-semibold text-content-tertiary">
+                    {REGION_NAMES[r]} <span className="font-normal">({rows.length})</span>
+                  </h2>
+                  <BoxGrid rows={rows} onCalc={setCalcCode} />
+                </Fragment>
+              );
+            })
+          ) : (
+            <BoxGrid rows={shown} onCalc={setCalcCode} />
+          )}
+        </div>
+
+        <div className="lg:sticky lg:top-4">
+          {calcCountry ? (
+            <CalculatorCard
+              key={calcCountry.code}
+              country={calcCountry}
+              title="حاسبة الحوالات"
+              picker={
+                <label className="block">
+                  <span className="mb-1 block text-xs text-content-secondary">الدولة</span>
+                  <select
+                    value={calcCode}
+                    onChange={(event) => setCalcCode(event.target.value)}
+                    className="h-10 w-full rounded-md border border-border-base bg-surface px-2.5 text-sm font-semibold text-content outline-none focus:border-primary"
+                  >
+                    {REGIONS.map((r) => {
+                      const rows = pricedList.filter((country) => regionOf(country.code) === r);
+                      if (rows.length === 0) return null;
+                      return (
+                        <optgroup key={r} label={REGION_NAMES[r]}>
+                          {rows.map((country) => (
+                            <option key={country.code} value={country.code}>
+                              {country.nameAr} — {country.currencyAr}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+                </label>
+              }
+            />
+          ) : (
+            countries !== null && (
+              <div className="rounded-lg border border-border-subtle bg-surface p-6 text-center text-sm text-content-tertiary">
+                الحاسبة تعمل بعد تسعير دولة واحدة على الأقل.
+              </div>
+            )
+          )}
         </div>
       </div>
-
-      {countries === null ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {Array.from({ length: 10 }, (_, i) => (
-            <Skeleton key={i} className="h-32 rounded-lg" />
-          ))}
-        </div>
-      ) : countries.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border-base py-14 text-center text-sm text-content-secondary">
-          {manager ? 'لا دول بعد. أضف الدول التي يتعامل معها المكتب.' : 'لم تُضف أي دولة بعد.'}
-        </div>
-      ) : shown.length === 0 ? (
-        <div className="py-14 text-center text-sm text-content-secondary">لا نتائج لـ «{query}»</div>
-      ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {shown.map((country) => (
-            <CountryBox key={country.code} country={country} />
-          ))}
-        </div>
-      )}
 
       {manager && (
         <AddCountry
           open={adding}
           onClose={() => setAdding(false)}
-          have={new Set((countries ?? []).map((c) => c.code))}
+          have={new Set(list.map((c) => c.code))}
           onAdded={(code) => {
             setAdding(false);
             open(code);
@@ -196,53 +297,250 @@ export function RemitInfoGrid({ manager }: { manager: boolean }) {
   );
 }
 
-function CountryBox({ country }: { country: InfoCountry }) {
+function Tabs<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { key: T; label: string; count: number }[];
+}) {
+  return (
+    <div className="-mb-px flex gap-5 overflow-x-auto text-sm [scrollbar-width:none]">
+      {options.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          onClick={() => onChange(option.key)}
+          className={cn(
+            'shrink-0 whitespace-nowrap border-b-2 pb-2 transition-colors',
+            value === option.key
+              ? 'border-content font-semibold text-content'
+              : 'border-transparent text-content-tertiary hover:text-content-secondary',
+          )}
+        >
+          {option.label} <span className="text-xs text-content-tertiary">{option.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Bold where what was typed matches the name, for the eye to land on. */
+function Marked({ text, query }: { text: string; query: string }) {
+  const wanted = query.trim();
+  if (!wanted) return <>{text}</>;
+  const at = text.toLowerCase().indexOf(wanted.toLowerCase());
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <b className="font-bold text-content">{text.slice(at, at + wanted.length)}</b>
+      {text.slice(at + wanted.length)}
+    </>
+  );
+}
+
+/**
+ * The search: as it is typed, the best matches open under it — the country's
+ * name exactly, then names starting with it, then currencies and other names —
+ * walked with the arrows and opened with Enter. «/» anywhere goes to it.
+ */
+function CountrySearch({
+  countries,
+  query,
+  onQuery,
+  onOpen,
+}: {
+  countries: InfoCountry[];
+  query: string;
+  onQuery: (query: string) => void;
+  onOpen: (code: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.key === '/' && !(target && /INPUT|TEXTAREA|SELECT/.test(target.tagName))) {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const matches = useMemo(() => {
+    if (!foldSearch(query)) return [];
+    return countries
+      .map((country) => ({ country, rank: searchRank(query, { ...country, aliases: aliasesOf(country.code) }) }))
+      .filter((row) => row.rank > 0)
+      .sort((a, b) => b.rank - a.rank || a.country.nameAr.localeCompare(b.country.nameAr, 'ar'))
+      .slice(0, 8)
+      .map((row) => row.country);
+  }, [countries, query]);
+
+  useEffect(() => setActive(0), [query]);
+
+  const showList = focused && matches.length > 0;
+
+  return (
+    <div className="relative">
+      <div className="flex h-11 items-center rounded-lg border border-border-base bg-surface focus-within:border-primary">
+        <input
+          ref={inputRef}
+          value={query}
+          autoFocus
+          role="combobox"
+          aria-expanded={showList}
+          aria-controls="remit-country-list"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setTimeout(() => setFocused(false), 150)}
+          onChange={(event) => onQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setActive((i) => Math.min(i + 1, matches.length - 1));
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setActive((i) => Math.max(i - 1, 0));
+            } else if (event.key === 'Enter' && matches[active]) {
+              onOpen(matches[active].code);
+            } else if (event.key === 'Escape') {
+              onQuery('');
+            }
+          }}
+          placeholder="ابحث باسم الدولة بالعربي أو الإنجليزي، أو باسم العملة أو رمزها"
+          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-content outline-none placeholder:text-content-tertiary"
+        />
+        {query ? (
+          <button type="button" onClick={() => onQuery('')} className="px-3 text-xs text-content-tertiary hover:text-content">
+            مسح
+          </button>
+        ) : (
+          <kbd className="me-3 rounded border border-border-base px-1.5 font-mono text-[10px] text-content-tertiary">/</kbd>
+        )}
+      </div>
+
+      {showList && (
+        <ul
+          id="remit-country-list"
+          role="listbox"
+          className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-border-base bg-surface shadow-[var(--shadow-md)]"
+        >
+          {matches.map((country, i) => {
+            const base = headline(country);
+            const pair = base ? country.rates[base] : null;
+            return (
+              <li
+                key={country.code}
+                role="option"
+                aria-selected={i === active}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  onOpen(country.code);
+                }}
+                onMouseEnter={() => setActive(i)}
+                className={cn('flex cursor-pointer items-center gap-3 px-3 py-2', i === active && 'bg-surface-hover')}
+              >
+                <Flag code={country.code} className="h-5 w-7 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm text-content-secondary">
+                    <Marked text={country.nameAr} query={query} />
+                    <span className="text-xs text-content-tertiary">
+                      {' '}
+                      · <Marked text={country.nameEn} query={query} />
+                    </span>
+                  </div>
+                  <div className="truncate text-xs text-content-tertiary">
+                    {country.currencyAr} · {country.currency} · {REGION_NAMES[regionOf(country.code)]}
+                  </div>
+                </div>
+                {pair && base && (
+                  <div className="shrink-0 text-end font-mono text-xs text-content-secondary">
+                    <div>
+                      إرسال {pair.send || '—'} · استقبال {pair.receive || '—'}
+                    </div>
+                    <div className="text-[10px] text-content-tertiary">مقابل 1 {BASE_NAMES[base]}</div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          <li className="border-t border-border-subtle px-3 py-1.5 text-[11px] text-content-tertiary">
+            ↑ ↓ للتنقل · Enter للفتح · Esc للمسح
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function BoxGrid({ rows, onCalc }: { rows: InfoCountry[]; onCalc: (code: string) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {rows.map((country) => (
+        <CountryBox key={country.code} country={country} onCalc={onCalc} />
+      ))}
+    </div>
+  );
+}
+
+function CountryBox({ country, onCalc }: { country: InfoCountry; onCalc: (code: string) => void }) {
   const base = headline(country);
   const stale = isStale(country);
   const pair = base ? country.rates[base] : null;
 
   return (
-    <Link
-      href={`/counter/remit-info/${country.code.toLowerCase()}`}
+    <div
       className={cn(
         'flex flex-col rounded-lg border border-border-subtle bg-surface transition-colors hover:border-content-tertiary',
         !country.active && 'opacity-60',
       )}
     >
-      <div className="flex items-center gap-2.5 p-3">
-        <Flag code={country.code} className="h-6 w-9 shrink-0" />
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-content">{country.nameAr}</div>
-          <div className="truncate text-xs text-content-tertiary">
-            {country.currencyAr} · {country.currency}
+      <Link href={`/counter/remit-info/${country.code.toLowerCase()}`} onClick={() => rememberCountry(country.code)} className="flex flex-col">
+        <div className="flex items-center gap-2.5 p-3">
+          <Flag code={country.code} className="h-6 w-9 shrink-0" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-content">{country.nameAr}</div>
+            <div className="truncate text-xs text-content-tertiary">
+              {country.currencyAr} · {country.currency}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-2 border-t border-border-subtle text-center">
-        <div className="border-e border-border-subtle px-2 py-2">
-          <div className="text-[11px] text-content-tertiary">إرسال</div>
-          <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.send) ? pair.send : '—'}</div>
+        <div className="grid grid-cols-2 border-t border-border-subtle text-center">
+          <div className="border-e border-border-subtle px-2 py-2">
+            <div className="text-[11px] text-content-tertiary">إرسال</div>
+            <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.send) ? pair.send : '—'}</div>
+          </div>
+          <div className="px-2 py-2">
+            <div className="text-[11px] text-content-tertiary">استقبال</div>
+            <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.receive) ? pair.receive : '—'}</div>
+          </div>
         </div>
-        <div className="px-2 py-2">
-          <div className="text-[11px] text-content-tertiary">استقبال</div>
-          <div className="font-mono text-sm font-semibold text-content">{pair && figure(pair.receive) ? pair.receive : '—'}</div>
-        </div>
-      </div>
+      </Link>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-subtle px-3 py-1.5 text-[11px] text-content-tertiary">
-        <span className="truncate">
-          {base ? `مقابل 1 ${BASE_NAMES[base]}` : 'بلا أسعار'}
-          {country.pinned && ' · مثبّتة'}
+        <span className={cn('truncate', stale && 'text-warning-text')}>
+          {base ? `1 ${BASE_NAMES[base]} · ${ago(country.ratesAt)}` : 'بلا أسعار'}
           {!country.active && ' · مخفية'}
         </span>
-        <span className={cn('shrink-0 whitespace-nowrap', stale && 'text-warning-text')}>{ago(country.ratesAt)}</span>
+        {priced(country) && (
+          <button type="button" onClick={() => onCalc(country.code)} className="shrink-0 text-content-secondary hover:text-content hover:underline">
+            احسب
+          </button>
+        )}
       </div>
-    </Link>
+    </div>
   );
 }
 
-/** The world's countries to pick from, the ones already on the sheet marked. */
+/** The world's countries to pick from, by rank as typed, the ones already on the sheet marked. */
 function AddCountry({
   open,
   onClose,
@@ -258,7 +556,13 @@ function AddCountry({
 }) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const list = useMemo(() => WORLD.filter((row) => matchesSearch(query, row)), [query]);
+  const list = useMemo(() => {
+    if (!foldSearch(query)) return WORLD;
+    return WORLD.filter((row) => matchesSearch(query, row))
+      .map((row) => ({ row, rank: searchRank(query, row) }))
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ row }) => row);
+  }, [query]);
 
   const add = async (code: string) => {
     if (have.has(code)) return onAdded(code);
@@ -299,8 +603,9 @@ function AddCountry({
               <span className="min-w-0 flex-1 truncate text-sm text-content">
                 {row.nameAr} <span className="text-content-tertiary">— {row.nameEn}</span>
               </span>
-              <span className="shrink-0 font-mono text-xs text-content-tertiary">{row.currency}</span>
-              <span className="w-14 shrink-0 text-end text-xs text-content-tertiary">
+              <span className="shrink-0 text-xs text-content-tertiary">{REGION_NAMES[regionOf(row.code)]}</span>
+              <span className="w-10 shrink-0 font-mono text-xs text-content-tertiary">{row.currency}</span>
+              <span className="w-12 shrink-0 text-end text-xs text-content-tertiary">
                 {have.has(row.code) ? 'مضافة' : busy === row.code ? '…' : ''}
               </span>
             </button>

@@ -202,13 +202,78 @@ const BY_CODE = new Map(WORLD.map((row) => [row.code, row]));
 
 export const worldCountry = (code: string): WorldCountry | null => BY_CODE.get(code.toUpperCase()) ?? null;
 
+type Searchable = { code: string; nameAr: string; nameEn?: string; currency: string; currencyAr?: string; aliases?: string[] };
+
+/** A name as the search holds it: folded, with and without its «ال». */
+const forms = (name: string) => {
+  const folded = fold(name);
+  const bare = foldSearch(name);
+  return folded === bare ? [folded] : [folded, bare];
+};
+
+/**
+ * What was typed, read both ways: as written, and with a leading «ال» taken off
+ * — so «ال» and «الا» on their way to «الإمارات» already find it.
+ */
+function wantedForms(query: string): string[] {
+  const folded = fold(query);
+  if (!folded) return [];
+  const bare = folded.replace(/^ال/, '');
+  // One letter left is no search: «الا» would find every name with an alef.
+  return bare.length >= 2 && bare !== folded ? [folded, bare] : [folded];
+}
+
 /** Whether a country matches what was typed, by any of its names or its currency. */
-export function matchesSearch(
-  query: string,
-  row: { code: string; nameAr: string; nameEn?: string; currency: string; currencyAr?: string; aliases?: string[] },
-): boolean {
-  const wanted = foldSearch(query);
-  if (!wanted) return true;
-  const names = [row.nameAr, row.nameEn ?? '', row.code, row.currency, row.currencyAr ?? '', ...(row.aliases ?? [])];
-  return names.some((name) => foldSearch(name).includes(wanted));
+export function matchesSearch(query: string, row: Searchable): boolean {
+  return searchRank(query, row) > 0;
+}
+
+export const REGIONS = ['ARAB', 'EUROPE', 'ASIA', 'AFRICA', 'AMERICAS'] as const;
+export type Region = (typeof REGIONS)[number];
+
+export const REGION_NAMES: Record<Region, string> = {
+  ARAB: 'الدول العربية',
+  EUROPE: 'أوروبا',
+  ASIA: 'آسيا',
+  AFRICA: 'أفريقيا',
+  AMERICAS: 'الأمريكتان وأستراليا',
+};
+
+const REGION_CODES: Record<Region, string> = {
+  ARAB: 'PS IL JO EG SA AE QA KW BH OM YE IQ SY LB LY TN DZ MA MR SD SO DJ KM',
+  EUROPE:
+    'TR CY GR DE FR IT ES PT NL BE AT IE FI LU MT SK SI EE LV LT HR GB CH SE NO DK IS PL CZ HU RO BG RS BA AL MK ME XK MD UA BY RU GE AM AZ',
+  ASIA: 'IR AF PK IN BD LK NP MV CN HK TW JP KR PH ID MY SG TH VN KH MM KZ UZ KG TJ TM',
+  AFRICA: 'SS ZA NG GH KE ET ER TZ UG RW SN ML NE TD CM CI CD AO MZ ZM ZW MG MU',
+  AMERICAS: 'US CA MX BR AR CL CO PE VE EC BO PY UY PA CR GT HN SV NI DO CU JM HT AU NZ',
+};
+
+const REGION_OF = new Map<string, Region>(
+  REGIONS.flatMap((region) => REGION_CODES[region].split(' ').map((code) => [code, region] as [string, Region])),
+);
+
+export const regionOf = (code: string): Region => REGION_OF.get(code.toUpperCase()) ?? 'ASIA';
+
+/**
+ * How well a country answers what was typed: 0 for no match; higher for the
+ * name itself starting with it, then a word of a name, then anywhere — so «ال»
+ * puts no country ahead of another, and «مص» finds Egypt before anything else.
+ */
+export function searchRank(query: string, row: Searchable): number {
+  const wanted = wantedForms(query);
+  if (wanted.length === 0) return 1;
+  const primary = [row.nameAr, row.nameEn ?? ''].filter(Boolean).flatMap(forms);
+  const secondary = [row.code, row.currency, row.currencyAr ?? '', ...(row.aliases ?? [])].filter(Boolean).flatMap(forms);
+  const any = (names: string[], test: (name: string, want: string) => boolean) =>
+    names.some((name) => wanted.some((want) => test(name, want)));
+  if (any(primary, (name, want) => name === want)) return 100;
+  if (any(secondary, (name, want) => name === want)) return 90;
+  if (any(primary, (name, want) => name.startsWith(want))) return 80;
+  if (any(primary, (name, want) => name.split(' ').some((word) => word.startsWith(want)))) return 70;
+  if (any(secondary, (name, want) => name.startsWith(want))) return 60;
+  // Inside a name, only what was typed as typed: a bare fragment matches too much.
+  const typed = wanted[0]!;
+  if (typed.length >= 2 && primary.some((name) => name.includes(typed))) return 40;
+  if (typed.length >= 2 && secondary.some((name) => name.includes(typed))) return 20;
+  return 0;
 }

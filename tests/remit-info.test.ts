@@ -119,3 +119,27 @@ test('search finds a country by any of its names', () => {
   assert.equal(foldSearch('السعودية'), 'سعوديه');
   assert.equal(new Set(WORLD.map((row) => row.code)).size, WORLD.length);
 });
+
+test('search ranks the name itself first, and every listed country has a region', async () => {
+  const { searchRank, regionOf, REGIONS } = await import('@/modules/remit-info/world');
+  const rank = (q: string, code: string) => searchRank(q, worldCountry(code)!);
+  assert.ok(rank('مص', 'EG') > rank('مص', 'BH'));
+  assert.ok(rank('مصر', 'EG') > rank('مصر', 'SA'));
+  assert.ok(rank('ليرة', 'TR') > 0 && rank('ليرة', 'EG') === 0);
+  assert.ok(rank('germ', 'DE') > 0);
+  for (const row of WORLD) assert.ok(REGIONS.includes(regionOf(row.code)));
+  assert.equal(regionOf('EG'), 'ARAB');
+  assert.equal(regionOf('DE'), 'EUROPE');
+});
+
+test('a leading «ال» however short still finds the country on the way', () => {
+  for (const q of ['ال', 'الا', 'الام', 'امار', 'الإمارات']) assert.ok(matchesSearch(q, worldCountry('AE')!), q);
+  assert.ok(matchesSearch('السع', worldCountry('SA')!));
+  assert.equal(matchesSearch('مصر', worldCountry('AE')!), false);
+});
+
+test('a short fragment does not bring in every country', () => {
+  const found = WORLD.filter((row) => matchesSearch('الا', row)).map((row) => row.code);
+  assert.ok(found.includes('AE'));
+  for (const code of ['US', 'DE', 'EG', 'SA']) assert.ok(!found.includes(code), code);
+});
