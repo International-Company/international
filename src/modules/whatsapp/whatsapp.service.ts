@@ -168,6 +168,8 @@ export interface GroupSighting {
   quoted?: string | null;
   /** Forwarded on WhatsApp by a person, from wherever they read it. */
   forwarded?: boolean;
+  /** The file's SHA-256 as WhatsApp gives it (base64): the same file forwarded anywhere carries the same. */
+  fileHash?: string | null;
 }
 
 type GroupListener = (sighting: GroupSighting) => Promise<void> | void;
@@ -521,6 +523,7 @@ async function open(account: Account): Promise<void> {
               )?.contextInfo?.isForwarded,
             ),
             at: sentAt > 0 ? new Date(sentAt) : new Date(),
+            fileHash: file?.fileSha256?.length ? Buffer.from(file.fileSha256).toString('base64') : null,
             download:
               file && Number(file.fileLength ?? 0) <= 16 * 1024 * 1024
                 ? async () => {

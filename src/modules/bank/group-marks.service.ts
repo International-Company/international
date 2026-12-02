@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { prisma } from '@/core/db/prisma';
 import { createLogger } from '@/core/logger/logger';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
@@ -25,7 +26,7 @@ import { coverOf, hasPartBefore, notePaymentRead, transferTarget } from './trans
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { sentToLinkedAccount } from './account-match';
 import { parseMoney } from '@/core/money/money';
-import { bankGroup, executorGroups } from './group-feed.service';
+import { bankGroup, executorGroups, watched } from './group-feed.service';
 import { markedBy, markOf, wordsOf } from './group-marks';
 
 const log = createLogger('bank:marks');
@@ -243,10 +244,15 @@ async function markDone(found: Found, who: string, how: '👍' | '📎', where: 
 async function onCopy(sighting: GroupSighting): Promise<void> {
   if (!sighting.forwarded) return;
   const words = wordsOf(sighting.text);
-  // Too few words to tell one transfer from another.
-  if (words.length < 8) return;
-  const bank = await bankGroup();
-  if (!bank || bank.id === sighting.chat) return;
+  // Words too few to tell one transfer from another, and no file to know it by: nothing to trace.
+  if (words.length < 8 && !sighting.fileHash) return;
+  /*
+   * Where a transfer is asked for: the transfers group and every group the
+   * desk follows. Forwarded from any of them to another group the office is
+   * in, it is traced back to the message it copies.
+   */
+  const sources = (await watched()).filter((group) => group.id !== sighting.chat);
+  if (sources.length === 0) return;
   const known = await prisma.groupForward.findFirst({
     where: { targetChat: sighting.chat, targetWaId: sighting.waId },
     select: { id: true },
@@ -254,13 +260,19 @@ async function onCopy(sighting: GroupSighting): Promise<void> {
   if (known) return;
 
   const recent = await prisma.groupMessage.findMany({
-    where: { chat: bank.id, createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) } },
+    where: { chat: { in: sources.map((group) => group.id) }, createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) } },
     orderBy: { createdAt: 'desc' },
-    select: { chat: true, waId: true, text: true },
-    take: 500,
+    select: { chat: true, waId: true, text: true, mediaId: true },
+    take: 800,
   });
-  const original = recent.find((row) => wordsOf(row.text) === words);
-  if (!original) return;
+  // By its words; failing those, a photo by its own fingerprint — a screenshot forwarded with nothing written.
+  const original =
+    (words.length >= 8 ? recent.find((row) => wordsOf(row.text) === words) : undefined) ??
+    (sighting.fileHash ? await sameFile(recent, sighting.fileHash) : undefined);
+  if (!original) {
+    log.info('A forwarded message in a group matched no transfer', { hasWords: words.length >= 8, hasFile: Boolean(sighting.fileHash) });
+    return;
+  }
 
   // Written where the desk's line looks: a deal's own message when the bank group's is a copy of it.
   const found = await transferOf({ chat: original.chat, waId: original.waId });
@@ -284,6 +296,26 @@ async function onCopy(sighting: GroupSighting): Promise<void> {
     },
   });
   log.info('A transfer forwarded by hand on WhatsApp was found', { transfer: Boolean(found) });
+}
+
+/** Each kept file's fingerprint, worked out once: the same as WhatsApp's for the file it came as. */
+const fingerprints = new Map<string, string>();
+
+/** The message whose kept file is this one, the newest first. */
+async function sameFile<T extends { mediaId: string | null }>(rows: T[], hash: string): Promise<T | undefined> {
+  const withFiles = rows.filter((row) => row.mediaId).slice(0, 300);
+  for (const row of withFiles) {
+    let print = fingerprints.get(row.mediaId!);
+    if (!print) {
+      const file = await prisma.chatImage.findUnique({ where: { id: row.mediaId! }, select: { data: true } });
+      if (!file) continue;
+      print = createHash('sha256').update(Buffer.from(file.data)).digest('base64');
+      fingerprints.set(row.mediaId!, print);
+      if (fingerprints.size > 5000) fingerprints.delete(fingerprints.keys().next().value!);
+    }
+    if (print === hash) return row;
+  }
+  return undefined;
 }
 
 /**
