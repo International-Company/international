@@ -146,8 +146,15 @@ async function keep(
   const found = await prisma.tellerChat.findFirst({
     where: { ownerId, OR: [{ chat }, ...(phone ? [{ phone }] : [])] },
     orderBy: { lastMessageAt: 'desc' },
-    select: { id: true },
+    select: { id: true, phone: true },
   });
+  // Its number newly known: a second conversation kept for the same person is merged into one now, not at the next link.
+  let learned = Boolean(phone && found && found.phone !== phone);
+  // A conversation kept under this hidden id with no number yet is given it, to be merged with the one under the number.
+  if (phone && chat.endsWith('@lid')) {
+    const orphans = await prisma.tellerChat.updateMany({ where: { ownerId, chat, phone: null }, data: { phone } });
+    if (orphans.count > 0) learned = true;
+  }
   const named = group
     ? extra.groupName?.trim()
       ? { name: extra.groupName.trim().slice(0, 80) }
@@ -186,6 +193,7 @@ async function keep(
       ack: fromMe ? (extra.ack ?? 2) : null,
     },
   });
+  if (learned) void mergeTwins(ownerId).catch((error) => log.warn('Could not merge conversations', { error }));
   // An agent's word in their group: a plain yes under a notice confirms it.
   if (group && !fromMe && text.trim()) {
     void import('./agent-auto-confirm')
@@ -252,8 +260,18 @@ async function mergeTwins(ownerId: string): Promise<void> {
         where: { id: first.id },
         data: { unread: { increment: row.unread } },
       }),
+      // What points at the twin by its id goes with its messages: its remittances and the notes on it.
+      prisma.remittanceNotice.updateMany({ where: { chatId: row.id }, data: { chatId: first.id } }),
+      prisma.inboxChatNote.updateMany({ where: { chatKey: `teller:${row.id}` }, data: { chatKey: `teller:${first.id}` } }),
       prisma.tellerChat.delete({ where: { id: row.id } }),
     ]);
+    // How each person kept it — pinned, labelled — moves too, unless they keep the other already.
+    const marks = await prisma.inboxChatMark.findMany({ where: { chatKey: `teller:${row.id}` }, select: { id: true, ownerId: true } });
+    for (const mark of marks) {
+      const has = await prisma.inboxChatMark.findFirst({ where: { ownerId: mark.ownerId, chatKey: `teller:${first.id}` }, select: { id: true } });
+      if (has) await prisma.inboxChatMark.delete({ where: { id: mark.id } }).catch(() => undefined);
+      else await prisma.inboxChatMark.update({ where: { id: mark.id }, data: { chatKey: `teller:${first.id}` } }).catch(() => undefined);
+    }
   }
 }
 
@@ -464,10 +482,24 @@ async function open(userId: string): Promise<void> {
       if (!words && !media) continue;
       // A note to oneself is not a customer.
       if (!inGroup && digitsOf(chat) && digitsOf(chat) === holder.me) continue;
-      const phoneJid =
+      const shownJid =
         [message.key.remoteJidAlt, chat].find((jid) => jid?.endsWith('@s.whatsapp.net')) ?? null;
       const fromMe = Boolean(message.key.fromMe);
       void (async () => {
+        /*
+         * Written under a hidden id (@lid) with no number beside it: the number
+         * looked up in WhatsApp's own record of which id is which phone, so the
+         * message joins the conversation the customer already has rather than
+         * opening a second one under a name with no number.
+         */
+        const phoneJid =
+          shownJid ??
+          (!inGroup && chat.endsWith('@lid')
+            ? await sock.signalRepository.lidMapping
+                .getPNForLID(chat)
+                .then((pn) => (pn && pn.includes('@s.whatsapp.net') ? pn : null))
+                .catch(() => null)
+            : null);
         // A photo, voice note, video, document or sticker is shown.
         let kept = media ? await keepIncomingMedia(message, content, sock, userId) : null;
         // Not fetched on the teller's number: the office's own number, in the same group, may have kept it.
