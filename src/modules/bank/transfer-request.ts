@@ -176,3 +176,69 @@ export function readTransferRequest(text: string, channels: string[]): ReadReque
   if (!channel && !name) return null;
   return { account, name, channel, amount, currency };
 }
+
+/** A line that is an account by the same rule the reading uses: a long number, or an IBAN. */
+function isAccountLine(line: string): boolean {
+  const compact = line.replace(/[\s\-+]/g, '').replace(/^[.,،:;]+|[.,،:;]+$/g, '');
+  return /^[A-Z]{2}\d{2}[A-Z0-9]{8,}$/i.test(compact) || (/^\d{6,}$/.test(compact) && !unitOf(line));
+}
+
+/**
+ * The lines of a message cut into the transfers it asks for. A transfer ends
+ * at its «ارسال», «تحويل»… once it has an account; and an account appearing
+ * where one is already held begins the next.
+ */
+function blocksOf(lines: string[]): string[][] {
+  const blocks: string[][] = [];
+  let current: string[] = [];
+  let hasAccount = false;
+  const close = () => {
+    if (current.length) blocks.push(current);
+    current = [];
+    hasAccount = false;
+  };
+  for (const line of lines) {
+    if (isAccountLine(line) && hasAccount) close();
+    current.push(line);
+    if (isAccountLine(line)) hasAccount = true;
+    if (ORDER_WORDS.test(line) && hasAccount) close();
+  }
+  close();
+  return blocks;
+}
+
+/**
+ * Every transfer a group message asks for: one, as `readTransferRequest`
+ * reads it, or several written one after another in the same message — each
+ * with its account, its sum and its name or bank.
+ *
+ * Cut only when every part that has an account reads whole on its own; a part
+ * that does not means the message was not several transfers, and it is read
+ * as one, as before. The same transfer written twice over — the same account,
+ * sum and money — is one transfer: a paste repeated by mistake must not be
+ * paid twice.
+ */
+export function readTransferRequests(text: string, channels: string[]): ReadRequest[] {
+  const lines = westernDigits(text)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[‎‏*_~]/g, '').trim())
+    .filter(Boolean);
+  if (lines.length >= 2 && lines.length <= 80) {
+    const blocks = blocksOf(lines).filter((block) => block.some(isAccountLine));
+    if (blocks.length >= 2 && blocks.length <= 10) {
+      const read = blocks.map((block) => readTransferRequest(block.join('\n'), channels));
+      if (read.every((entry): entry is ReadRequest => entry !== null)) {
+        const seen = new Set<string>();
+        const unique = read.filter((entry) => {
+          const key = `${entry.account}|${entry.amount}|${entry.currency}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        if (unique.length >= 2) return unique;
+      }
+    }
+  }
+  const one = readTransferRequest(text, channels);
+  return one ? [one] : [];
+}

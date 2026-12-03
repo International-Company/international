@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { messageIdOf } from '@/modules/bank/request-parts';
 import { dealAccount, DEAL_ACCOUNT_SELECT } from './deal-account';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
@@ -295,8 +296,10 @@ export function markReceipted(kind: ReceiptKind, id: string): void {
     if (kind === 'request') {
       const row = await prisma.bankRequest.findUnique({ where: { id }, select: { chat: true, waId: true, senderJid: true } });
       if (!row) return;
-      const own = await prisma.groupMessage.findFirst({ where: { chat: row.chat, waId: row.waId }, select: { fromMe: true } });
-      await reactOn(row.chat, { id: row.waId, fromMe: own?.fromMe ?? false, author: row.senderJid }, RECEIPT_MARK);
+      // A request may be one of several in its message: the mark goes on the message.
+      const message = messageIdOf(row.waId);
+      const own = await prisma.groupMessage.findFirst({ where: { chat: row.chat, waId: message }, select: { fromMe: true } });
+      await reactOn(row.chat, { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid }, RECEIPT_MARK);
       return;
     }
     const marks: [string | null, string | null][] = [];
@@ -432,7 +435,7 @@ async function tellGroup(kind: ReceiptKind, id: string, file: ReceiptFile, part 
       if (!row) return;
       await answerInGroup(
         row.chat,
-        { id: row.waId, author: row.senderJid, text: row.text },
+        { id: messageIdOf(row.waId), author: row.senderJid, text: row.text },
         { image: file.bytes, mimetype: file.mimeType, caption: words(row.account) },
       );
       return;
@@ -485,7 +488,7 @@ export async function answerSentInGroup(kind: 'request' | 'tiktok', id: string):
       const row = await prisma.bankRequest.findUnique({ where: { id } });
       if (!row) return;
       const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
-      const quote = { id: row.waId, author: row.senderJid, text: row.text };
+      const quote = { id: messageIdOf(row.waId), author: row.senderJid, text: row.text };
       if (files.length === 0) await answerInGroup(row.chat, quote, { text: words });
       for (const [index, file] of files.entries()) {
         await answerInGroup(row.chat, quote, { image: file.bytes, mimetype: file.mimeType, caption: index === 0 ? words : '' });
@@ -555,7 +558,7 @@ async function messagesOf(kind: ReceiptKind, id: string): Promise<{ chat: string
     if (deal) own.push({ chat: deal.copyChat, waId: deal.copyMessageId }, { chat: deal.announcedChat, waId: deal.announcedMessageId });
   } else if (kind === 'request') {
     const row = await prisma.bankRequest.findUnique({ where: { id }, select: { chat: true, waId: true } });
-    if (row) own.push({ chat: row.chat, waId: row.waId });
+    if (row) own.push({ chat: row.chat, waId: messageIdOf(row.waId) });
   } else {
     const row = await prisma.tiktokWithdrawal.findUnique({
       where: { id },

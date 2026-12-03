@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma, type DbClient } from '@/core/db/prisma';
+import { messageIdOf, partWaId } from '@/modules/bank/request-parts';
 import { containsInsensitive } from '@/core/db/search';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
@@ -12,7 +13,7 @@ import { pickReceipts, renderWords, sumWords } from './sent-reply';
 import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
-import { readTransferRequest, type ReadRequest } from './transfer-request';
+import { readTransferRequest, readTransferRequests, type ReadRequest } from './transfer-request';
 import { dayRange, today } from '@/modules/internal-audit/review.service';
 
 const log = createLogger('bank:requests');
@@ -50,31 +51,40 @@ export async function suggest(text: string): Promise<ReadRequest | null> {
   return readTransferRequest(text, await transferChannels());
 }
 
-/** A message from a followed group, read for a transfer: kept as a request when it is one. */
+/**
+ * A message from a followed group, read for a transfer: kept as a request when
+ * it is one — or as several, one for each transfer written in it, the first
+ * under the message's own id and the rest under it marked «~2», «~3».
+ */
 export async function fromGroup(message: GroupMessageRef, db: DbClient = prisma): Promise<boolean> {
-  const read = readTransferRequest(message.text, await transferChannels(db));
-  if (!read) return false;
-  await db.bankRequest
-    .create({
-      data: {
-        chat: message.chat,
-        waId: message.waId,
-        senderJid: message.senderJid,
-        senderName: message.senderName?.slice(0, 120) ?? null,
-        senderPhone: message.senderPhone,
-        text: message.text.slice(0, 2000),
-        account: read.account,
-        name: read.name,
-        channel: read.channel,
-        amount: read.amount,
-        currency: read.currency,
-        auto: true,
-      },
-    })
-    .catch((error: { code?: string }) => {
-      if (error?.code !== 'P2002') throw error;
-    });
-  log.info('A transfer request was read off a group message');
+  const reads = readTransferRequests(message.text, await transferChannels(db));
+  if (reads.length === 0) return false;
+  for (const [index, read] of reads.entries()) {
+    await db.bankRequest
+      .create({
+        data: {
+          chat: message.chat,
+          waId: partWaId(message.waId, index + 1),
+          senderJid: message.senderJid,
+          senderName: message.senderName?.slice(0, 120) ?? null,
+          senderPhone: message.senderPhone,
+          text: message.text.slice(0, 2000),
+          account: read.account,
+          name: read.name,
+          channel: read.channel,
+          amount: read.amount,
+          currency: read.currency,
+          auto: true,
+        },
+      })
+      // Seen twice — by both numbers — each part is kept once.
+      .catch((error: { code?: string }) => {
+        if (error?.code !== 'P2002') throw error;
+      });
+  }
+  log.info(reads.length > 1 ? 'Several transfer requests were read off one group message' : 'A transfer request was read off a group message', {
+    count: reads.length,
+  });
   return true;
 }
 
@@ -213,7 +223,8 @@ export function requestLine(row: RequestRow, groupName: string | null) {
       name: row.senderName,
       phone: row.senderPhone,
     },
-    messageRef: { chat: row.chat, waId: row.waId } as { chat: string; waId: string } | null,
+    // The message it was asked in — one of several transfers in it, or the only one.
+    messageRef: { chat: row.chat, waId: messageIdOf(row.waId) } as { chat: string; waId: string } | null,
   };
 }
 
@@ -327,7 +338,7 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     }
   }
 
-  const quote = { id: row.waId, author: row.senderJid, text: row.text };
+  const quote = { id: messageIdOf(row.waId), author: row.senderJid, text: row.text };
   try {
     // Answered as the office set it: by default every receipt it has, the first with the words under it.
     // Inside the guard: the request is already marked sent, and a failure here must not hide that.
@@ -338,7 +349,7 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     if (!reply.reply) {
       // No answer, but the mark all the same when the office keeps marks.
       if (reply.marks) {
-        await reactOn(row.chat, { id: row.waId, fromMe: false, author: row.senderJid }, all.length ? RECEIPT_MARK : SENT_MARK);
+        await reactOn(row.chat, { id: messageIdOf(row.waId), fromMe: false, author: row.senderJid }, all.length ? RECEIPT_MARK : SENT_MARK);
       }
     } else {
       if (files.length === 0) await answerInGroup(row.chat, quote, { text: words }, reply.marks ? (all.length ? RECEIPT_MARK : SENT_MARK) : undefined);

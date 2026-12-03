@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
+import { messageIdOf } from '@/modules/bank/request-parts';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
 import * as drawers from '@/modules/drawers/drawer.service';
@@ -279,7 +280,7 @@ async function messagesOf(kind: TransferKind, id: string): Promise<{ chat: strin
     if (deal) pairs.push([deal.copyChat, deal.copyMessageId], [deal.announcedChat, deal.announcedMessageId]);
   } else if (kind === 'request') {
     const row = await prisma.bankRequest.findUnique({ where: { id }, select: { chat: true, waId: true } });
-    if (row) pairs.push([row.chat, row.waId]);
+    if (row) pairs.push([row.chat, messageIdOf(row.waId)]);
   } else {
     const row = await prisma.tiktokWithdrawal.findUnique({
       where: { id },

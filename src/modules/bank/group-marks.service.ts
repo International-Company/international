@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { createLogger } from '@/core/logger/logger';
 import { fileHash, keepMedia } from '@/modules/whatsapp/chat-images';
+import { messageIdOf, partOf, partsWhere } from './request-parts';
 import {
   groups,
   onGroupReaction,
@@ -54,6 +55,12 @@ type Found = {
   ref: Place;
   /** A deal reversed and not corrected into another: what answers it is kept on it, and the manager told. */
   reversed?: string;
+  /**
+   * Several transfers asked in this one message: each of them, in the order
+   * written. `id` is the first still waiting; a 👍 does them all, a receipt
+   * goes to the one its sum and account name.
+   */
+  parts?: { id: string; waiting: boolean }[];
 };
 
 /** The message, then what it was a copy of, back to where it was first written. */
@@ -80,12 +87,23 @@ export async function transferOf(place: Place): Promise<Found | null> {
     if (bank?.id !== place.chat && !executors.some((group) => group.id === place.chat)) return null;
   }
   for (const at of chain) {
-    const request = await prisma.bankRequest.findUnique({
-      where: { chat_waId: { chat: at.chat, waId: at.waId } },
-      select: { id: true, status: true },
-    });
-    if (request && request.status !== 'DISMISSED') {
-      return { kind: 'request', id: request.id, waiting: request.status === 'PENDING', ref: at };
+    // Every request written in this message — one, or several one after another.
+    const requests = (
+      await prisma.bankRequest.findMany({
+        where: { ...partsWhere(at.chat, at.waId), status: { not: 'DISMISSED' } },
+        select: { id: true, status: true, waId: true },
+        take: 10,
+      })
+    ).sort((a, b) => partOf(a.waId) - partOf(b.waId));
+    if (requests.length > 0) {
+      const first = requests.find((entry) => entry.status === 'PENDING') ?? requests[0]!;
+      return {
+        kind: 'request',
+        id: first.id,
+        waiting: first.status === 'PENDING',
+        ref: at,
+        ...(requests.length > 1 ? { parts: requests.map((entry) => ({ id: entry.id, waiting: entry.status === 'PENDING' })) } : {}),
+      };
     }
     const tiktok = await prisma.tiktokWithdrawal.findFirst({
       where: {
@@ -244,6 +262,13 @@ async function onReaction(reaction: GroupReaction): Promise<void> {
   }
 
   // 👍: sent, as the desk's "تم التنفيذ" — the group already holds the word, so the bot adds none.
+  // On a message of several transfers, every one of them still waiting.
+  if (found.parts) {
+    for (const part of found.parts.filter((entry) => entry.waiting)) {
+      await markDone({ ...found, id: part.id, waiting: true }, who, '👍', reaction.chat);
+    }
+    return;
+  }
   await markDone(found, who, '👍', reaction.chat);
 }
 
@@ -504,7 +529,8 @@ async function openTransfers(): Promise<Found[]> {
     }),
   ]);
   return [
-    ...requests.map((row) => ({ kind: 'request' as const, id: row.id, waiting: row.status === 'PENDING', ref: { chat: row.chat, waId: row.waId } })),
+    // Its message, whichever of the transfers written in it this is.
+    ...requests.map((row) => ({ kind: 'request' as const, id: row.id, waiting: row.status === 'PENDING', ref: { chat: row.chat, waId: messageIdOf(row.waId) } })),
     ...deals
       .filter((row) => row.status === 'PENDING_TRANSFER' || row.proofs.length === 0)
       .map((row) => ({
@@ -767,7 +793,7 @@ async function takeReceipt(
   loose = false,
 ): Promise<void> {
   // Quoted here, it is found by the message; matched from elsewhere, it is given.
-  const found = known ?? (await transferOf({ chat: sighting.chat, waId: quoted }));
+  let found = known ?? (await transferOf({ chat: sighting.chat, waId: quoted }));
   // A photo nobody tied to the transfer is not the desk's to hear about when it is turned away.
   const alert: typeof alertManager = (input) => (loose ? Promise.resolve(false) : alertManager(input));
   const refuse: typeof keepRejected = (...args) => (loose ? Promise.resolve() : keepRejected(...args));
@@ -783,6 +809,37 @@ async function takeReceipt(
   /** What the judge read, handed on so the sum is not read a second time. */
   let reading: { amount: string | null; account: string | null } | null = null;
   if (found) {
+    /*
+     * A message of several transfers: the receipt is read first, and taken as
+     * the receipt of the one its sum and account name — one of two 500s, or a
+     * sum not read, goes to the first still waiting.
+     */
+    let early: Awaited<ReturnType<typeof judgeReceiptPhoto>> | null = null;
+    let earlyTarget: Awaited<ReturnType<typeof transferTarget>> | undefined;
+    if (found.parts && found.parts.length > 1) {
+      const kind = found.kind;
+      const candidates = await Promise.all(found.parts.map(async (part) => ({ part, target: await transferTarget(kind, part.id) })));
+      const accounts = new Set(candidates.map((entry) => entry.target?.account ?? ''));
+      const shared = accounts.size === 1 ? candidates[0]!.target : null;
+      early = await judgeReceiptPhoto(file, shared ? { account: shared.account, amount: null, currency: shared.currency } : null);
+      const waiting = candidates.filter((entry) => entry.part.waiting);
+      const pool = waiting.length > 0 ? waiting : candidates;
+      const chosen = pickOne(pool, { account: early.account, amount: early.amount, currency: null }, true) ?? pool[0]!;
+      found = { ...found, id: chosen.part.id, waiting: chosen.part.waiting };
+      earlyTarget = chosen.target;
+      // Different accounts in the one message: the receipt's account is checked against the one chosen here.
+      if (
+        !shared &&
+        early.verdict === 'SUCCESS' &&
+        early.account &&
+        earlyTarget?.account &&
+        !sameAccount(earlyTarget.account, early.account) &&
+        !sentToLinkedAccount(earlyTarget.account, early.account)
+      ) {
+        early.verdict = 'OTHER_TRANSFER';
+      }
+      log.info('A receipt for a message of several transfers was matched to one of them', { parts: candidates.length, bySum: Boolean(early.amount) });
+    }
     const name = await transferName(found.kind, found.id);
     const where = groupWord(sighting);
     const hash = photoHash(file.bytes);
@@ -800,13 +857,16 @@ async function takeReceipt(
       return;
     }
 
-    const target = await transferTarget(found.kind, found.id);
-    const judged = await judgeReceiptPhoto(
-      file,
-      target
-        ? { account: target.account, amount: (Number(target.total) / 1e8).toString(), currency: target.currency }
-        : null,
-    );
+    const target = earlyTarget !== undefined ? earlyTarget : await transferTarget(found.kind, found.id);
+    // Read once: a message of several transfers was read above to choose among them.
+    const judged =
+      early ??
+      (await judgeReceiptPhoto(
+        file,
+        target
+          ? { account: target.account, amount: (Number(target.total) / 1e8).toString(), currency: target.currency }
+          : null,
+      ));
 
     // A phone asked, the account it is linked to on the receipt (Bank of Palestine shows the account): the right one.
     if (judged.verdict === 'OTHER_TRANSFER' && sentToLinkedAccount(target?.account, judged.account)) {
