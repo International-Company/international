@@ -241,6 +241,15 @@ export async function followUp(): Promise<{ asked: number; told: number }> {
         await new Promise((resolve) => setTimeout(resolve, 1_000));
       } catch (error) {
         log.warn('Could not ask after a slow transfer', { error });
+        /*
+         * Not tried again every minute: a group the bot has left, or a copy
+         * deleted, fails the same way each time — a send attempt a minute for as
+         * long as the transfer waits. Written down as tried, and said so on the
+         * desk; the manager is still told when it runs late.
+         */
+        await prisma.groupForward
+          .update({ where: { id: forward.id }, data: { inquiredAt: new Date(), inquiredBy: `${WATCHER_NAME} — تعذّر الإرسال` } })
+          .catch(() => undefined);
       }
     }
 

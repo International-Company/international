@@ -51,22 +51,46 @@ function shape(row: Row): InfoCountry {
 export async function listInfoCountries(withHidden: boolean): Promise<InfoCountry[]> {
   const rows = await prisma.remitInfoCountry.findMany({
     where: withHidden ? {} : { active: true },
-    orderBy: [{ pinned: 'desc' }, { nameAr: 'asc' }],
+    orderBy: [{ pinned: 'desc' }, { nameAr: 'asc' }, { createdAt: 'asc' }],
   });
-  return rows.map(shape);
+  // One per country, should a twin ever have been written: the first kept, the one every lookup reads.
+  const seen = new Set<string>();
+  return rows.filter((row) => !seen.has(row.code) && seen.add(row.code)).map(shape);
 }
 
 export async function getInfoCountry(code: string, withHidden: boolean): Promise<InfoCountry> {
-  const row = await prisma.remitInfoCountry.findFirst({ where: { code: code.toUpperCase() } });
+  const row = await prisma.remitInfoCountry.findFirst({ where: { code: code.toUpperCase() }, orderBy: { createdAt: 'asc' } });
   if (!row || (!row.active && !withHidden)) throw errors.notFound('Country', code);
   return shape(row);
+}
+
+/**
+ * Adds one at a time, per country: two taps on «add», or two managers at once,
+ * must not write the country twice. The table has no unique key to say so (a
+ * rule of this database), and the app runs as one process, so a queue here is
+ * the lock.
+ */
+const adding = new Map<string, Promise<unknown>>();
+
+function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const before = adding.get(key) ?? Promise.resolve();
+  const next = before.catch(() => undefined).then(work);
+  adding.set(key, next);
+  void next.finally(() => {
+    if (adding.get(key) === next) adding.delete(key);
+  }).catch(() => undefined);
+  return next;
 }
 
 /** A country added to the sheet from the world's list, with nothing priced yet. */
 export async function addInfoCountry(code: string, byName: string): Promise<InfoCountry> {
   const world = worldCountry(code);
   if (!world) throw errors.validation([{ path: 'code', message: 'Choose a country' }]);
-  const existing = await prisma.remitInfoCountry.findFirst({ where: { code: world.code } });
+  return oneAtATime(world.code, () => addOnce(world, byName));
+}
+
+async function addOnce(world: NonNullable<ReturnType<typeof worldCountry>>, byName: string): Promise<InfoCountry> {
+  const existing = await prisma.remitInfoCountry.findFirst({ where: { code: world.code }, orderBy: { createdAt: 'asc' } });
   if (existing) return shape(existing);
   const row = await prisma.remitInfoCountry.create({
     data: {
@@ -95,7 +119,7 @@ export interface InfoUpdate {
 
 /** What the manager changed; the rates' time moves only when the rates do. */
 export async function updateInfoCountry(code: string, input: InfoUpdate, byName: string): Promise<InfoCountry> {
-  const row = await prisma.remitInfoCountry.findFirst({ where: { code: code.toUpperCase() } });
+  const row = await prisma.remitInfoCountry.findFirst({ where: { code: code.toUpperCase() }, orderBy: { createdAt: 'asc' } });
   if (!row) throw errors.notFound('Country', code);
 
   const data: Record<string, unknown> = { byName };

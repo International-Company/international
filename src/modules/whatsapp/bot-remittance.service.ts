@@ -46,6 +46,8 @@ const log = createLogger('whatsapp:bot-remittance');
 export const BOT_REMITTANCE_SETTING = 'remittance.botIntake';
 /** A customer who has not answered for this long: what they gave is posted as it is. */
 const WAIT_MS = 30 * 60_000;
+/** Past a day a request still being asked is closed, not posted. */
+const STALE_MS = 24 * 60 * 60_000;
 /** The prefix of a notice's conversation that came through the bot rather than a teller's number. */
 export const BOT_CHAT = 'bot:';
 
@@ -135,7 +137,13 @@ async function takePhoto(incoming: IncomingText, chosen: BotRemittanceSettings, 
   const reference = referenceKey(read.reference);
   if (reference.length >= 6) {
     const before = await prisma.botRemittanceRequest.findMany({
-      where: { chat: incoming.chat, status: { not: 'CANCELLED' }, createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60_000) } },
+      where: {
+        chat: incoming.chat,
+        status: { not: 'CANCELLED' },
+        createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60_000) },
+        // Not the one still being asked about: another screen of it is handled below, and its question asked again.
+        ...(open ? { id: { not: open.id } } : {}),
+      },
       select: { reference: true },
     });
     if (before.some((row) => referenceKey(row.reference) === reference)) {
@@ -159,7 +167,7 @@ async function takePhoto(incoming: IncomingText, chosen: BotRemittanceSettings, 
       const next = nextStep(draft);
       await prisma.botRemittanceRequest.updateMany({ where: { id: open.id, status: 'COLLECTING' }, data: { ...fill, step: next } });
       if (next === 'DONE') {
-        await post(open.id, chosen);
+        await postOrLater(open.id, chosen);
         await say(incoming, chosen.done);
       } else {
         await say(incoming, `وصلتنا الصورة ✅\n${question(next, await channels(), draft.method)}`, true);
@@ -204,13 +212,20 @@ async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings,
   await store.recordMessage(incoming.chat, incoming.senderPhone, 'customer', answer, { waId: incoming.message.key.id ?? undefined }).catch(() => undefined);
 
   if (CANCEL.test(answer)) {
-    await prisma.botRemittanceRequest.update({ where: { id: open.id }, data: { status: 'CANCELLED' } });
+    // Only while still being asked about: one the half-hour clock posted meanwhile is a person's now.
+    await prisma.botRemittanceRequest.updateMany({ where: { id: open.id, status: 'COLLECTING' }, data: { status: 'CANCELLED' } });
     await say(incoming, 'تم إلغاء الطلب. يمكنك إرسال صورة الإشعار من جديد في أي وقت.');
     return true;
   }
 
   const ways = await channels();
   const step = open.step as Step;
+  // Everything was answered but the posting failed: posted now, not asked an empty question.
+  if (step === 'DONE') {
+    await postOrLater(open.id, chosen);
+    await say(incoming, chosen.done);
+    return true;
+  }
   let value: Partial<Pick<Request, 'name' | 'country' | 'method' | 'account'>> | null = null;
   if (step === 'NAME') {
     const name = readName(answer) ?? (open.tries >= 1 && answer.length >= 2 ? answer.slice(0, 80) : null);
@@ -231,7 +246,7 @@ async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings,
   if (!value) {
     // Asked three times without an answer it can use: what there is goes, and a person takes it from there.
     if (open.tries >= 2) {
-      await post(open.id, chosen);
+      await postOrLater(open.id, chosen);
       await say(incoming, chosen.done);
       return true;
     }
@@ -249,7 +264,7 @@ async function takeAnswer(incoming: IncomingText, chosen: BotRemittanceSettings,
     return true;
   }
   if (next === 'DONE') {
-    await post(open.id, chosen);
+    await postOrLater(open.id, chosen);
     await say(incoming, chosen.done);
   } else {
     await say(incoming, question(next, ways, draft.method));
@@ -355,12 +370,34 @@ async function makeNotice(requestId: string, chosen: BotRemittanceSettings) {
   return { request, notice, missing };
 }
 
+/**
+ * Posted now, or by the half-hour clock if posting fails — the group not
+ * reachable, the board's write refused. The request goes back to being asked
+ * about when a post fails, so the clock finds it; the customer is told it was
+ * received either way, rather than left with an error passed on to the bot.
+ */
+async function postOrLater(id: string, chosen: BotRemittanceSettings): Promise<void> {
+  await post(id, chosen).catch((error) => log.warn('A remittance request was not posted; the clock will try again', { reason: String(error) }));
+}
+
 /** Every half-hour-quiet request posted with what it has: run each minute. */
 export async function postQuietRequests(): Promise<void> {
   const chosen = await botRemittanceSettings();
   if (!chosen.enabled || !chosen.group || !chosen.senderId) return;
+  /*
+   * Only the last day's. Left while the bot was off — a week, say — the old
+   * ones would all be posted at once on turning it back on, twenty a minute,
+   * and sent on to the agents' groups too. They are closed instead: the
+   * customer who still wants it sends the notice again.
+   */
+  const stale = new Date(Date.now() - STALE_MS);
+  await prisma.botRemittanceRequest.updateMany({
+    where: { status: 'COLLECTING', updatedAt: { lt: stale } },
+    data: { status: 'CANCELLED' },
+  });
   const quiet = await prisma.botRemittanceRequest.findMany({
-    where: { status: 'COLLECTING', updatedAt: { lt: new Date(Date.now() - WAIT_MS) } },
+    where: { status: 'COLLECTING', updatedAt: { lt: new Date(Date.now() - WAIT_MS), gte: stale } },
+    orderBy: { updatedAt: 'asc' },
     select: { id: true },
     take: 20,
   });

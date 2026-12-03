@@ -81,22 +81,47 @@ export const LOCAL = 'LOCAL';
 
 const UNIT = MONEY_FACTOR;
 
-/** A typed figure as money, or null when it is blank or not a positive number. */
+/**
+ * A figure as typed, made plain: Arabic digits, the Arabic decimal mark, and a
+ * comma used as the decimal point — «3,75» is three and three quarters, not
+ * 375; a comma before exactly three digits stays a thousands mark.
+ */
+function plainFigure(value: string): string {
+  let text = normalizeDigits(value).replace(/٫/g, '.').replace(/[٬\s]/g, '').trim();
+  if (/^\d+,(\d{1,2}|\d{4,8})$/.test(text)) text = text.replace(',', '.');
+  return text.replace(/,/g, '');
+}
+
+/** Ten whole digits at most: past about 92 billion the money type overflows. */
+const FIGURE = /^\d{1,10}(\.\d{1,8})?$/;
+
+/** A typed figure as money, or null when it is blank, not a positive number, or too large. */
 export function figure(value: string | null | undefined): bigint | null {
-  const plain = normalizeDigits(String(value ?? ''))
-    .replace(/[,٬\s]/g, '')
-    .replace(/٫/g, '.')
-    .trim();
-  if (!/^\d{1,12}(\.\d{1,8})?$/.test(plain)) return null;
-  const parsed = parseMoney(plain);
-  return parsed > 0n ? parsed : null;
+  const plain = plainFigure(String(value ?? ''));
+  if (!FIGURE.test(plain)) return null;
+  try {
+    const parsed = parseMoney(plain);
+    return parsed > 0n ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A figure kept as typed, with the digits made plain; '' for anything that is not one. */
 function cleanFigure(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
-  const text = normalizeDigits(String(value)).replace(/[,٬\s]/g, '').replace(/٫/g, '.').trim();
-  return /^\d{1,12}(\.\d{1,8})?$/.test(text) ? text : '';
+  const text = plainFigure(String(value));
+  return FIGURE.test(text) ? text : '';
+}
+
+/**
+ * The rates as the arithmetic reads them: the country's own currency, when it
+ * is one of the bases, at one for one — Jordan's dinar against the dinar — so a
+ * fee or a limit written in it counts rather than being dropped as unpriced.
+ */
+export function ratesFor(rates: Rates, currency: string): Rates {
+  if (!BASES.includes(currency as Base)) return rates;
+  return { ...rates, [currency]: { send: '1', receive: '1' } };
 }
 
 const cleanText = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -345,7 +370,9 @@ export function inverseOf(value: string): string | null {
   const rate = figure(value);
   if (rate === null) return null;
   const inverse = div(UNIT, rate);
-  return plain(inverse, inverse >= UNIT ? 4 : 6);
+  // A currency of thousands to the unit needs all eight places to show at all.
+  if (inverse === 0n) return '< 0.00000001';
+  return plain(inverse, inverse >= UNIT ? 4 : inverse >= 10_000n ? 6 : 8);
 }
 
 /**

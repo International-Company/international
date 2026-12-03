@@ -17,6 +17,7 @@ import {
   fmt,
   inverseOf,
   LOCAL,
+  ratesFor,
   upsideDown,
   type Base,
   type Method,
@@ -261,7 +262,7 @@ function MethodsTable({ country, manager }: { country: InfoCountry; manager: boo
     const max = figure(method.max);
     const feeInShekels =
       fee !== null && method.feeKind === 'FLAT' && method.feeCurrency !== 'ILS'
-        ? convert(fee, method.feeCurrency, 'ILS', country.rates, 'SEND')
+        ? convert(fee, method.feeCurrency, 'ILS', ratesFor(country.rates, country.currency), 'SEND')
         : null;
     return {
       way: method.way === 'BOTH' ? 'إرسال واستقبال' : method.way === 'SEND' ? 'إرسال' : 'استقبال',

@@ -484,7 +484,11 @@ export async function reverse(
   reason: string,
   actor: Actor,
   db: DbClient = prisma,
-  options: { quiet?: boolean } = {},
+  options: {
+    quiet?: boolean;
+    /** Only while its transfer is still unconfirmed: a correction must never undo money already sent. */
+    unconfirmed?: boolean;
+  } = {},
 ): Promise<{ reversalId: string; reference: string }> {
   if (!reason.trim()) {
     throw errors.validation([{ path: 'reason', message: 'A reason is required to reverse' }]);
@@ -698,7 +702,22 @@ export async function reverse(
       tx,
     );
 
-    await tx.transaction.update({ where: { id }, data: { status: 'REVERSED' } });
+    /*
+     * Marked reversed only as it was read: a confirmation of its transfer that
+     * committed meanwhile changes its status, and then the whole reversal —
+     * every leg above — rolls back rather than undoing money already sent.
+     */
+    const marked = await tx.transaction.updateMany({
+      where: {
+        id,
+        status: original.status,
+        transferConfirmedAt: options.unconfirmed ? null : original.transferConfirmedAt,
+      },
+      data: { status: 'REVERSED' },
+    });
+    if (marked.count === 0) {
+      throw errors.conflict('This transaction changed while it was being reversed', 'errors.notPosted');
+    }
 
     await audit.record(
       {
@@ -1315,13 +1334,25 @@ export async function confirmTransfer(
       );
     }
 
-    return tx.transaction.update({
-      where: { id },
+    /*
+     * Claimed only while it is still waiting. A correction or a reversal of the
+     * same deal may have committed since the read above; a plain update would
+     * then bring the reversed deal back to life beside its replacement. Only
+     * one of the two can win, and the loser is told.
+     */
+    const claimed = await tx.transaction.updateMany({
+      where: { id, status: 'PENDING_TRANSFER' },
       data: {
         status: 'POSTED',
         transferConfirmedAt: new Date(),
         transferConfirmedById: actor.id,
       },
+    });
+    if (claimed.count === 0) {
+      throw errors.conflict('This transaction is not waiting on a transfer', 'errors.notPendingTransfer');
+    }
+    return tx.transaction.findUniqueOrThrow({
+      where: { id },
       select: { id: true, reference: true, status: true, toCurrency: true, payoutBankAmount: true },
     });
   }, db);

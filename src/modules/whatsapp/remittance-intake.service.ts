@@ -186,6 +186,8 @@ export function intakePhoto(input: { ownerId: string; chatId: string; messageId:
       log.info('A customer’s remittance notice was taken in by itself', { country: Boolean(country), amount: Boolean(amount) });
 
       if (!country) {
+        // Those never answered are let go, so the list does not grow with every notice that lacked a country.
+        for (const [chat, entry] of asked) if (Date.now() - entry.at > ASK_FOR_MS) asked.delete(chat);
         asked.set(input.chatId, { noticeId: id, messageId: input.messageId, at: Date.now() });
         await say(input.ownerId, input.chatId, chosen.askCountry, input.messageId);
         return;

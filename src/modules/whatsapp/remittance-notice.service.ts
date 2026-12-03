@@ -196,13 +196,23 @@ export async function sendForCheck(ownerId: string, id: string, agentChat: strin
   const caption = `🔍 للتشييك — ${networkWord(notice.network)}${amount}`;
 
   const started = new Date();
-  await answer(ownerId, followed.id, caption, Buffer.from(image.data).toString('base64'));
-  // The message it went as: the photo with these very words, written there by this send — not another sent meanwhile.
-  const sent = await prisma.tellerChatMessage.findFirst({
-    where: { chatId: followed.id, fromMe: true, imageId: { not: null }, text: caption, createdAt: { gte: new Date(started.getTime() - 1_000) } },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true },
-  });
+  const { sentWaId } = await answer(ownerId, followed.id, caption, Buffer.from(image.data).toString('base64'));
+  /*
+   * The message it went as, by the id WhatsApp gave this send. Not by its
+   * words: two notices whose amount was not read carry the same caption, and
+   * two sends at once would both take the first — the agent's «تم» on one
+   * then confirming the other.
+   */
+  const sent = sentWaId
+    ? await prisma.tellerChatMessage.findFirst({
+        where: { chatId: followed.id, fromMe: true, waId: sentWaId },
+        select: { id: true },
+      })
+    : await prisma.tellerChatMessage.findFirst({
+        where: { chatId: followed.id, fromMe: true, imageId: { not: null }, text: caption, createdAt: { gte: new Date(started.getTime() - 1_000) } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
   const group = await prisma.tellerChat.findUnique({ where: { id: followed.id }, select: { name: true, phone: true } });
   await prisma.remittanceNotice.update({
     where: { id },

@@ -34,8 +34,26 @@ function jidOf(raw: string): string | null {
   return digits.length >= 10 ? `${digits}@s.whatsapp.net` : null;
 }
 
+/**
+ * The alerts being said right now. "Said already" is read from the
+ * notifications, and two callers at the same moment — a watcher run overlapping
+ * the last, two copies of one receipt — would both read "not yet" and both send.
+ * Kept on globalThis: route bundles each get their own copy of this module.
+ */
+const saying: Set<string> = ((globalThis as { __alertsSaying?: Set<string> }).__alertsSaying ??= new Set());
+
 /** Said, or not: false when it was said already, or could not be. */
 export async function alertManager(alert: Alert): Promise<boolean> {
+  if (saying.has(alert.key)) return false;
+  saying.add(alert.key);
+  try {
+    return await sayOnce(alert);
+  } finally {
+    saying.delete(alert.key);
+  }
+}
+
+async function sayOnce(alert: Alert): Promise<boolean> {
   try {
     // Said already: once is enough.
     const said = await prisma.notification.findFirst({

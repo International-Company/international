@@ -596,6 +596,8 @@ function AddCountry({
   }, [query]);
 
   const add = async (code: string) => {
+    // Enter held down, or pressed twice, sends one request.
+    if (busy !== null) return;
     if (have.has(code)) return onAdded(code);
     setBusy(code);
     try {

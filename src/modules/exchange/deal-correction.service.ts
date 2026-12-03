@@ -156,7 +156,7 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     const before = `${toDecimalString(original.fromAmount, 2)} ${original.fromCurrency} ← ${toDecimalString(original.toAmount, 2)} ${original.toCurrency}`;
     const after = `${toDecimalString(coins, 2)} ${original.fromCurrency} ← ${toDecimalString(paid, 2)} ${toCurrency}`;
     const reason = `تصحيح المبلغ: ${before} إلى ${after}`;
-    const reversed = await reverse(id, reason, actor, tx, { quiet: true });
+    const reversed = await reverse(id, reason, actor, tx, { quiet: true, unconfirmed: true });
 
     const payout = dividePayout(paid, was, currency.decimals);
     const posted = await record(

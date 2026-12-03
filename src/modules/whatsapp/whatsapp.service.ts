@@ -681,6 +681,8 @@ async function open(account: Account): Promise<void> {
       }
       holder.sock = null;
       holder.qr = null;
+      // No longer open, whatever is decided next: "connected" with no socket would stop every reconnect.
+      holder.status = 'CONNECTING';
 
       if (code === DisconnectReason.loggedOut) {
         // Unlinked from the phone: the session is worthless now.
@@ -729,6 +731,9 @@ async function open(account: Account): Promise<void> {
           holder.retryAt = null;
           void open(account).catch((error) => fail(account, error));
         }, wait);
+      }).catch((error) => {
+        // The database not answering as the line dropped: tried again as any failure is.
+        if (generation === holder.generation) fail(account, error);
       });
     }
   });
@@ -789,7 +794,17 @@ function fail(account: Account, error: unknown) {
         void open(account).catch((next) => fail(account, next));
       }, 60_000);
     })
-    .catch(() => undefined);
+    .catch(() => {
+      // Not known whether it is still linked — the database down too: tried again all the same, rather than left off.
+      if (generation !== holder.generation || holder.retry || holder.status !== 'OFF') return;
+      holder.status = 'CONNECTING';
+      holder.retryAt = Date.now() + 60_000;
+      holder.retry = setTimeout(() => {
+        holder.retry = null;
+        holder.retryAt = null;
+        void open(account).catch((next) => fail(account, next));
+      }, 60_000);
+    });
 }
 
 /** Starts linking a number: shows a QR when it is not linked, or resumes it when it is. */
@@ -1197,7 +1212,10 @@ export async function privateMedia(message: WAMessage): Promise<ForwardedMedia |
  * person's would; without this it was read back as one more receipt — a
  * "part" — and, answered again under the copies, it never stopped.
  */
-const botPictures = new Map<string, number>();
+// On globalThis, as the other registries here: a route bundle sending with its own copy
+// of this module would otherwise register ids the socket's copy never sees.
+const botPictures: Map<string, number> = ((globalThis as { __ifmsBotPictures?: Map<string, number> }).__ifmsBotPictures ??=
+  new Map());
 const BOT_PICTURE_MS = 24 * 60 * 60 * 1000;
 
 function botPictureId(sock: WASocket): string {

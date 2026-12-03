@@ -41,13 +41,18 @@ export async function confirmFromAgentReply(input: {
     });
     noticeId = notice?.id ?? null;
   } else {
-    // Every notice still waiting in that group counts — an older one too — so a «تم» about it never confirms another.
+    /*
+     * Every notice still waiting in that group counts — an older one too, and
+     * another teller's: two tellers' numbers sit in one agent's group, each
+     * hearing the same «تم», and an unquoted one cannot say whose it is.
+     */
+    const { ownerId: _owner, ...anyTeller } = waiting;
     const notices = await prisma.remittanceNotice.findMany({
-      where: { ...waiting, agentChat: input.agentChat },
-      select: { id: true, sentAt: true },
+      where: { ...anyTeller, agentChat: input.agentChat },
+      select: { id: true, sentAt: true, ownerId: true },
       take: 2,
     });
-    const only = notices.length === 1 ? notices[0]! : null;
+    const only = notices.length === 1 && notices[0]!.ownerId === input.ownerId ? notices[0]! : null;
     noticeId = only && only.sentAt && Date.now() - only.sentAt.getTime() <= UNQUOTED_WINDOW_MS ? only.id : null;
   }
   if (!noticeId) return;

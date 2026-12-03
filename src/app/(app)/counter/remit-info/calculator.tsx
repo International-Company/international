@@ -16,6 +16,7 @@ import {
   quote,
   quoteText,
   rateFor,
+  ratesFor,
   type Base,
   type Direction,
   type Method,
@@ -73,6 +74,8 @@ export function CalculatorCard({
   picker?: React.ReactNode;
 }) {
   const toast = useToast();
+  // The arithmetic's rates: the country's own currency, if a base, one for one.
+  const rates = useMemo(() => ratesFor(country.rates, country.currency), [country.rates, country.currency]);
   const [direction, setDirection] = useState<Direction>('SEND');
   const priced = useMemo(() => basesFor(country, direction), [country, direction]);
   const [base, setBase] = useState<Base>('ILS');
@@ -96,7 +99,7 @@ export function CalculatorCard({
   const method: Method | null = methods.find((m) => m.id === methodId) ?? null;
   const amount = figure(typed);
   const result =
-    amount !== null && priced.includes(base) ? quote({ rates: country.rates, method, direction, base, amount, side }) : null;
+    amount !== null && priced.includes(base) ? quote({ rates, method, direction, base, amount, side }) : null;
 
   // The side worked out reads grouped, as the machine shows it; the side typed is left as typed.
   const shown = (value: bigint | undefined) => (value === undefined ? '' : fmt(value));
@@ -107,7 +110,7 @@ export function CalculatorCard({
     result && priced.length > 1
       ? priced
           .filter((b) => b !== base)
-          .map((b) => ({ base: b, value: quote({ rates: country.rates, method, direction, base: b, amount: result.localAmount, side: 'LOCAL' }) }))
+          .map((b) => ({ base: b, value: quote({ rates, method, direction, base: b, amount: result.localAmount, side: 'LOCAL' }) }))
           .filter((row) => row.value !== null)
       : [];
 
@@ -121,8 +124,11 @@ export function CalculatorCard({
     setDirection(next);
   };
 
+  /** A quote with a problem is not one to hand a customer: no total, or a limit broken. */
+  const copyable = result !== null && result.total > 0n && result.warnings.length === 0;
+
   const copy = async () => {
-    if (!result) return;
+    if (!result || !copyable) return;
     try {
       await navigator.clipboard.writeText(quoteText(result, country, method));
       setCopied(true);
@@ -187,7 +193,7 @@ export function CalculatorCard({
     <AmountRow
       label={label}
       pill={basePill}
-      value={direction === 'RECEIVE' && hero ? shown(result?.total) : baseValue}
+      value={direction === 'RECEIVE' && hero ? (result && result.total <= 0n ? '0' : shown(result?.total)) : baseValue}
       active={side === 'BASE' && !readOnly}
       hero={hero}
       readOnly={readOnly}
@@ -375,7 +381,13 @@ export function CalculatorCard({
                   </span>
                 ))}
               </span>
-              <Button size="sm" variant="secondary" onClick={() => void copy()}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!copyable}
+                title={copyable ? undefined : 'صحّح المبلغ أولاً: فيه تنبيه'}
+                onClick={() => void copy()}
+              >
                 {copied ? 'تم النسخ' : 'نسخ للزبون'}
               </Button>
             </div>

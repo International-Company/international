@@ -143,3 +143,39 @@ test('a short fragment does not bring in every country', () => {
   assert.ok(found.includes('AE'));
   for (const code of ['US', 'DE', 'EG', 'SA']) assert.ok(!found.includes(code), code);
 });
+
+test('a figure too large for money is no figure, never a crash', async () => {
+  const { figure } = await import('@/modules/remit-info/remit-info');
+  assert.equal(figure('100000000000'), null);
+  assert.equal(figure('999999999999'), null);
+  assert.equal(figure('99999999999'), null);
+  assert.equal(figure('9999999999')!, m('9999999999'));
+  assert.deepEqual(cleanRates({ ILS: { send: '999999999999', receive: '5' } }).ILS, { send: '', receive: '5' });
+});
+
+test('a comma typed as the decimal point is read as one; before three digits it groups', async () => {
+  const { figure } = await import('@/modules/remit-info/remit-info');
+  assert.equal(figure('3,75'), m('3.75'));
+  assert.equal(figure('0,7'), m('0.7'));
+  assert.equal(figure('1,000'), m('1000'));
+  assert.equal(figure('12,345,678'), m('12345678'));
+  assert.deepEqual(cleanRates({ ILS: { send: '0,71', receive: '' } }).ILS.send, '0.71');
+});
+
+test('the country\'s own currency counts one for one for fees and limits', async () => {
+  const { ratesFor } = await import('@/modules/remit-info/remit-info');
+  const rates = emptyRates();
+  rates.ILS = { send: '0.2', receive: '0.21' };
+  const jordan = ratesFor(rates, 'JOD');
+  const method = { ...blankMethod('WESTERN'), fee: '2', feeCurrency: 'JOD', max: '100', limitCurrency: 'JOD' };
+  const q = quote({ rates: jordan, method, direction: 'SEND', base: 'ILS', amount: m('1000'), side: 'BASE' })!;
+  // 2 JOD / 0.2 = 10 shekels; 1000 shekels = 200 JOD, over the 100 JOD limit.
+  assert.equal(q.fee, m('10'));
+  assert.ok(q.warnings.some((w) => w.includes('الأعلى')));
+  assert.ok(!q.warnings.some((w) => w.includes('غير مسعّرة')));
+});
+
+test('a tiny inverse still shows', () => {
+  assert.notEqual(inverseOf('500000'), '0');
+  assert.equal(inverseOf('500000'), '0.000002');
+});

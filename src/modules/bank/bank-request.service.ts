@@ -13,6 +13,7 @@ import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
 import { readTransferRequest, type ReadRequest } from './transfer-request';
+import { dayRange, today } from '@/modules/internal-audit/review.service';
 
 const log = createLogger('bank:requests');
 
@@ -224,8 +225,8 @@ export async function forDesk(
   /** Only the requests asked in this group: the bank transfers group. */
   onlyChat?: string | null,
 ) {
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
+  // Today as Palestine counts it: the server keeps UTC, two or three hours behind.
+  const since = dayRange(today()).from;
   const where = onlyChat ? { chat: onlyChat } : {};
   const [waiting, sent, inRange] = await Promise.all([
     db.bankRequest.findMany({ where: { ...where, status: 'PENDING' }, orderBy: { createdAt: 'asc' }, take: 300 }),
@@ -326,13 +327,14 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     }
   }
 
-  // Answered as the office set it: by default every receipt it has, the first with the words under it.
-  const reply = await sentReply();
-  const all = await receiptFiles('request', id);
-  const files = pickReceipts(all, reply.receipts);
-  const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
   const quote = { id: row.waId, author: row.senderJid, text: row.text };
   try {
+    // Answered as the office set it: by default every receipt it has, the first with the words under it.
+    // Inside the guard: the request is already marked sent, and a failure here must not hide that.
+    const reply = await sentReply();
+    const all = await receiptFiles('request', id);
+    const files = pickReceipts(all, reply.receipts);
+    const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
     if (!reply.reply) {
       // No answer, but the mark all the same when the office keeps marks.
       if (reply.marks) {
@@ -375,8 +377,9 @@ export async function editRequest(
   if (input.amount <= 0n) {
     throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
   }
-  await prisma.bankRequest.update({
-    where: { id },
+  // Changed only while it still waits: one marked sent meanwhile is what was sent.
+  const changed = await prisma.bankRequest.updateMany({
+    where: { id, status: 'PENDING' },
     data: {
       account: input.account.trim(),
       name: input.name?.trim() || null,
@@ -385,6 +388,9 @@ export async function editRequest(
       currency: input.currency,
     },
   });
+  if (changed.count === 0) {
+    throw errors.conflict('This request is not waiting on a transfer', 'errors.notPendingTransfer');
+  }
   return { id };
 }
 
@@ -396,8 +402,9 @@ export async function dismiss(id: string, actor: Actor) {
   if (row.status === 'SENT') {
     throw errors.conflict('This request was already sent', 'errors.notPendingTransfer');
   }
-  await prisma.bankRequest.update({
-    where: { id },
+  // Never over one marked sent meanwhile: the sent transfer would vanish from the desk.
+  const dismissed = await prisma.bankRequest.updateMany({
+    where: { id, status: { not: 'SENT' } },
     data: {
       status: 'DISMISSED',
       dismissedAt: new Date(),
@@ -407,6 +414,9 @@ export async function dismiss(id: string, actor: Actor) {
         actor.name,
     },
   });
+  if (dismissed.count === 0) {
+    throw errors.conflict('This request was already sent', 'errors.notPendingTransfer');
+  }
   return { id };
 }
 

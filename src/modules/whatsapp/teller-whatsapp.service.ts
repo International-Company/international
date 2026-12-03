@@ -443,6 +443,8 @@ async function open(userId: string): Promise<void> {
       const chat = message.key.remoteJid;
       const inGroup = Boolean(chat && isJidGroup(chat));
       if (!chat || !(inGroup || isPrivateChat(chat))) continue;
+      // Delivered again after a reconnect: handled once, or the customer is answered twice.
+      if (message.key.id && !firstTellerSighting(`${userId}:${chat}:${message.key.id}`)) continue;
       const sentAt = Number(message.messageTimestamp ?? 0) * 1000;
       if (sentAt > 0 && Date.now() - sentAt > STALE_AFTER_MS) continue;
       const content = normalizeMessageContent(message.message);
@@ -584,6 +586,8 @@ async function open(userId: string): Promise<void> {
       )?.output?.statusCode;
       holder.sock = null;
       holder.qr = null;
+      // No longer open, whatever is decided next: "connected" with no socket stops every reconnect.
+      holder.status = 'CONNECTING';
       if (code === DisconnectReason.loggedOut) {
         holder.status = 'OFF';
         holder.me = null;
@@ -614,9 +618,33 @@ async function open(userId: string): Promise<void> {
           },
           replaced ? REPLACED_WAIT_MS : 5_000,
         );
+      }).catch((error) => {
+        // The database not answering as the line dropped: tried again as any failure is.
+        if (generation === holder.generation) fail(userId, error);
       });
     }
   });
+}
+
+/**
+ * A teller's number that would not open — a database blip at a deploy, the
+ * line refusing for a moment — tried again in a minute while it is still
+ * linked, as the office's numbers are, instead of left off until the teller
+ * links it again. The teller and the manager are told if it stays down.
+ */
+/**
+ * The messages each teller's number was told of lately. WhatsApp sends again
+ * what it is not sure arrived — after a reconnect most of all — and each copy
+ * would be kept, counted unread and answered. On globalThis, as the office's
+ * numbers' rings are, and bounded.
+ */
+const tellerSeen: Set<string> = ((globalThis as { __ifmsTellerSeen?: Set<string> }).__ifmsTellerSeen ??= new Set());
+
+function firstTellerSighting(key: string): boolean {
+  if (tellerSeen.has(key)) return false;
+  tellerSeen.add(key);
+  if (tellerSeen.size > 3000) tellerSeen.delete(tellerSeen.values().next().value!);
+  return true;
 }
 
 function fail(userId: string, error: unknown) {
@@ -624,6 +652,22 @@ function fail(userId: string, error: unknown) {
   holder.status = 'OFF';
   holder.error = 'failed';
   log.error('A teller number could not connect', { error });
+  void tellTellerDown(userId, false);
+  const generation = holder.generation;
+  const again = () => {
+    if (generation !== holder.generation || holder.retry || holder.status !== 'OFF') return;
+    holder.status = 'CONNECTING';
+    holder.retry = setTimeout(() => {
+      holder.retry = null;
+      void open(userId).catch((next) => fail(userId, next));
+    }, 60_000);
+  };
+  void hasSession(prisma, tellerSessionPrefix(userId))
+    .then((linked) => {
+      if (linked) again();
+    })
+    // Not known whether it is still linked: tried again all the same, rather than left off.
+    .catch(again);
 }
 
 export interface TellerLink {
@@ -950,7 +994,8 @@ export async function answer(
     waId,
     quotedWaId: target?.waId ?? null,
   });
-  return readChat(ownerId, id);
+  // With the id WhatsApp gave it: the caller that must find this very message does so by it, not by its words.
+  return { ...(await readChat(ownerId, id)), sentWaId: waId };
 }
 
 /**
