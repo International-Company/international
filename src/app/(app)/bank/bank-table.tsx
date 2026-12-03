@@ -523,7 +523,23 @@ export function BankTable({
     );
   };
 
-  const CopyCell = ({ value, label, children, className }: { value: string | null; label: string; children: ReactNode; className?: string }) =>
+  /**
+   * A value copied with a tap. `fit`: a name may be cut short; a sum never is —
+   * it is read aloud and typed into the bank — and an account wraps whole.
+   */
+  const CopyCell = ({
+    value,
+    label,
+    children,
+    className,
+    fit = 'cut',
+  }: {
+    value: string | null;
+    label: string;
+    children: ReactNode;
+    className?: string;
+    fit?: 'cut' | 'whole' | 'wrap';
+  }) =>
     value ? (
       <button
         type="button"
@@ -537,7 +553,7 @@ export function BankTable({
           className,
         )}
       >
-        <span className="min-w-0 truncate">{children}</span>
+        <span className={cn('min-w-0', fit === 'cut' ? 'truncate' : fit === 'whole' ? 'whitespace-nowrap' : 'break-all')}>{children}</span>
         <Copy className="size-3 shrink-0 text-primary-text opacity-0 transition-opacity group-hover/copy:opacity-70" />
       </button>
     ) : (
@@ -759,7 +775,7 @@ export function BankTable({
         })}
       </div>
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-clip p-0">
         {/* --- Finding: the search, the days, the bank, the rest of the group's talk --- */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-2.5">
           {/* Results under the box as it is typed; the list below only when asked to show them all. */}
@@ -847,8 +863,18 @@ export function BankTable({
         ) : (
           <>
             {/* --- The log, where a table fits: under way first, then day by day --- */}
-            <div className="hidden max-h-[calc(100dvh-22rem)] min-h-[20rem] overflow-auto xl:block">
-              <table className="w-full border-separate border-spacing-0 text-sm">
+            <div className="hidden xl:block">
+              <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+                {/* Widths fixed by the column, not by what is in it: the eye finds the same thing in the same place on every row. */}
+                <colgroup>
+                  <col className="w-11" />
+                  <col className="w-[25%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[15%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[15%]" />
+                  <col className="w-44" />
+                </colgroup>
                 <thead className="sticky top-0 z-20 bg-surface text-[11px] font-medium text-content-tertiary">
                   <tr>
                     <th className="h-10 w-11 border-b border-border-subtle ps-4">
@@ -920,7 +946,7 @@ export function BankTable({
                             )}
                           </td>
                           {/* The beneficiary: their name, and the account it goes to. */}
-                          <td className="max-w-[17rem] border-b border-border-subtle px-3 py-3">
+                          <td className="border-b border-border-subtle px-3 py-3">
                             <span className="flex min-w-0 items-center gap-3">
                               <BankMark line={line} className="size-9 text-[11px]" />
                               <span className="min-w-0">
@@ -943,12 +969,12 @@ export function BankTable({
                           </td>
                           {/* The bank, and what kind of transfer. */}
                           <td className="border-b border-border-subtle px-3 py-3">
-                            <span className="block max-w-[10rem] truncate font-medium text-content">{line.channel ?? '—'}</span>
-                            <span className="block max-w-[10rem] truncate text-[11px] text-content-tertiary">{line.kind}</span>
+                            <span className="block truncate font-medium text-content" title={line.channel ?? undefined}>{line.channel ?? '—'}</span>
+                            <span className="block truncate text-[11px] text-content-tertiary">{line.kind}</span>
                           </td>
                           {/* Its reference, and when. */}
                           <td className="whitespace-nowrap border-b border-border-subtle px-3 py-3">
-                            <span className={cn('block max-w-[11rem] truncate text-[12px] text-content-secondary', /^[A-Z]{2,}-/.test(line.reference) && 'font-mono ltr-content')}>{line.reference}</span>
+                            <span className={cn('block truncate text-[12px] text-content-secondary', /^[A-Z]{2,}-/.test(line.reference) && 'font-mono ltr-content')} title={line.reference}>{line.reference}</span>
                             <span className="block text-[11px] tabular-nums text-content-tertiary">
                               {clockOf(line.at)}
                               {carried(line) && (
@@ -967,7 +993,9 @@ export function BankTable({
                             <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px]">
                               {waitedChip(line)}
                               {(line.forwardedTo?.length ?? 0) > 0 && stateOf(line) !== 'done' && (
-                                <span className="max-w-[9rem] truncate text-primary-text">→ {line.forwardedTo!.map((entry) => entry.group).join('، ')}</span>
+                                <span className="line-clamp-1 max-w-full text-primary-text" title={line.forwardedTo!.map((entry) => entry.group).join('، ')}>
+                                  → {line.forwardedTo!.map((entry) => entry.group).join('، ')}
+                                </span>
                               )}
                               {walletChip(line)}
                               {line.unsentMessage && stateOf(line) !== 'done' && (
@@ -990,6 +1018,7 @@ export function BankTable({
                                   value={plainFigure(line.paid ? remainingOf(line.amount, line.paid).toString() : line.amount)}
                                   label={line.paid ? t('bankParts.left') : t('bank.amount')}
                                   className="text-[15px] font-semibold tabular-nums text-content"
+                                  fit="whole"
                                 >
                                   <Money value={line.amount} currency={line.currency} />
                                 </CopyCell>
@@ -1036,20 +1065,24 @@ export function BankTable({
                     </span>
                     <SectionTotal lines={section.lines} />
                   </div>
-                  <ul className="divide-y divide-border-subtle">
+                  {/* A phone: one under another. A tablet: two side by side, each a tile. */}
+                  <ul className="divide-y divide-border-subtle md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-3">
                     {section.lines.map((line) => {
                       const key = keyOf(line);
                       const late = lateness(line, now);
+                      const amount = BigInt(line.amount || '0');
                       return (
                         <li
                           key={key}
                           onClick={() => onOpen(line)}
                           className={cn(
-                            'cursor-pointer border-s-2 px-3 py-3 transition-colors sm:px-4',
-                            late === 'veryLate' ? 'border-s-danger/70' : late === 'late' ? 'border-s-warning/70' : 'border-s-transparent',
-                            selectedKey === key ? 'bg-primary-subtle/50' : checked.has(key) ? 'bg-primary-subtle/25' : 'hover:bg-surface-sunken/60',
+                            'flex cursor-pointer flex-col border-s-[3px] px-3.5 py-3.5 transition-colors sm:px-4',
+                            'md:rounded-2xl md:border md:border-s-[3px] md:border-border-subtle md:bg-surface md:shadow-[var(--shadow-sm)]',
+                            late === 'veryLate' ? 'border-s-danger/70 md:border-s-danger/70' : late === 'late' ? 'border-s-warning/70 md:border-s-warning/70' : 'border-s-transparent md:border-s-border-subtle',
+                            selectedKey === key ? 'bg-primary-subtle/50 md:bg-primary-subtle/50' : checked.has(key) ? 'bg-primary-subtle/25 md:bg-primary-subtle/25' : 'hover:bg-surface-sunken/60',
                           )}
                         >
+                          {/* Who, and how much: the two things read first. */}
                           <div className="flex items-start gap-3">
                             {pendingOf(line) && (
                               <button
@@ -1059,38 +1092,24 @@ export function BankTable({
                                   toggle(line);
                                 }}
                                 aria-label={t('bankTable.tick')}
-                                className="mt-2.5 shrink-0"
+                                className="-m-1.5 mt-1 shrink-0 p-1.5"
                               >
                                 {checked.has(key) ? <CheckSquare className="size-[18px] text-primary-text" /> : <Square className="size-[18px] text-content-tertiary/70" />}
                               </button>
                             )}
-                            <BankMark line={line} className="mt-0.5 size-10 text-[11px]" />
+                            <BankMark line={line} className="size-10 shrink-0 text-[11px]" />
                             <div className="min-w-0 flex-1">
-                              {/* To whom, and how much. */}
-                              <div className="flex items-baseline justify-between gap-3">
-                                <span className="min-w-0 truncate text-[15px] font-semibold text-content">
-                                  {line.source === 'message' && !line.name
-                                    ? (line.text ?? '').replace(/\s+/g, ' ').trim() || '📎'
-                                    : (line.name ?? '—')}
-                                </span>
-                                {BigInt(line.amount || '0') > 0n && (
-                                  <Money value={line.amount} currency={line.currency} className="shrink-0 text-[15px] font-semibold tabular-nums text-content" />
-                                )}
+                              <div className="line-clamp-2 text-[15px] font-semibold leading-snug text-content">
+                                {line.source === 'message' && !line.name
+                                  ? (line.text ?? '').replace(/\s+/g, ' ').trim() || '📎'
+                                  : (line.name ?? '—')}
                               </div>
-                              {/* The account, the bank, the reference and when. */}
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] leading-5 text-content-tertiary">
-                                {line.account && (
-                                  <span onClick={(event) => event.stopPropagation()} className="-ms-1.5">
-                                    <CopyCell value={line.account} label={t('bank.account')} className="font-mono text-[12px] text-content-secondary ltr-content">
-                                      {line.account}
-                                    </CopyCell>
-                                  </span>
-                                )}
-                                <span>{line.channel ?? '—'}</span>
-                                <span aria-hidden>·</span>
+                              <div className="mt-0.5 hidden text-[12px] leading-5 text-content-tertiary sm:block">
+                                {line.channel ?? '—'}
+                                <span className="mx-1.5" aria-hidden>·</span>
                                 <span className="tabular-nums">{clockOf(line.at)}</span>
                                 {carried(line) && (
-                                  <span className="font-medium text-warning-text">
+                                  <span className="ms-1.5 font-medium text-warning-text">
                                     ·{' '}
                                     {t('bankTable.carried', {
                                       day: dayLabel(dayKey(line.at), locale, { today: t('bank.period.today'), yesterday: t('bank.period.yesterday') }),
@@ -1098,33 +1117,73 @@ export function BankTable({
                                   </span>
                                 )}
                               </div>
-                              {line.paid && (
-                                <PartsBar
-                                  amount={line.amount}
-                                  paid={line.paid}
-                                  currency={line.currency}
-                                  closed={stateOf(line) === 'done'}
-                                  className="mt-2 max-w-xs"
-                                />
-                              )}
-                              {/* Where it stands, and what is done with it. */}
-                              <div className="mt-2.5 flex items-center justify-between gap-2">
-                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-                                  {stateChip(line)}
-                                  {waitedChip(line)}
-                                  {(line.forwardedTo?.length ?? 0) > 0 && stateOf(line) !== 'done' && (
-                                    <span className="max-w-[10rem] truncate text-primary-text">→ {line.forwardedTo!.map((entry) => entry.group).join('، ')}</span>
-                                  )}
-                                  {walletChip(line)}
-                                  {askedOf(line) && stateOf(line) !== 'done' && (
-                                    <span className="font-medium text-warning-text">❓ {clockOf(askedOf(line)!.inquiredAt!)}</span>
-                                  )}
-                                </span>
-                                <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
-                                  <Actions line={line} />
-                                </span>
-                              </div>
                             </div>
+                            {amount > 0n && (
+                              <div className="shrink-0 text-end" onClick={(event) => event.stopPropagation()}>
+                                <CopyCell
+                                  value={plainFigure(line.paid ? remainingOf(line.amount, line.paid).toString() : line.amount)}
+                                  label={line.paid ? t('bankParts.left') : t('bank.amount')}
+                                  className="-me-1.5 text-[16px] font-bold tabular-nums text-content"
+                                  fit="whole"
+                                >
+                                  <Money value={line.amount} currency={line.currency} />
+                                </CopyCell>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-1.5 text-[12px] leading-5 text-content-tertiary sm:hidden">
+                            {line.channel ?? '—'}
+                            <span className="mx-1.5" aria-hidden>·</span>
+                            <span className="tabular-nums">{clockOf(line.at)}</span>
+                            {carried(line) && (
+                              <span className="ms-1.5 font-medium text-warning-text">
+                                ·{' '}
+                                {t('bankTable.carried', {
+                                  day: dayLabel(dayKey(line.at), locale, { today: t('bank.period.today'), yesterday: t('bank.period.yesterday') }),
+                                })}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* The account on a line of its own: an IBAN is long, and copied whole. */}
+                          {line.account && (
+                            <div className="mt-2.5 rounded-lg bg-surface-sunken/70 px-2.5 py-1.5" onClick={(event) => event.stopPropagation()}>
+                              <CopyCell value={line.account} label={t('bank.account')} className="-ms-1.5 w-full font-mono text-[12.5px] tabular-nums text-content-secondary ltr-content" fit="wrap">
+                                {line.account}
+                              </CopyCell>
+                            </div>
+                          )}
+
+                          {line.paid && (
+                            <PartsBar
+                              amount={line.amount}
+                              paid={line.paid}
+                              currency={line.currency}
+                              closed={stateOf(line) === 'done'}
+                              className="mt-2.5"
+                            />
+                          )}
+
+                          {/* Where it stands, and what is done with it. */}
+                          <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 pt-3">
+                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                              {stateChip(line)}
+                              {waitedChip(line)}
+                              {(line.forwardedTo?.length ?? 0) > 0 && stateOf(line) !== 'done' && (
+                                <span className="line-clamp-1 max-w-[12rem] text-primary-text">→ {line.forwardedTo!.map((entry) => entry.group).join('، ')}</span>
+                              )}
+                              {walletChip(line)}
+                              {line.unsentMessage && stateOf(line) !== 'done' && (
+                                <span className="font-medium text-warning-text">⏳ لم تصل للمجموعة</span>
+                              )}
+                              {askedOf(line) && stateOf(line) !== 'done' && (
+                                <span className="font-medium text-warning-text">❓ {clockOf(askedOf(line)!.inquiredAt!)}</span>
+                              )}
+                            </span>
+                            <span className="ms-auto shrink-0" onClick={(event) => event.stopPropagation()}>
+                              <Actions line={line} />
+                            </span>
                           </div>
                         </li>
                       );
