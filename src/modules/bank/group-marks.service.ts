@@ -1,8 +1,7 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { prisma } from '@/core/db/prisma';
 import { createLogger } from '@/core/logger/logger';
-import { keepMedia } from '@/modules/whatsapp/chat-images';
+import { fileHash, keepMedia } from '@/modules/whatsapp/chat-images';
 import {
   groups,
   onGroupReaction,
@@ -53,6 +52,8 @@ type Found = {
   waiting: boolean;
   /** Its message as the desk's list knows it: where a "passed on" is written. */
   ref: Place;
+  /** A deal reversed and not corrected into another: what answers it is kept on it, and the manager told. */
+  reversed?: string;
 };
 
 /** The message, then what it was a copy of, back to where it was first written. */
@@ -119,6 +120,8 @@ export async function transferOf(place: Place): Promise<Found | null> {
       select: {
         id: true,
         status: true,
+        reference: true,
+        correctedToId: true,
         copyChat: true,
         copyMessageId: true,
         announcedChat: true,
@@ -126,10 +129,13 @@ export async function transferOf(place: Place): Promise<Found | null> {
       },
     });
     if (deal) {
+      // Corrected since its message went out: the receipt, the 👍, belong to the deal it became.
+      const now = deal.status === 'REVERSED' ? await correctedDeal(deal) : null;
       return {
         kind: 'deal',
-        id: deal.id,
-        waiting: deal.status === 'PENDING_TRANSFER',
+        id: now?.id ?? deal.id,
+        ...(deal.status === 'REVERSED' && !now ? { reversed: deal.reference } : {}),
+        waiting: (now?.status ?? deal.status) === 'PENDING_TRANSFER',
         // As the desk's line reads it: the transfers group's copy first, else the announcement.
         ref:
           deal.copyChat && deal.copyMessageId
@@ -139,6 +145,47 @@ export async function transferOf(place: Place): Promise<Found | null> {
     }
   }
   return null;
+}
+
+/**
+ * The deal a corrected one became, following a correction of a correction.
+ * Named on the old deal since corrections began writing it; before that, only
+ * in the new deal's note — «مصحّحة من <reference>» — which is read then.
+ */
+async function correctedDeal(deal: { id: string; reference: string; correctedToId: string | null }): Promise<{ id: string; status: string } | null> {
+  let current: { id: string; reference: string; correctedToId: string | null } = deal;
+  let found: { id: string; status: string } | null = null;
+  for (let hop = 0; hop < 5; hop++) {
+    const next = current.correctedToId
+      ? await prisma.transaction.findUnique({
+          where: { id: current.correctedToId },
+          select: { id: true, status: true, reference: true, correctedToId: true },
+        })
+      : await prisma.transaction.findFirst({
+          where: { reversalOfId: null, notes: { contains: `مصحّحة من ${current.reference}` } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, status: true, reference: true, correctedToId: true },
+        });
+    if (!next || next.id === deal.id) break;
+    found = { id: next.id, status: next.status };
+    if (next.status !== 'REVERSED') break;
+    current = next;
+  }
+  return found && found.status !== 'REVERSED' ? found : null;
+}
+
+/**
+ * Something answered a deal that was reversed and not corrected into another:
+ * not lost — it stays on that deal, to be seen — but the manager is told, since
+ * money may have gone for a deal the office undid.
+ */
+async function tellReversedAnswered(reference: string, at: Place): Promise<void> {
+  await alertManager({
+    key: `reversed-answered:${at.chat}:${at.waId}`,
+    titleAr: 'رد على صفقة معكوسة',
+    bodyAr: `وصل في المجموعة إيصال أو علامة على رسالة الصفقة ${reference}، وهي صفقة معكوسة. حُفظ عليها؛ تأكد هل خرج المال فعلاً.`,
+    link: '/bank?tab=receipts',
+  }).catch(() => false);
 }
 
 const numberOf = (jid: string | null) =>
@@ -169,6 +216,8 @@ async function onReaction(reaction: GroupReaction): Promise<void> {
   const mark = markOf(reaction.emoji);
   if (!mark) return;
   const found = await transferOf({ chat: reaction.chat, waId: reaction.waId });
+  // A 👍 on a deal the office reversed: money may have gone for it — the manager is told.
+  if (found?.reversed && mark !== 'forwarded') await tellReversedAnswered(found.reversed, { chat: reaction.chat, waId: reaction.waId });
   // Sent already, or taken off the list: a late reaction changes nothing.
   if (!found?.waiting) return;
 
@@ -232,6 +281,7 @@ async function markDone(found: Found, who: string, how: '👍' | '📎', where: 
       permissions: ['bank.execute'],
     });
   }
+  forgetOpenTargets();
   log.info('A transfer was marked sent from the group', { kind: found.kind, how });
 }
 
@@ -298,24 +348,30 @@ async function onCopy(sighting: GroupSighting): Promise<void> {
   log.info('A transfer forwarded by hand on WhatsApp was found', { transfer: Boolean(found) });
 }
 
-/** Each kept file's fingerprint, worked out once: the same as WhatsApp's for the file it came as. */
-const fingerprints = new Map<string, string>();
-
-/** The message whose kept file is this one, the newest first. */
+/**
+ * The message whose kept file is this one, the newest first.
+ *
+ * By the fingerprint each file is kept with — one indexed look-up, however
+ * many transfers there are. A file kept before fingerprints were, not yet
+ * given its own by the sweep, is read and given it here, once.
+ */
 async function sameFile<T extends { mediaId: string | null }>(rows: T[], hash: string): Promise<T | undefined> {
-  const withFiles = rows.filter((row) => row.mediaId).slice(0, 300);
-  for (const row of withFiles) {
-    let print = fingerprints.get(row.mediaId!);
-    if (!print) {
-      const file = await prisma.chatImage.findUnique({ where: { id: row.mediaId! }, select: { data: true } });
+  const ids = [...new Set(rows.map((row) => row.mediaId).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return undefined;
+  const matched = new Set(
+    (await prisma.chatImage.findMany({ where: { id: { in: ids }, sha256: hash }, select: { id: true } })).map((file) => file.id),
+  );
+  if (matched.size === 0) {
+    const unprinted = await prisma.chatImage.findMany({ where: { id: { in: ids }, sha256: null }, select: { id: true }, take: 300 });
+    for (const { id } of unprinted) {
+      const file = await prisma.chatImage.findUnique({ where: { id }, select: { data: true } });
       if (!file) continue;
-      print = createHash('sha256').update(Buffer.from(file.data)).digest('base64');
-      fingerprints.set(row.mediaId!, print);
-      if (fingerprints.size > 5000) fingerprints.delete(fingerprints.keys().next().value!);
+      const print = fileHash(file.data);
+      await prisma.chatImage.update({ where: { id }, data: { sha256: print } }).catch(() => undefined);
+      if (print === hash) matched.add(id);
     }
-    if (print === hash) return row;
   }
-  return undefined;
+  return rows.find((row) => row.mediaId !== null && matched.has(row.mediaId));
 }
 
 /**
@@ -392,6 +448,30 @@ const LOOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** How far back a receipt sent on its own may be for: two days. */
 const OPEN_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+type OpenTarget = { found: Found; target: Awaited<ReturnType<typeof transferTarget>> };
+
+/**
+ * The open transfers with where each goes, worked out together and held a
+ * few seconds: four receipts dropped in a group at once read the same list,
+ * not four lists of every transfer and every account. Forgotten as soon as a
+ * receipt is taken, so the next photo never sees a transfer that just closed
+ * as still open.
+ */
+let openHeld: { at: number; rows: OpenTarget[] } | null = null;
+const OPEN_HELD_MS = 15_000;
+
+async function openTargets(): Promise<OpenTarget[]> {
+  if (openHeld && Date.now() - openHeld.at < OPEN_HELD_MS) return openHeld.rows;
+  const open = await openTransfers();
+  const rows = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
+  openHeld = { at: Date.now(), rows };
+  return rows;
+}
+
+function forgetOpenTargets(): void {
+  openHeld = null;
+}
 
 /**
  * The transfers of the last two days a receipt may still be for: those waiting
@@ -482,7 +562,7 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
     const key = found ? `${found.kind}:${found.id}` : null;
     if (found?.waiting && key && !here.has(key)) here.set(key, { found, waId: copy.targetWaId! });
   }
-  const open = (await openTransfers()).filter((found) => !here.has(`${found.kind}:${found.id}`));
+  const open = (await openTargets()).filter(({ found }) => !here.has(`${found.kind}:${found.id}`));
   if (here.size === 0 && open.length === 0) return;
 
   const file = await fetchPhoto(sighting);
@@ -502,7 +582,7 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
 
   // Any open transfer of the last two days — by its account only, which a sum shared by many cannot be.
   if (!reading.account) return;
-  const wide = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
+  const wide = open;
   const one = pickOne(wide, reading, false);
   if (!one) {
     log.info('A receipt put in a group without a quote matched no single transfer; left alone', {
@@ -581,12 +661,12 @@ export async function recoverReceipts(actor: { permissions: string[] }) {
         await takeReceipt(sighting, reply.quotedWaId, photo);
       } else {
         // Quoting a copy nobody wrote down: its account names the transfer, or it is left.
-        const open = await openTransfers();
-        if (open.length === 0) break;
+        // Worked out once for the whole run, and again only after a receipt is taken.
+        const wide = await openTargets();
+        if (wide.length === 0) break;
         read++;
         const reading = await readReceiptPhoto(photo);
         if (!reading.available || !reading.account) continue;
-        const wide = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
         const one = pickOne(wide, reading, false);
         if (!one) continue;
         await takeReceipt(sighting, one.found.ref.waId, photo, one.found, true);
@@ -809,6 +889,7 @@ async function takeAccepted(
       });
   }
   if (!found) return false;
+  if (found.reversed) await tellReversedAnswered(found.reversed, { chat: sighting.chat, waId: sighting.waId });
   const added = await addReceipt(found.kind, found.id, file, {
     sourceKey: `${sighting.chat}|${sighting.waId}`,
     reference,
@@ -816,6 +897,8 @@ async function takeAccepted(
     ...(by ? { actorId: by.actorId } : {}),
   });
   if (!added) return false;
+  // A transfer may have just closed: the next photo reads the list again.
+  forgetOpenTargets();
   log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind, byHand: Boolean(by) });
   // Its sum, as read already: the transfer closes without a second reading.
   if (reading?.amount) await notePaymentRead(found.kind, found.id, added, reading);

@@ -186,6 +186,9 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
       { createdBy: original.createdById, quiet: true },
     );
 
+    // The old deal names the new: a receipt or a 👍 that comes for the old one reaches this one.
+    await tx.transaction.update({ where: { id }, data: { correctedToId: posted.id } });
+
     // What arrived on the chain, and the request it settled, follow the deal.
     await tx.chainTransaction.updateMany({ where: { linkedTransactionId: id }, data: { linkedTransactionId: posted.id } });
     await tx.chainTransaction.updateMany({ where: { mergedTransactionId: id }, data: { mergedTransactionId: posted.id } });

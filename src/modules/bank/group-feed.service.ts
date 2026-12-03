@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { containsInsensitive, wordsIn } from '@/core/db/search';
 import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
-import { keepMedia } from '@/modules/whatsapp/chat-images';
+import { deleteUnusedFiles, fingerprintAllOldFiles, fingerprintOldFiles, keepMedia } from '@/modules/whatsapp/chat-images';
 import {
   groups as whatsappGroups,
   onGroupSighting,
@@ -175,7 +175,14 @@ async function keepLate(late: LateGroupText): Promise<void> {
   log.info('A transfer request that arrived late was put aside for the desk');
 }
 
-/** What was older than the office keeps, with the files only it held. */
+/**
+ * What was older than the office keeps: the group messages themselves, and
+ * their files — but a file only when nothing else points to it. A photo that
+ * is also a transfer's receipt, a reply's, a conversation's or a notice's
+ * stays as long as that does; receipts, replies and refusals are never
+ * deleted here. Files kept before fingerprints were are given theirs too, a
+ * few at a time, so a forwarded photo is found by it.
+ */
 export async function sweep(): Promise<number> {
   const days = Math.max(1, await settings.getNumber(RETENTION_SETTING));
   const before = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -184,13 +191,16 @@ export async function sweep(): Promise<number> {
     select: { id: true, mediaId: true },
     take: 2000,
   });
-  if (old.length === 0) return 0;
-  const media = old.map((row) => row.mediaId).filter((id): id is string => Boolean(id));
-  await prisma.$transaction([
-    prisma.groupMessage.deleteMany({ where: { id: { in: old.map((row) => row.id) } } }),
-    prisma.chatImage.deleteMany({ where: { id: { in: media } } }),
-    prisma.groupForward.deleteMany({ where: { createdAt: { lt: before } } }),
-  ]);
+  if (old.length > 0) {
+    const media = old.map((row) => row.mediaId).filter((id): id is string => Boolean(id));
+    await prisma.$transaction(async (tx) => {
+      await tx.groupMessage.deleteMany({ where: { id: { in: old.map((row) => row.id) } } });
+      // Checked after the messages are gone, inside the same step: what is still pointed to stays.
+      await deleteUnusedFiles(media, tx);
+      await tx.groupForward.deleteMany({ where: { createdAt: { lt: before } } });
+    });
+  }
+  await fingerprintOldFiles().catch((error) => log.warn('Could not fingerprint old files', { error }));
   return old.length;
 }
 
@@ -244,6 +254,15 @@ export function registerGroupFeed(): void {
     60 * 60 * 1000,
   );
   timer.unref?.();
+  // The files kept before fingerprints were, given theirs once the server has settled.
+  const first = setTimeout(
+    () =>
+      void fingerprintAllOldFiles()
+        .then((count) => count > 0 && log.info('Old files fingerprinted', { count }))
+        .catch((error) => log.warn('Could not fingerprint old files', { error })),
+    2 * 60 * 1000,
+  );
+  first.unref?.();
 }
 
 // ---------------------------------------------------------------------------

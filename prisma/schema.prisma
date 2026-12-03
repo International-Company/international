@@ -1327,6 +1327,9 @@ model Transaction {
   reversalOf    Transaction? @relation("TransactionReversal", fields: [reversalOfId], references: [id], onDelete: SetNull)
   reversedBy    Transaction? @relation("TransactionReversal")
   reverseReason String?
+  /// A deal corrected — reversed and written again — names the deal it became,
+  /// so a receipt or a mark that arrives for the old one reaches the new.
+  correctedToId String?
 
   businessDayId String?
   businessDay   BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: SetNull)
@@ -2407,9 +2410,14 @@ model ChatImage {
   fileName  String?
   size      Int
   data      Bytes
+  /// The file's sha256, base64 — the same fingerprint WhatsApp gives a file,
+  /// so a photo forwarded on is found by it. Empty for files kept before it
+  /// was; filled in by the hourly sweep.
+  sha256    String?
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([sha256])
   @@map("chat_images")
 }
 
