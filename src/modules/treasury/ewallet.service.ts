@@ -179,6 +179,86 @@ export async function topUp(
   return walletReport(drawerId, actor);
 }
 
+/** Cancellations being written now: one press, one cancellation. */
+const cancelling: Set<string> = ((globalThis as { __ewalletCancelling?: Set<string> }).__ewalletCancelling ??= new Set());
+
+/**
+ * A top-up or a withdrawal entered by mistake, undone — on both its sides, the
+ * wallet and the bank balance or the cash it came from — by the same amount
+ * the other way. Nothing is deleted: the mistake and its undoing stay in the
+ * books, each naming the other, shown as cancelled with the reason and who
+ * cancelled it; the wallet's statement leaves both out, since together they
+ * moved nothing.
+ */
+export async function cancelMovement(drawerId: string, movementId: string, reason: string, actor: Actor) {
+  requireManager(actor);
+  const why = reason.trim();
+  if (!why) throw errors.validation([{ path: 'reason', message: 'Say why it is cancelled' }], 'اكتب سبب الإلغاء');
+  const wallet = await walletOf(drawerId);
+  const original = await prisma.drawerMovement.findFirst({ where: { id: movementId, drawerId } });
+  if (!original) throw errors.notFound('DrawerMovement', movementId);
+  const note = original.note ?? '';
+  if (original.reason !== 'TRANSFER' || original.cancelsId || !(note.startsWith('تغذية محفظة') || note.startsWith('سحب من محفظة'))) {
+    throw errors.precondition('Only a top-up or a withdrawal can be cancelled here', 'errors.walletCancelOnlyTopUp');
+  }
+  if (cancelling.has(movementId)) throw errors.conflict('Already being cancelled', 'errors.walletAlreadyCancelled');
+  cancelling.add(movementId);
+  try {
+    const already = await prisma.drawerMovement.findFirst({ where: { cancelsId: movementId }, select: { id: true } });
+    if (already) throw errors.conflict('Already cancelled', 'errors.walletAlreadyCancelled');
+    // Its other side: the same entry in the treasury's bank balance or cash, written in the same moment.
+    const near = 5_000;
+    const other = await prisma.drawerMovement.findFirst({
+      where: {
+        drawerId: { not: drawerId },
+        reason: 'TRANSFER',
+        note: original.note,
+        amount: original.amount,
+        direction: original.direction === 'IN' ? 'OUT' : 'IN',
+        cancelsId: null,
+        createdAt: { gte: new Date(original.createdAt.getTime() - near), lte: new Date(original.createdAt.getTime() + near) },
+      },
+      include: { drawer: { select: { kind: true, ownerKey: true, currencyCode: true } } },
+    });
+    if (!other || (other.drawer.kind !== 'CASH' && other.drawer.kind !== 'BROKER')) {
+      throw errors.precondition('Its other side was not found', 'errors.walletCancelNoPair');
+    }
+    if (await prisma.drawerMovement.findFirst({ where: { cancelsId: other.id }, select: { id: true } })) {
+      throw errors.conflict('Already cancelled', 'errors.walletAlreadyCancelled');
+    }
+    const words = `إلغاء: ${note} — ${why}`.slice(0, 500);
+    await drawers.move(
+      [
+        {
+          currency: wallet.currencyCode,
+          kind: KIND,
+          owner: wallet.ownerKey,
+          direction: original.direction === 'IN' ? 'OUT' : 'IN',
+          amount: original.amount,
+          reason: 'TRANSFER',
+          note: words,
+          cancelsId: original.id,
+        },
+        {
+          currency: other.drawer.currencyCode,
+          kind: other.drawer.kind as 'CASH' | 'BROKER',
+          owner: other.drawer.ownerKey,
+          direction: other.direction === 'IN' ? 'OUT' : 'IN',
+          amount: other.amount,
+          reason: 'TRANSFER',
+          note: words,
+          cancelsId: other.id,
+        },
+      ],
+      actor,
+    );
+  } finally {
+    cancelling.delete(movementId);
+  }
+  log.info('A wallet top-up or withdrawal was cancelled');
+  return walletReport(drawerId, actor);
+}
+
 // ---------------------------------------------------------------------------
 // Handing transfers to a wallet
 // ---------------------------------------------------------------------------
@@ -460,7 +540,7 @@ export async function walletReport(drawerId: string, actor: Actor) {
     prisma.drawerMovement.findMany({
       where: { drawerId, createdAt: { gt: since } },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, direction: true, amount: true, balanceAfter: true, reason: true, note: true, createdAt: true, createdBy: { select: { fullNameAr: true } } },
+      select: { id: true, direction: true, amount: true, balanceAfter: true, reason: true, note: true, cancelsId: true, createdAt: true, createdBy: { select: { fullNameAr: true } } },
     }),
     prisma.ewalletAssignment.findMany({
       where: { drawerId, OR: [{ status: 'ASSIGNED' }, { status: 'DONE', doneAt: { gt: since } }] },
@@ -469,8 +549,14 @@ export async function walletReport(drawerId: string, actor: Actor) {
     prisma.ewalletCount.findFirst({ where: { drawerId, status: 'SUBMITTED' }, orderBy: { createdAt: 'desc' } }),
   ]);
   const opening = before?.balanceAfter ?? 0n;
+  // A top-up or withdrawal cancelled is no top-up or withdrawal: it and its undoing leave the totals.
+  const undone = await prisma.drawerMovement.findMany({
+    where: { cancelsId: { in: movements.map((row) => row.id) } },
+    select: { cancelsId: true, createdAt: true, createdBy: { select: { fullNameAr: true } } },
+  });
+  const cancelledIds = new Set(undone.map((entry) => entry.cancelsId));
   const sum = (rows: typeof movements, test: (row: (typeof movements)[number]) => boolean) =>
-    rows.filter(test).reduce((total, row) => total + row.amount, 0n);
+    rows.filter((row) => !cancelledIds.has(row.id) && !row.cancelsId).filter(test).reduce((total, row) => total + row.amount, 0n);
   const sentRows = assignments.filter((row) => row.status === 'DONE');
   return {
     wallet: { id: wallet.id, name: wallet.nameAr, currency: wallet.currencyCode, balance: wallet.balance, teller: wallet.teller },
@@ -483,7 +569,19 @@ export async function walletReport(drawerId: string, actor: Actor) {
     sent: sentRows.reduce((total, row) => total + (row.sentAmount ?? row.amount), 0n),
     adjusted: sum(movements, (row) => row.reason === 'DIFFERENCE' && row.direction === 'IN') - sum(movements, (row) => row.reason === 'DIFFERENCE' && row.direction === 'OUT'),
     expected: wallet.balance,
-    movements,
+    // Each movement says whether it was cancelled, and by which: one cancelled in a later period is known too.
+    movements: (() => {
+      return movements.map((row) => {
+        const cancel = undone.find((entry) => entry.cancelsId === row.id);
+        const note = row.note ?? '';
+        return {
+          ...row,
+          cancelledAt: cancel?.createdAt ?? null,
+          cancelledBy: cancel?.createdBy?.fullNameAr ?? null,
+          cancellable: row.reason === 'TRANSFER' && !row.cancelsId && !cancel && (note.startsWith('تغذية محفظة') || note.startsWith('سحب من محفظة')),
+        };
+      });
+    })(),
     waiting: assignments.filter((row) => row.status === 'ASSIGNED'),
     done: sentRows,
   };

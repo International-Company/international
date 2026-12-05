@@ -59,6 +59,12 @@ export interface Report {
     note: string | null;
     createdAt: string;
     createdBy: { fullNameAr: string } | null;
+    /** The one it undoes, when it is a cancellation. */
+    cancelsId?: string | null;
+    /** When it was cancelled, and by whom. */
+    cancelledAt?: string | null;
+    cancelledBy?: string | null;
+    cancellable?: boolean;
   }[];
   waiting: Assignment[];
   done: Assignment[];
@@ -161,7 +167,12 @@ export function AssignmentRow({ row, action }: { row: Assignment; action?: React
 }
 
 /** Every movement of the wallet since the last count, newest last. */
-export function MovementList({ report }: { report: Report }) {
+/**
+ * The wallet's movements since its last count. A top-up or withdrawal entered
+ * by mistake can be cancelled here by the manager (`onCancel`); a cancelled
+ * one stays, struck through, with its cancellation beside it.
+ */
+export function MovementList({ report, onCancel }: { report: Report; onCancel?: (row: Report['movements'][number]) => void }) {
   const { t } = useLocale();
   if (report.movements.length === 0) {
     return <p className="px-3 py-4 text-center text-xs text-content-tertiary">{t('ewallet.noMovements')}</p>;
@@ -169,7 +180,7 @@ export function MovementList({ report }: { report: Report }) {
   return (
     <ol className="divide-y divide-border-subtle">
       {report.movements.map((row) => (
-        <li key={row.id} className="flex items-center gap-2 px-3 py-2 text-xs">
+        <li key={row.id} className={cn('flex items-center gap-2 px-3 py-2 text-xs', (row.cancelledAt || row.cancelsId) && 'bg-surface-sunken/60')}>
           <span
             className={cn(
               'flex size-6 shrink-0 items-center justify-center rounded-full',
@@ -179,10 +190,15 @@ export function MovementList({ report }: { report: Report }) {
             {row.direction === 'IN' ? <ArrowDownLeft className="size-3.5" /> : <ArrowUpRight className="size-3.5" />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium text-content">{row.note ?? row.reason}</span>
+            <span className={cn('block truncate font-medium text-content', row.cancelledAt && 'text-content-tertiary line-through')}>{row.note ?? row.reason}</span>
             <span className="block text-[10px] text-content-tertiary">
               <DateText value={row.createdAt} withTime />
               {row.createdBy ? ` · ${row.createdBy.fullNameAr}` : ''}
+              {row.cancelledAt && (
+                <span className="ms-1 font-semibold text-danger-text">
+                  · ملغاة{row.cancelledBy ? ` — ${row.cancelledBy}` : ''}
+                </span>
+              )}
             </span>
           </span>
           <span className={cn('shrink-0 font-semibold tabular-nums', row.direction === 'IN' ? 'text-success-text' : 'text-danger-text')}>
@@ -192,6 +208,15 @@ export function MovementList({ report }: { report: Report }) {
           <span className="w-24 shrink-0 text-end tabular-nums text-content-tertiary">
             <Money value={row.balanceAfter} currency={report.wallet.currency} />
           </span>
+          {onCancel && (
+            <span className="w-12 shrink-0 text-end">
+              {row.cancellable && (
+                <button type="button" onClick={() => onCancel(row)} className="text-[11px] font-semibold text-danger-text hover:underline">
+                  إلغاء
+                </button>
+              )}
+            </span>
+          )}
         </li>
       ))}
     </ol>

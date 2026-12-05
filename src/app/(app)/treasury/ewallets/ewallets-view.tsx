@@ -41,6 +41,8 @@ export function EwalletsView({ tellers }: { tellers: { id: string; fullNameAr: s
   const [moving, setMoving] = useState<{ wallet: WalletRow; direction: 'IN' | 'OUT' } | null>(null);
   const [moveForm, setMoveForm] = useState({ source: 'BROKER' as 'BROKER' | 'CASH', amount: '', note: '' });
   const [report, setReport] = useState<Report | null>(null);
+  /** A top-up or withdrawal entered by mistake, being cancelled: its reason. */
+  const [cancelling, setCancelling] = useState<{ row: Report['movements'][number]; reason: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const failure = useCallback(
@@ -373,9 +375,66 @@ export function EwalletsView({ tellers }: { tellers: { id: string; fullNameAr: s
             <section>
               <h4 className="mb-1 text-xs font-semibold text-content-tertiary">{t('ewallet.movements')}</h4>
               <div className="rounded-xl ring-1 ring-border-subtle">
-                <MovementList report={report} />
+                <MovementList report={report} onCancel={(row) => setCancelling({ row, reason: '' })} />
               </div>
             </section>
+          </div>
+        )}
+      </Dialog>
+
+      {/* --- Cancelling a top-up or withdrawal entered by mistake --- */}
+      <Dialog
+        open={cancelling !== null}
+        onClose={() => setCancelling(null)}
+        size="sm"
+        title="إلغاء الحركة"
+        description="تُعكس على المحفظة وعلى البنك أو النقد الذي جاءت منه. لا تُحذف: تبقى في التقرير ملغاة مع السبب، وتختفي من المطابقة مع إلغائها."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancelling(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy === 'cancel-movement'}
+              disabled={!cancelling?.reason.trim()}
+              onClick={() => {
+                if (!cancelling || !report) return;
+                setBusy('cancel-movement');
+                api
+                  .post<Report>(`/api/ewallets/${report.wallet.id}`, { action: 'cancel', movementId: cancelling.row.id, reason: cancelling.reason })
+                  .then((next) => {
+                    setReport(next);
+                    setCancelling(null);
+                    toast.success('أُلغيت الحركة');
+                    load();
+                  })
+                  .catch(failure)
+                  .finally(() => setBusy(null));
+              }}
+            >
+              إلغاء الحركة
+            </Button>
+          </>
+        }
+      >
+        {cancelling && (
+          <div className="space-y-3">
+            <p className="rounded-lg bg-surface-sunken p-2.5 text-xs text-content-secondary">
+              {cancelling.row.note} · <Money value={cancelling.row.amount} currency={report?.wallet.currency ?? 'ILS'} />
+            </p>
+            <Field label="سبب الإلغاء" required>
+              {(props) => (
+                <Textarea
+                  {...props}
+                  rows={2}
+                  autoFocus
+                  value={cancelling.reason}
+                  onChange={(event) => setCancelling((current) => (current ? { ...current, reason: event.target.value } : current))}
+                  placeholder="مثلاً: أُدخلت بالخطأ مرتين"
+                />
+              )}
+            </Field>
           </div>
         )}
       </Dialog>

@@ -1018,12 +1018,17 @@ model DrawerMovement {
   businessDay   BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: SetNull)
 
   note String?
+  /// A movement entered by mistake, undone: this one names the one it undoes.
+  /// The pair stays in the books, both shown as cancelled; a statement leaves
+  /// both out, since together they moved nothing.
+  cancelsId String?
 
   createdById String
   createdBy   User     @relation(fields: [createdById], references: [id])
   createdAt   DateTime @default(now())
 
   @@index([drawerId, createdAt])
+  @@index([cancelsId])
   @@index([transactionId])
   @@index([businessDayId])
   @@index([account])
@@ -3184,6 +3189,11 @@ model EwalletStatement {
   status      String   @default("SENDING")
   text        String
   sentByName  String?
+  /// The WhatsApp messages it went as, JSON — to take them back when it is replaced.
+  messageIds  String?
+  /// Replaced by a corrected one: when, and which.
+  replacedAt  DateTime?
+  replacedById String?
   createdAt   DateTime @default(now())
 
   @@index([drawerId, createdAt])

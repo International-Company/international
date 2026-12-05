@@ -34,6 +34,8 @@ export interface StatementInput {
   closing: bigint;
   /** A period of more than a day: each line says its day too. */
   withDates?: boolean;
+  /** Sent in place of one already sent: said, so nobody matches against the old. */
+  corrects?: string | null;
 }
 
 const SYMBOL: Record<string, string> = { ILS: '₪', USD: '$', JOD: 'JD', EUR: '€' };
@@ -62,7 +64,13 @@ export function statementMessages(input: StatementInput): string[] {
   const time = input.withDates ? dayAndClock : clock;
   // «مطابقة محفظة جوال باي»: the word once, when the wallet's own name already says it.
   const title = /محفظ/.test(input.walletName) ? `مطابقة ${input.walletName}` : `مطابقة محفظة ${input.walletName}`;
-  const head = [`📒 *${title}*`, `🗓️ ${input.period}`, '', `الرصيد في بداية الفترة: *${amount(input.opening)}*`];
+  const head = [
+    `📒 *${title}*`,
+    ...(input.corrects ? [`✏️ *مطابقة مصحّحة* — تحلّ محل المرسلة ${input.corrects}`] : []),
+    `🗓️ ${input.period}`,
+    '',
+    `الرصيد في بداية الفترة: *${amount(input.opening)}*`,
+  ];
 
   const body: string[] = [];
   if (input.toppedUp.length > 0) {

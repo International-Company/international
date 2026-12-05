@@ -90,22 +90,31 @@ export async function statementOf(
 ): Promise<StatementInput & { chat: string | null }> {
   const wallet = await prisma.drawer.findUnique({ where: { id: drawerId }, select: { kind: true, nameAr: true, currencyCode: true, balance: true } });
   if (!wallet || wallet.kind !== 'EWALLET') throw errors.notFound('Ewallet', drawerId);
-  const [before, movements, sent, last] = await Promise.all([
-    prisma.drawerMovement.findFirst({ where: { drawerId, createdAt: { lt: from } }, orderBy: { createdAt: 'desc' }, select: { balanceAfter: true } }),
+  /*
+   * Every movement up to the period's end, less the ones entered by mistake
+   * and cancelled — and their cancellations, whenever those were written. The
+   * two together moved nothing, so the balances are summed without them: a
+   * mistake cancelled today is gone from yesterday's statement too.
+   */
+  const [all, cancellations, sent] = await Promise.all([
     prisma.drawerMovement.findMany({
-      where: { drawerId, createdAt: { gte: from, lt: to } },
+      where: { drawerId, createdAt: { lt: to } },
       orderBy: { createdAt: 'asc' },
-      select: { direction: true, amount: true, reason: true, note: true, createdAt: true },
+      select: { id: true, direction: true, amount: true, reason: true, note: true, createdAt: true, cancelsId: true },
     }),
+    prisma.drawerMovement.findMany({ where: { drawerId, cancelsId: { not: null } }, select: { cancelsId: true } }),
     prisma.ewalletAssignment.findMany({
       where: { drawerId, status: 'DONE', doneAt: { gte: from, lt: to } },
       orderBy: { doneAt: 'asc' },
       select: { account: true, name: true, amount: true, sentAmount: true, doneAt: true },
     }),
-    prisma.drawerMovement.findFirst({ where: { drawerId, createdAt: { lt: to } }, orderBy: { createdAt: 'desc' }, select: { balanceAfter: true } }),
   ]);
-  const opening = before?.balanceAfter ?? 0n;
-  const closing = last?.balanceAfter ?? opening;
+  const cancelled = new Set(cancellations.map((row) => row.cancelsId));
+  const live = all.filter((row) => !row.cancelsId && !cancelled.has(row.id));
+  const signed = (row: (typeof live)[number]) => (row.direction === 'IN' ? row.amount : -row.amount);
+  const opening = live.filter((row) => row.createdAt < from).reduce((total, row) => total + signed(row), 0n);
+  const movements = live.filter((row) => row.createdAt >= from);
+  const closing = movements.reduce((total, row) => total + signed(row), opening);
   const shortNote = (note: string | null, prefix: RegExp) => note?.replace(prefix, '').replace(/^[\s—:-]+/, '').trim().slice(0, 50) || null;
   const toppedUp = movements
     .filter((row) => row.direction === 'IN' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith('تغذية'))
@@ -157,8 +166,14 @@ export async function previewStatement(drawerId: string, fromDay: string, toDay:
   return { messages: statementMessages(statement), linked: Boolean(statement.chat), closing: statement.closing.toString() };
 }
 
-async function send(drawerId: string, kind: 'DAILY' | 'MANUAL', period: { from: Date; to: Date; words: string; days: number }, byName: string | null) {
-  const statement = await statementOf(drawerId, period.from, period.to, period.words, period.days > 1);
+async function send(
+  drawerId: string,
+  kind: 'DAILY' | 'MANUAL',
+  period: { from: Date; to: Date; words: string; days: number },
+  byName: string | null,
+  corrects: string | null = null,
+) {
+  const statement = { ...(await statementOf(drawerId, period.from, period.to, period.words, period.days > 1)), corrects };
   if (!statement.chat) throw errors.precondition('This wallet is not linked to a group', 'errors.walletNoGroup');
   const messages = statementMessages(statement);
   const row = await prisma.ewalletStatement.create({
@@ -173,17 +188,61 @@ async function send(drawerId: string, kind: 'DAILY' | 'MANUAL', period: { from: 
       sentByName: byName,
     },
   });
+  const ids: string[] = [];
   try {
     const { sendText } = await import('@/modules/whatsapp/whatsapp.service');
-    for (const message of messages) await sendText(statement.chat, message);
+    for (const message of messages) {
+      const sent = await sendText(statement.chat, message);
+      if (sent?.key.id) ids.push(sent.key.id);
+    }
   } catch (error) {
     // Not sent: not written down as sent, so the daily clock tries again.
     await prisma.ewalletStatement.delete({ where: { id: row.id } }).catch(() => undefined);
     throw error;
   }
-  await prisma.ewalletStatement.update({ where: { id: row.id }, data: { status: 'SENT' } });
+  await prisma.ewalletStatement.update({ where: { id: row.id }, data: { status: 'SENT', messageIds: JSON.stringify(ids) } });
   log.info('A wallet statement was sent to its group', { kind, messages: messages.length });
-  return { sent: messages.length };
+  return { sent: messages.length, id: row.id };
+}
+
+const WHEN = new Intl.DateTimeFormat('ar-u-nu-latn', { timeZone: 'Asia/Hebron', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const DAY_KEY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hebron' });
+
+/**
+ * A statement already sent, replaced by a corrected one for the same days:
+ * its messages taken back from the group for everyone — WhatsApp allows it
+ * for about two days — and the corrected one sent, saying it replaces the
+ * old. The old stays in the history, marked replaced.
+ */
+export async function replaceStatement(statementId: string, actor: Actor) {
+  requireManager(actor);
+  const old = await prisma.ewalletStatement.findUnique({ where: { id: statementId } });
+  if (!old || old.status !== 'SENT') throw errors.notFound('EwalletStatement', statementId);
+  if (old.replacedAt) throw errors.conflict('Already replaced', 'errors.statementReplaced');
+  const period = periodOf(DAY_KEY.format(old.periodFrom), DAY_KEY.format(new Date(old.periodTo.getTime() - 1)));
+
+  // Taken back first: should WhatsApp refuse, the corrected one still goes, saying what it replaces.
+  let taken = 0;
+  let ids: string[] = [];
+  try {
+    ids = JSON.parse(old.messageIds ?? '[]');
+  } catch {
+    ids = [];
+  }
+  const { deleteSent } = await import('@/modules/whatsapp/whatsapp.service');
+  for (const id of ids) {
+    await deleteSent(old.chat, id)
+      .then(() => {
+        taken += 1;
+      })
+      .catch((error) => log.warn('Could not take a wallet statement back from its group', { error }));
+  }
+
+  const name = (await prisma.user.findUnique({ where: { id: actor.id }, select: { fullNameAr: true } }))?.fullNameAr || actor.name;
+  const result = await send(old.drawerId, 'MANUAL', period, name, WHEN.format(old.createdAt));
+  await prisma.ewalletStatement.update({ where: { id: old.id }, data: { replacedAt: new Date(), replacedById: result.id } });
+  log.info('A wallet statement was replaced by a corrected one', { taken, of: ids.length });
+  return { ...result, taken, of: ids.length };
 }
 
 /** From the button: the days chosen, sent now. */
@@ -200,7 +259,7 @@ export async function sentStatements(drawerId: string, actor: Actor) {
     where: { drawerId, status: 'SENT' },
     orderBy: { createdAt: 'desc' },
     take: 30,
-    select: { id: true, kind: true, periodFrom: true, periodTo: true, closing: true, sentByName: true, createdAt: true, text: true },
+    select: { id: true, kind: true, periodFrom: true, periodTo: true, closing: true, sentByName: true, createdAt: true, text: true, replacedAt: true },
   });
   return rows.map((row) => ({ ...row, closing: row.closing.toString() }));
 }

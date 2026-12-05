@@ -129,6 +129,8 @@ export interface Movement {
   /** The day this belongs to. Every movement of money belongs to one. */
   businessDayId?: string | null;
   note?: string | null;
+  /** The movement this one undoes, entered by mistake. */
+  cancelsId?: string | null;
 }
 
 /** How a drawer is named in an error the operator will actually read. */
@@ -365,6 +367,7 @@ async function applyMovement(tx: Tx, movement: Movement, actor: Actor): Promise<
       transactionId: movement.transactionId ?? null,
       businessDayId: movement.businessDayId ?? null,
       note: movement.note ?? null,
+      cancelsId: movement.cancelsId ?? null,
       createdById: actor.id,
     },
   });

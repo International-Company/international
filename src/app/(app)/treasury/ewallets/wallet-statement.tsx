@@ -23,6 +23,7 @@ interface SentRow {
   sentByName: string | null;
   createdAt: string;
   text: string;
+  replacedAt: string | null;
 }
 
 /** A day in Palestine, «YYYY-MM-DD», some days from today. */
@@ -290,6 +291,34 @@ function StatementDialog({
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<SentRow | null>(null);
+
+  /** The old one taken back from the group, a corrected one for the same days sent in its place. */
+  const replace = async () => {
+    if (!replacing) return;
+    setSending(true);
+    try {
+      const result = await api.post<{ sent: number; taken: number; of: number }>(`/api/ewallets/${walletId}/statement`, {
+        action: 'replace',
+        statementId: replacing.id,
+      });
+      toast.success(
+        'أُرسلت المطابقة المصحّحة',
+        result.of === 0
+          ? 'المطابقة القديمة أُرسلت قبل هذا التحديث، فاحذفها يدوياً من المجموعة'
+          : result.taken === result.of
+            ? 'وحُذفت القديمة من المجموعة'
+            : 'تعذّر حذف القديمة من المجموعة (مضى عليها وقت طويل) — احذفها يدوياً',
+      );
+      setReplacing(null);
+      onSent();
+      onClose();
+    } catch (cause) {
+      onFailure(cause);
+    } finally {
+      setSending(false);
+    }
+  };
 
   useEffect(() => {
     setPreview(null);
@@ -382,12 +411,18 @@ function StatementDialog({
             <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle text-xs">
               {sent.slice(0, 8).map((row) => (
                 <li key={row.id}>
-                  <button type="button" onClick={() => setOpened(opened === row.id ? null : row.id)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-start hover:bg-surface-hover">
-                    <span className="text-content">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <button type="button" onClick={() => setOpened(opened === row.id ? null : row.id)} className={cn('min-w-0 flex-1 truncate text-start hover:underline', row.replacedAt ? 'text-content-tertiary line-through' : 'text-content')}>
                       {when(row.createdAt)} · {row.kind === 'DAILY' ? 'يومية تلقائية' : `يدوية${row.sentByName ? ` — ${row.sentByName}` : ''}`}
-                    </span>
-                    <span className="tabular-nums text-content-tertiary">عرض</span>
-                  </button>
+                    </button>
+                    {row.replacedAt ? (
+                      <span className="shrink-0 text-content-tertiary">استُبدلت</span>
+                    ) : (
+                      <button type="button" onClick={() => setReplacing(row)} className="shrink-0 font-semibold text-primary-text hover:underline">
+                        استبدال بمصحّحة
+                      </button>
+                    )}
+                  </div>
                   {opened === row.id && (
                     <pre dir="rtl" className="whitespace-pre-wrap bg-surface-sunken px-3 py-2 font-sans text-[12px] text-content-secondary">
                       {row.text.replace(/\*/g, '')}
@@ -407,6 +442,17 @@ function StatementDialog({
         title="إرسال المطابقة؟"
         message={`تُرسل إلى مجموعة «${link.name || 'المجموعة'}» على واتساب كما تظهر هنا.`}
         confirmLabel="إرسال"
+        cancelLabel="إلغاء"
+        loading={sending}
+      />
+
+      <ConfirmDialog
+        open={replacing !== null}
+        onClose={() => setReplacing(null)}
+        onConfirm={() => void replace()}
+        title="استبدال المطابقة بمصحّحة؟"
+        message="تُحذف رسائل المطابقة القديمة من المجموعة للجميع، وتُرسل مطابقة جديدة لنفس الأيام بالأرقام الحالية، مع سطر يقول إنها مصحّحة. القديمة تبقى محفوظة هنا."
+        confirmLabel="استبدال"
         cancelLabel="إلغاء"
         loading={sending}
       />
