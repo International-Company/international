@@ -2876,6 +2876,10 @@ model GroupMessage {
   /// A file it carried, kept in chat_images, and what kind.
   mediaId     String?
   mediaKind   String?
+  /// The message this one answers, as WhatsApp quotes it: its id, and its words
+  /// as the reply carried them — kept, since the original may be gone or older.
+  quotedWaId  String?
+  quotedText  String?
   createdAt   DateTime @default(now())
 
   @@unique([chat, waId])

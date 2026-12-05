@@ -37,6 +37,8 @@ interface FeedMessage {
   text: string;
   mediaId: string | null;
   mediaKind: string | null;
+  /** The message this one answers, as WhatsApp shows it above a reply. */
+  quoted: { id: string | null; fromMe: boolean; senderName: string | null; senderPhone: string | null; text: string | null } | null;
   at: string;
   deal: { id: string; reference: string; status: string; sent: boolean } | null;
   forwardedTo: { group: string; auto: boolean; by: string | null; at: string }[];
@@ -369,6 +371,7 @@ export function GroupFeed() {
               </div>
             )}
             <div
+              id={`feed-msg-${message.id}`}
               // Pressed anywhere but its buttons, a message opens its way through the groups.
               onClick={(event) => {
                 if ((event.target as HTMLElement).closest('a,button')) return;
@@ -408,6 +411,33 @@ export function GroupFeed() {
                   {t('bankFeed.from', { group: message.forwardedFrom.group })}
                   {message.forwardedFrom.by && ` · ${message.forwardedFrom.by}`}
                 </p>
+              )}
+              {/* What it answers, as WhatsApp shows it: pressed, the original is brought into view. */}
+              {message.quoted && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = message.quoted?.id ? document.getElementById(`feed-msg-${message.quoted.id}`) : null;
+                    if (!target) return;
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    target.classList.add('ring-2', 'ring-warning');
+                    setTimeout(() => target.classList.remove('ring-2', 'ring-warning'), 1600);
+                  }}
+                  title={message.quoted.id ? 'الذهاب للرسالة الأصلية' : 'الرسالة الأصلية غير محفوظة هنا'}
+                  className={cn(
+                    'my-1 block w-full rounded-lg border-s-4 border-primary bg-black/5 px-2 py-1 text-start dark:bg-white/5',
+                    message.quoted.id ? 'cursor-pointer hover:bg-black/10 dark:hover:bg-white/10' : 'cursor-default',
+                  )}
+                >
+                  <span className="block text-[11px] font-semibold text-primary-text">
+                    {message.quoted.fromMe
+                      ? t('bankFeed.office')
+                      : (message.quoted.senderName ?? (message.quoted.senderPhone ? `+${message.quoted.senderPhone}` : 'رسالة سابقة'))}
+                  </span>
+                  <span className="line-clamp-2 whitespace-pre-wrap break-words text-[12px] text-content-secondary">
+                    {message.quoted.text ?? '…'}
+                  </span>
+                </button>
               )}
               {message.mediaId && message.mediaKind === 'image' && (
                 <a href={`/api/bank/groups/media/${message.mediaId}`} target="_blank" rel="noopener noreferrer">

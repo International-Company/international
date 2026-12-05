@@ -119,6 +119,8 @@ async function keep(sighting: GroupSighting): Promise<void> {
         text: sighting.text.slice(0, 4000),
         mediaId,
         mediaKind: sighting.mediaKind,
+        quotedWaId: sighting.quoted ?? null,
+        quotedText: sighting.quotedText?.slice(0, 300) ?? null,
         createdAt: sighting.at,
       },
     })
@@ -387,6 +389,26 @@ export async function feed(chat: string, actor: Actor, search?: string | null) {
   ]);
   const nameOf = (id: string) => groups.find((group) => group.id === id)?.name ?? null;
 
+  // What each reply answers: the message itself when it is kept, else the words the reply carried.
+  const quotedIds = [...new Set(rows.map((row) => row.quotedWaId).filter((id): id is string => Boolean(id)))];
+  const originals = quotedIds.length
+    ? await prisma.groupMessage.findMany({
+        where: { chat, waId: { in: quotedIds } },
+        select: { id: true, waId: true, fromMe: true, senderName: true, senderPhone: true, text: true, mediaKind: true },
+      })
+    : [];
+  const quoteOf = (row: (typeof rows)[number]) => {
+    if (!row.quotedWaId) return null;
+    const original = originals.find((entry) => entry.waId === row.quotedWaId);
+    return {
+      id: original?.id ?? null,
+      fromMe: original?.fromMe ?? false,
+      senderName: original?.senderName ?? null,
+      senderPhone: original?.senderPhone ?? null,
+      text: original?.text || row.quotedText || (original?.mediaKind === 'image' ? '📷 صورة' : original?.mediaKind ? '📎 ملف' : null),
+    };
+  };
+
   return rows.map((row) => {
     const deal = deals.find(
       (entry) =>
@@ -402,6 +424,7 @@ export async function feed(chat: string, actor: Actor, search?: string | null) {
       text: row.text,
       mediaId: row.mediaId,
       mediaKind: row.mediaKind,
+      quoted: quoteOf(row),
       at: row.createdAt,
       deal: deal
         ? {

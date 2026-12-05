@@ -32,7 +32,7 @@ import {
   type Account,
 } from './accounts';
 import { clearSession, databaseAuthState, hasSession } from './auth-state';
-import { quotedStanzaId } from './wa-quote';
+import { quotedStanzaId, quotedWords } from './wa-quote';
 import { withReaction } from './reactions';
 
 /**
@@ -166,6 +166,8 @@ export interface GroupSighting {
   download?: () => Promise<{ bytes: Buffer; mimeType: string; fileName: string | null } | null>;
   /** WhatsApp's id of the message this one answers, when it quotes one. */
   quoted?: string | null;
+  /** The words of the message it quotes, as the reply carried them. */
+  quotedText?: string | null;
   /** Forwarded on WhatsApp by a person, from wherever they read it. */
   forwarded?: boolean;
   /** The file's SHA-256 as WhatsApp gives it (base64): the same file forwarded anywhere carries the same. */
@@ -514,6 +516,7 @@ async function open(account: Account): Promise<void> {
             text: words,
             mediaKind: kind,
             quoted: quotedStanzaId(message),
+            quotedText: quotedWords(message),
             forwarded: Boolean(
               (
                 seen?.extendedTextMessage ??
