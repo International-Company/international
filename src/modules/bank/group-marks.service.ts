@@ -223,7 +223,7 @@ async function chargeWallet(sighting: Pick<GroupSighting, 'chat' | 'waId' | 'fro
     });
     if (!charged) return;
     const { money } = await import('@/modules/treasury/ewallet-statement');
-    const unit = charged.currency === 'ILS' ? '₪' : charged.currency;
+    const unit = charged.currency === 'ILS' ? 'شيكل' : charged.currency;
     const text = [
       `✅ خُصمت من المحفظة: *${money(charged.sent)} ${unit}*${charged.account ? ` — ${charged.account}` : ''}`,
       `💰 المتبقي: *${money(charged.balance)} ${unit}*`,
@@ -254,7 +254,7 @@ async function onWalletReceived(sighting: GroupSighting): Promise<void> {
   });
   if (!booked) return;
   const { money } = await import('@/modules/treasury/ewallet-statement');
-  const unit = booked.currency === 'ILS' ? '₪' : booked.currency;
+  const unit = booked.currency === 'ILS' ? 'شيكل' : booked.currency;
   const text = [`✅ سُجّل استلام: *${money(booked.received)} ${unit}*`, `💰 المتبقي: *${money(booked.balance)} ${unit}*`].join('\n');
   await answerInGroup(sighting.chat, { id: sighting.waId, author: sighting.fromMe ? null : (sighting.author ?? null), text: '' }, { text }).catch(
     (error) => log.warn('Could not answer a payment into a wallet in its group', { error }),
