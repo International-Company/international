@@ -495,6 +495,117 @@ export async function execute(assignmentId: string, input: { receipt: string; am
   return myWallet(actor);
 }
 
+/**
+ * A transfer whose receipt came in a wallet's own group — the group the
+ * wallet is linked to, its owner's — taken as paid from that wallet: the
+ * wallet is charged what the receipt shows (else what the transfer asked),
+ * exactly as a send from the teller's wallet page charges it, and what is left
+ * is said back. The transfer itself is marked sent by the receipt, as any
+ * receipt in a group marks it; this only keeps the wallet's books with it.
+ *
+ * Once per transfer: one already charged to a wallet is not charged again,
+ * and one handed to another wallet is left to that one.
+ */
+export async function chargeFromGroup(input: {
+  chat: string;
+  kind: TransferKind;
+  refId: string;
+  /** What the receipt showed, when it was read. */
+  amount: bigint | null;
+}): Promise<{ sent: bigint; balance: bigint; currency: string; account: string | null } | null> {
+  const { walletLinks } = await import('./ewallet-statement.service');
+  const drawerId = Object.entries(await walletLinks()).find(([, link]) => link.chat === input.chat)?.[0];
+  if (!drawerId) return null;
+  const wallet = await walletOf(drawerId).catch(() => null);
+  if (!wallet || !wallet.isActive) return null;
+  const facts = await transferFacts(input.kind, input.refId);
+  // A wallet holds one money: a transfer in another is not charged to it.
+  if (facts.currency !== wallet.currencyCode) {
+    log.warn('A receipt in a wallet group was for another currency; the wallet was not charged', { currency: facts.currency });
+    return null;
+  }
+  const sent = input.amount && input.amount > 0n ? input.amount : facts.amount;
+  if (sent <= 0n) return null;
+
+  const system = await prisma.user.findFirst({ where: { isSystem: true }, select: { id: true } });
+  if (!system) return null;
+  const actor: Actor = { id: system.id, name: 'إيصال في المجموعة', permissions: [] };
+
+  // Already the wallet's — handed to it, or charged before — or another's.
+  const held = await prisma.ewalletAssignment.findFirst({
+    where: { kind: input.kind, refId: input.refId, status: { in: ['ASSIGNED', 'DONE'] } },
+  });
+  if (held && (held.status === 'DONE' || held.drawerId !== drawerId)) return null;
+  let assignmentId: string;
+  if (held) {
+    const claimed = await prisma.ewalletAssignment.updateMany({
+      where: { id: held.id, status: 'ASSIGNED' },
+      data: { status: 'DONE', doneAt: new Date(), sentAmount: sent },
+    });
+    if (claimed.count === 0) return null;
+    assignmentId = held.id;
+  } else {
+    const made = await prisma.ewalletAssignment.create({
+      data: {
+        kind: input.kind,
+        refId: input.refId,
+        drawerId,
+        tellerId: wallet.tellerId,
+        amount: facts.amount,
+        currency: facts.currency,
+        account: facts.account,
+        name: facts.name,
+        channel: facts.channel,
+        status: 'DONE',
+        sentAmount: sent,
+        doneAt: new Date(),
+        assignedById: system.id,
+        assignedByName: 'إيصال في مجموعة المحفظة',
+      },
+    });
+    assignmentId = made.id;
+  }
+
+  const deal = input.kind === 'deal';
+  const note = `${deal ? 'حوالة المكتب' : input.kind === 'request' ? 'طلب مجموعة' : 'سحب تيكتوك'} — ${facts.account ?? ''} ${facts.name ?? ''}`.trim();
+  try {
+    if (!deal) await ensureDues(wallet.currencyCode);
+    await drawers.move(
+      [
+        { currency: wallet.currencyCode, kind: KIND, owner: wallet.ownerKey, direction: 'OUT', amount: sent, reason: 'TRANSFER', note },
+        {
+          currency: wallet.currencyCode,
+          kind: deal ? 'BROKER' : DUES,
+          owner: drawers.TREASURY,
+          direction: 'IN',
+          amount: sent,
+          reason: 'TRANSFER',
+          account: deal ? 'Jawwal Pay' : null,
+          note,
+        },
+      ],
+      actor,
+    );
+  } catch (error) {
+    // Not charged: the assignment is as it was, so a later receipt or the teller can still settle it.
+    if (held) await prisma.ewalletAssignment.update({ where: { id: assignmentId }, data: { status: 'ASSIGNED', doneAt: null, sentAmount: null } });
+    else await prisma.ewalletAssignment.delete({ where: { id: assignmentId } }).catch(() => undefined);
+    log.warn('A wallet could not be charged for a receipt in its group', { error });
+    // Not silently: the receipt is real, the wallet's books now miss it.
+    const { alertManager } = await import('@/modules/bank/alerts.service');
+    await alertManager({
+      key: `wallet-charge:${input.kind}:${input.refId}`,
+      titleAr: 'إيصال في مجموعة المحفظة لم يُخصم',
+      bodyAr: `وصل إيصال ${(Number(sent) / 1e8).toFixed(2)} ${wallet.currencyCode} إلى ${facts.account ?? '—'} في مجموعة ${wallet.nameAr}، ولم يُخصم من المحفظة (الرصيد لا يكفي أو لا تقبل السالب). سجّله يدوياً أو غذِّ المحفظة.`,
+      link: '/treasury/ewallets',
+    }).catch(() => false);
+    return null;
+  }
+  const now = await prisma.drawer.findUnique({ where: { id: drawerId }, select: { balance: true } });
+  log.info('A wallet was charged for a receipt in its group', { kind: input.kind });
+  return { sent, balance: now?.balance ?? 0n, currency: wallet.currencyCode, account: facts.account };
+}
+
 /** The treasury's wallet dues balance, opened the first time a wallet pays for something no deal booked. */
 async function ensureDues(currency: string) {
   const existing = await prisma.drawer.findUnique({

@@ -4,6 +4,7 @@ import { createLogger } from '@/core/logger/logger';
 import { fileHash, keepMedia } from '@/modules/whatsapp/chat-images';
 import { messageIdOf, partOf, partsWhere } from './request-parts';
 import {
+  answerInGroup,
   groups,
   onGroupReaction,
   onGroupSighting,
@@ -206,6 +207,33 @@ async function tellReversedAnswered(reference: string, at: Place): Promise<void>
   }).catch(() => false);
 }
 
+/**
+ * A receipt taken in a wallet's group: the wallet charged for it, and the
+ * group told in a line under the receipt what it paid and what is left —
+ * the figure the owner checks against the Jawwal Pay app.
+ */
+async function chargeWallet(sighting: Pick<GroupSighting, 'chat' | 'waId' | 'fromMe'> & { author?: string | null }, found: Found, amount: string | null) {
+  try {
+    const { chargeFromGroup } = await import('@/modules/treasury/ewallet.service');
+    const charged = await chargeFromGroup({
+      chat: sighting.chat,
+      kind: found.kind,
+      refId: found.id,
+      amount: amount ? parseMoney(amount) : null,
+    });
+    if (!charged) return;
+    const { money } = await import('@/modules/treasury/ewallet-statement');
+    const unit = charged.currency === 'ILS' ? '₪' : charged.currency;
+    const text = [
+      `✅ خُصمت من المحفظة: *${money(charged.sent)} ${unit}*${charged.account ? ` — ${charged.account}` : ''}`,
+      `💰 المتبقي: *${money(charged.balance)} ${unit}*`,
+    ].join('\n');
+    await answerInGroup(sighting.chat, { id: sighting.waId, author: sighting.fromMe ? null : (sighting.author ?? null), text: '' }, { text });
+  } catch (error) {
+    log.warn('Could not charge a wallet for a receipt in its group', { error });
+  }
+}
+
 const numberOf = (jid: string | null) =>
   jid?.endsWith('@s.whatsapp.net') ? jid.split('@')[0]!.split(':')[0]! : null;
 
@@ -406,6 +434,9 @@ async function sameFile<T extends { mediaId: string | null }>(rows: T[], hash: s
 async function transferGroup(chat: string): Promise<boolean> {
   const [bank, executors] = await Promise.all([bankGroup(), executorGroups()]);
   if (bank?.id === chat || executors.some((group) => group.id === chat)) return true;
+  // A Jawwal Pay wallet's group: transfers are paid there, and their receipts come back there.
+  const { walletLinks } = await import('@/modules/treasury/ewallet-statement.service');
+  if (Object.values(await walletLinks()).some((link) => link.chat === chat)) return true;
   return Boolean(await prisma.groupForward.findFirst({ where: { targetChat: chat }, select: { id: true } }));
 }
 
@@ -959,6 +990,8 @@ async function takeAccepted(
   if (!added) return false;
   // A transfer may have just closed: the next photo reads the list again.
   forgetOpenTargets();
+  // In a Jawwal Pay wallet's own group: paid from that wallet — charged, and what is left said back.
+  await chargeWallet(sighting, found, reading?.amount ?? null);
   log.info('A transfer receipt was taken from a reply in a group', { kind: found.kind, byHand: Boolean(by) });
   // Its sum, as read already: the transfer closes without a second reading.
   if (reading?.amount) await notePaymentRead(found.kind, found.id, added, reading);
