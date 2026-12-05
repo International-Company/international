@@ -234,6 +234,33 @@ async function chargeWallet(sighting: Pick<GroupSighting, 'chat' | 'waId' | 'fro
   }
 }
 
+/**
+ * «استلام 500» written in a wallet's group — with a photo or alone, by anyone
+ * in it — booked as money paid into the wallet, and the group told under it
+ * what came in and what is left. Only in a group a wallet is linked to; only
+ * a first line that is the word and the sum and nothing more.
+ */
+async function onWalletReceived(sighting: GroupSighting): Promise<void> {
+  if (sighting.forwarded || (sighting.fromMe && sentByBot(sighting.waId))) return;
+  const { readReceivedWord } = await import('@/modules/treasury/wallet-received');
+  const word = readReceivedWord(sighting.text);
+  if (!word) return;
+  const { receiveFromGroup } = await import('@/modules/treasury/ewallet.service');
+  const booked = await receiveFromGroup({
+    chat: sighting.chat,
+    waId: sighting.waId,
+    amount: parseMoney(word.amount),
+    note: word.note ?? (sighting.fromMe ? null : sighting.name?.trim() || null),
+  });
+  if (!booked) return;
+  const { money } = await import('@/modules/treasury/ewallet-statement');
+  const unit = booked.currency === 'ILS' ? '₪' : booked.currency;
+  const text = [`✅ سُجّل استلام: *${money(booked.received)} ${unit}*`, `💰 المتبقي: *${money(booked.balance)} ${unit}*`].join('\n');
+  await answerInGroup(sighting.chat, { id: sighting.waId, author: sighting.fromMe ? null : (sighting.author ?? null), text: '' }, { text }).catch(
+    (error) => log.warn('Could not answer a payment into a wallet in its group', { error }),
+  );
+}
+
 const numberOf = (jid: string | null) =>
   jid?.endsWith('@s.whatsapp.net') ? jid.split('@')[0]!.split(':')[0]! : null;
 
@@ -474,9 +501,18 @@ async function onReply(sighting: GroupSighting): Promise<void> {
   if (!sighting.quoted || !isPicture(sighting) || !sighting.download) return;
   if (fromBot(sighting)) return;
   if (!(await transferGroup(sighting.chat))) return;
+  if (await receivedInWalletGroup(sighting)) return;
   const file = await fetchPhoto(sighting);
   if (!file) return;
   await takeReceipt(sighting, sighting.quoted, file);
+}
+
+/** A photo under «استلام 500» in a wallet's group shows money that came in — never a transfer sent from it. */
+async function receivedInWalletGroup(sighting: GroupSighting): Promise<boolean> {
+  const { readReceivedWord } = await import('@/modules/treasury/wallet-received');
+  if (!readReceivedWord(sighting.text)) return false;
+  const { walletLinks } = await import('@/modules/treasury/ewallet-statement.service');
+  return Object.values(await walletLinks()).some((link) => link.chat === sighting.chat);
 }
 
 type Photo = { bytes: Buffer; mimeType: string };
@@ -605,6 +641,7 @@ export function pickOne<T extends { target: { account: string | null; total: big
 async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   if (sighting.quoted || sighting.fromMe || !isPicture(sighting) || !sighting.download) return;
   if (!(await transferGroup(sighting.chat))) return;
+  if (await receivedInWalletGroup(sighting)) return;
 
   // Passed on to this very group: matched by account, or by the sum alone.
   const copies = await prisma.groupForward.findMany({
@@ -1101,5 +1138,8 @@ export function registerGroupMarks(): void {
   );
   onGroupSighting((sighting) =>
     onLoosePhoto(sighting).catch((error) => log.warn('Could not match a receipt put without a quote', { error })),
+  );
+  onGroupSighting((sighting) =>
+    onWalletReceived(sighting).catch((error) => log.warn('Could not book a payment into a wallet from its group', { error })),
   );
 }

@@ -2718,6 +2718,7 @@ const en = {
     openingSince: 'Balance at the last count',
     toppedUp: 'Top-ups',
     withdrawn: 'Withdrawals',
+    received: 'Received into the wallet',
     sent: 'Transfers sent ({count})',
     adjusted: 'Count adjustments',
     waiting: 'Waiting to be sent',

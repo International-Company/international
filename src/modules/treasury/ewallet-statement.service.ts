@@ -126,10 +126,13 @@ export async function statementOf(
   const withdrawn = movements
     .filter((row) => row.direction === 'OUT' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith('سحب من محفظة'))
     .map((row) => ({ at: row.createdAt, amount: row.amount, note: null }));
+  const received = movements
+    .filter((row) => row.direction === 'IN' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith('استلام على المحفظة'))
+    .map((row) => ({ at: row.createdAt, amount: row.amount, note: shortNote(row.note, /^استلام على المحفظة/) }));
   const sentLines = sent.map((row) => ({ at: row.doneAt!, amount: row.sentAmount ?? row.amount, account: row.account, name: row.name }));
   const total = (lines: { amount: bigint }[]) => lines.reduce((sum, line) => sum + line.amount, 0n);
   // Whatever else moved it — a count's difference, a failed send given back — so the figures always meet.
-  const other = closing - opening - total(toppedUp) + total(withdrawn) + total(sentLines) - total(counted);
+  const other = closing - opening - total(toppedUp) - total(received) + total(withdrawn) + total(sentLines) - total(counted);
   const links = await walletLinks();
   return {
     walletName: links[drawerId]?.name || wallet.nameAr,
@@ -138,6 +141,7 @@ export async function statementOf(
     opening,
     toppedUp,
     withdrawn,
+    received,
     sent: sentLines,
     counted,
     other,

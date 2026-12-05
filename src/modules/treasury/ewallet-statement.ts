@@ -26,6 +26,8 @@ export interface StatementInput {
   opening: bigint;
   toppedUp: StatementLine[];
   withdrawn: StatementLine[];
+  /** Paid into the wallet, written in its group as «استلام 500». */
+  received?: StatementLine[];
   sent: StatementLine[];
   /** A count's difference: what the app showed against the books, signed — short is negative. */
   counted: StatementLine[];
@@ -77,6 +79,11 @@ export function statementMessages(input: StatementInput): string[] {
     body.push('', `➕ *التغذية (${input.toppedUp.length})*`);
     for (const line of input.toppedUp) body.push(`• ${time(line.at)} — ${amount(line.amount)}${line.note ? ` — ${line.note}` : ''}`);
   }
+  const received = input.received ?? [];
+  if (received.length > 0) {
+    body.push('', `📥 *المستلم على المحفظة (${received.length})*`);
+    for (const line of received) body.push(`• ${time(line.at)} — ${amount(line.amount)}${line.note ? ` — ${line.note}` : ''}`);
+  }
   if (input.withdrawn.length > 0) {
     body.push('', `↩️ *السحب من المحفظة (${input.withdrawn.length})*`);
     for (const line of input.withdrawn) body.push(`• ${time(line.at)} — ${amount(line.amount)}${line.note ? ` — ${line.note}` : ''}`);
@@ -96,6 +103,7 @@ export function statementMessages(input: StatementInput): string[] {
     '',
     '━━━━━━━━━━',
     `مجموع التغذية: ${amount(sum(input.toppedUp))}`,
+    ...(received.length > 0 ? [`مجموع المستلم: ${amount(sum(received))}`] : []),
     ...(input.withdrawn.length > 0 ? [`مجموع السحب: ${amount(sum(input.withdrawn))}`] : []),
     `مجموع الحركات المنفّذة: ${amount(sum(input.sent))}`,
     ...(input.counted.length > 0 ? [`فروقات الجرد: ${amount(sum(input.counted))}`] : []),

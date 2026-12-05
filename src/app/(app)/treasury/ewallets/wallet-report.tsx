@@ -47,6 +47,8 @@ export interface Report {
   opening: string;
   toppedUp: string;
   withdrawn: string;
+  /** Paid into the wallet, written in its group as «استلام 500». */
+  received?: string;
   sent: string;
   adjusted: string;
   expected: string;
@@ -115,6 +117,7 @@ export function WalletSummary({ report }: { report: Report }) {
     <div className="divide-y divide-border-subtle overflow-hidden rounded-xl ring-1 ring-border-subtle">
       {line(report.since ? t('ewallet.openingSince') : t('ewallet.opening'), report.opening)}
       {line(t('ewallet.toppedUp'), report.toppedUp, 'in')}
+      {BigInt(report.received ?? '0') > 0n && line(t('ewallet.received'), report.received!, 'in')}
       {BigInt(report.withdrawn) > 0n && line(t('ewallet.withdrawn'), report.withdrawn, 'out')}
       {line(t('ewallet.sent', { count: report.done.length }), report.sent, 'out')}
       {BigInt(report.adjusted) !== 0n && line(t('ewallet.adjusted'), report.adjusted)}

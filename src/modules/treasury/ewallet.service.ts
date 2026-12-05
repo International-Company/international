@@ -179,6 +179,10 @@ export async function topUp(
   return walletReport(drawerId, actor);
 }
 
+/** What may be cancelled from the wallet's page: a top-up, a withdrawal, a payment received in its group. */
+const cancellableNote = (note: string) =>
+  note.startsWith('تغذية محفظة') || note.startsWith('سحب من محفظة') || note.startsWith('استلام على المحفظة');
+
 /** Cancellations being written now: one press, one cancellation. */
 const cancelling: Set<string> = ((globalThis as { __ewalletCancelling?: Set<string> }).__ewalletCancelling ??= new Set());
 
@@ -198,7 +202,7 @@ export async function cancelMovement(drawerId: string, movementId: string, reaso
   const original = await prisma.drawerMovement.findFirst({ where: { id: movementId, drawerId } });
   if (!original) throw errors.notFound('DrawerMovement', movementId);
   const note = original.note ?? '';
-  if (original.reason !== 'TRANSFER' || original.cancelsId || !(note.startsWith('تغذية محفظة') || note.startsWith('سحب من محفظة'))) {
+  if (original.reason !== 'TRANSFER' || original.cancelsId || !cancellableNote(note)) {
     throw errors.precondition('Only a top-up or a withdrawal can be cancelled here', 'errors.walletCancelOnlyTopUp');
   }
   if (cancelling.has(movementId)) throw errors.conflict('Already being cancelled', 'errors.walletAlreadyCancelled');
@@ -220,7 +224,9 @@ export async function cancelMovement(drawerId: string, movementId: string, reaso
       },
       include: { drawer: { select: { kind: true, ownerKey: true, currencyCode: true } } },
     });
-    if (!other || (other.drawer.kind !== 'CASH' && other.drawer.kind !== 'BROKER')) {
+    // A top-up's other side is the cash or the bank balance; a payment received, the wallet dues.
+    const otherKinds = note.startsWith(RECEIVED_NOTE) ? [DUES] : ['CASH', 'BROKER'];
+    if (!other || !otherKinds.includes(other.drawer.kind)) {
       throw errors.precondition('Its other side was not found', 'errors.walletCancelNoPair');
     }
     if (await prisma.drawerMovement.findFirst({ where: { cancelsId: other.id }, select: { id: true } })) {
@@ -241,7 +247,7 @@ export async function cancelMovement(drawerId: string, movementId: string, reaso
         },
         {
           currency: other.drawer.currencyCode,
-          kind: other.drawer.kind as 'CASH' | 'BROKER',
+          kind: other.drawer.kind as 'CASH' | 'BROKER' | typeof DUES,
           owner: other.drawer.ownerKey,
           direction: other.direction === 'IN' ? 'OUT' : 'IN',
           amount: other.amount,
@@ -606,6 +612,57 @@ export async function chargeFromGroup(input: {
   return { sent, balance: now?.balance ?? 0n, currency: wallet.currencyCode, account: facts.account };
 }
 
+/** How a payment into the wallet written in its group is noted: the cancel button and the statement know it by this. */
+export const RECEIVED_NOTE = 'استلام على المحفظة';
+
+/** Messages being booked now: one message, one entry. */
+const receiving: Set<string> = ((globalThis as { __ewalletReceiving?: Set<string> }).__ewalletReceiving ??= new Set());
+
+/**
+ * Money paid into the wallet — written in the wallet's own group as «استلام
+ * 500» — taken as paying back what the office is owed: the wallet up by it,
+ * the wallet dues down by it. A wallet the office owes (below zero) is owed
+ * that much less; one that owes the office owes that much more. Once per
+ * message, whoever in the group wrote it; a mistake is cancelled from the
+ * wallet's page like a top-up.
+ */
+export async function receiveFromGroup(input: {
+  chat: string;
+  waId: string;
+  amount: bigint;
+  note: string | null;
+}): Promise<{ received: bigint; balance: bigint; currency: string } | null> {
+  if (input.amount <= 0n) return null;
+  const { walletLinks } = await import('./ewallet-statement.service');
+  const drawerId = Object.entries(await walletLinks()).find(([, link]) => link.chat === input.chat)?.[0];
+  if (!drawerId) return null;
+  const wallet = await walletOf(drawerId).catch(() => null);
+  if (!wallet || !wallet.isActive) return null;
+  if (receiving.has(input.waId)) return null;
+  receiving.add(input.waId);
+  try {
+    const already = await prisma.drawerMovement.findFirst({ where: { sourceWaId: input.waId }, select: { id: true } });
+    if (already) return null;
+    const system = await prisma.user.findFirst({ where: { isSystem: true }, select: { id: true } });
+    if (!system) return null;
+    const actor: Actor = { id: system.id, name: 'استلام في مجموعة المحفظة', permissions: [] };
+    const note = [RECEIVED_NOTE, input.note?.trim()].filter(Boolean).join(' — ').slice(0, 500);
+    await ensureDues(wallet.currencyCode);
+    await drawers.move(
+      [
+        { currency: wallet.currencyCode, kind: KIND, owner: wallet.ownerKey, direction: 'IN', amount: input.amount, reason: 'TRANSFER', note, sourceWaId: input.waId },
+        { currency: wallet.currencyCode, kind: DUES, owner: drawers.TREASURY, direction: 'OUT', amount: input.amount, reason: 'TRANSFER', note },
+      ],
+      actor,
+    );
+  } finally {
+    receiving.delete(input.waId);
+  }
+  const now = await prisma.drawer.findUnique({ where: { id: drawerId }, select: { balance: true } });
+  log.info('A payment into a wallet was booked from its group');
+  return { received: input.amount, balance: now?.balance ?? 0n, currency: wallet.currencyCode };
+}
+
 /** The treasury's wallet dues balance, opened the first time a wallet pays for something no deal booked. */
 async function ensureDues(currency: string) {
   const existing = await prisma.drawer.findUnique({
@@ -677,6 +734,7 @@ export async function walletReport(drawerId: string, actor: Actor) {
     opening,
     toppedUp: sum(movements, (row) => row.direction === 'IN' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith('تغذية')),
     withdrawn: sum(movements, (row) => row.direction === 'OUT' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith('سحب من محفظة')),
+    received: sum(movements, (row) => row.direction === 'IN' && row.reason === 'TRANSFER' && (row.note ?? '').startsWith(RECEIVED_NOTE)),
     sent: sentRows.reduce((total, row) => total + (row.sentAmount ?? row.amount), 0n),
     adjusted: sum(movements, (row) => row.reason === 'DIFFERENCE' && row.direction === 'IN') - sum(movements, (row) => row.reason === 'DIFFERENCE' && row.direction === 'OUT'),
     expected: wallet.balance,
@@ -689,7 +747,7 @@ export async function walletReport(drawerId: string, actor: Actor) {
           ...row,
           cancelledAt: cancel?.createdAt ?? null,
           cancelledBy: cancel?.createdBy?.fullNameAr ?? null,
-          cancellable: row.reason === 'TRANSFER' && !row.cancelsId && !cancel && (note.startsWith('تغذية محفظة') || note.startsWith('سحب من محفظة')),
+          cancellable: row.reason === 'TRANSFER' && !row.cancelsId && !cancel && cancellableNote(note),
         };
       });
     })(),

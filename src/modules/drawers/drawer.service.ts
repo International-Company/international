@@ -131,6 +131,8 @@ export interface Movement {
   note?: string | null;
   /** The movement this one undoes, entered by mistake. */
   cancelsId?: string | null;
+  /** The WhatsApp message it was written from, when one was. */
+  sourceWaId?: string | null;
 }
 
 /** How a drawer is named in an error the operator will actually read. */
@@ -368,6 +370,7 @@ async function applyMovement(tx: Tx, movement: Movement, actor: Actor): Promise<
       businessDayId: movement.businessDayId ?? null,
       note: movement.note ?? null,
       cancelsId: movement.cancelsId ?? null,
+      sourceWaId: movement.sourceWaId ?? null,
       createdById: actor.id,
     },
   });

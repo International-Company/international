@@ -2717,6 +2717,7 @@ const ar: Dictionary = {
     openingSince: 'الرصيد عند آخر جرد',
     toppedUp: 'التغذيات',
     withdrawn: 'السحوبات',
+    received: 'المستلم على المحفظة',
     sent: 'الحوالات المنفّذة ({count})',
     adjusted: 'تسويات الجرد',
     waiting: 'بانتظار التنفيذ',
