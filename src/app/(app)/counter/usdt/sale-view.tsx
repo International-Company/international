@@ -11,8 +11,9 @@ import { Button } from '@/ui/primitives';
 import { ShareButton } from '@/ui/share';
 import { AutoPrintToggle, printAfterRecording } from '@/ui/auto-print';
 import { useToast } from '@/ui/overlay';
-import { Field, Input, Textarea } from '@/ui/form';
+import { Field, Input } from '@/ui/form';
 import { PhotoField } from '@/ui/photo-field';
+import { AddressBox } from './address-box';
 import {
   PERCENT_CURRENCY,
   percentCoins,
@@ -558,20 +559,13 @@ export function SaleView({
       {/* ============ Where the coins go, and the customer's transfer ============ */}
       <section className="space-y-3 rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
         <h3 className="text-sm font-semibold text-content">{t('usdtSale.addressSection')}</h3>
-        <Field label={t('usdtSale.addressText')} hint={t('usdtSale.addressTextHint')}>
-          {(props) => (
-            <Textarea
-              {...props}
-              rows={2}
-              dir="ltr"
-              maxLength={300}
-              spellCheck={false}
-              autoComplete="off"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-          )}
-        </Field>
+        <AddressBox
+          label={t('usdtSale.addressText')}
+          hint={t('usdtSale.addressTextHint')}
+          address={address}
+          onAddress={setAddress}
+          photo={addressPhoto}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <PhotoField
             label={t('usdtSale.transferPhoto')}
