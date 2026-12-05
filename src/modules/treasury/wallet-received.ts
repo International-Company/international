@@ -14,6 +14,8 @@ const SEP = '\\s*[:：\\-–—]?\\s*';
 
 const WORD_FIRST = new RegExp(`^${WORD}${SEP}${SUM}${UNIT}$`, 'i');
 const SUM_FIRST = new RegExp(`^${SUM}${UNIT}${SEP}${WORD}$`, 'i');
+const WORD_ALONE = new RegExp(`^${WORD}\\s*[:：\\-–—]?$`, 'i');
+const SUM_ALONE = new RegExp(`^${SUM}${UNIT}$`, 'i');
 
 /** Arabic and Persian digits as Latin ones, their separators as «.» and «,». */
 function latin(text: string): string {
@@ -34,7 +36,13 @@ export function readReceivedWord(text: string | null | undefined): { amount: str
   const lines = latin(text).split(/\r?\n/).map(bare).filter(Boolean);
   const first = lines[0];
   if (!first) return null;
-  const match = WORD_FIRST.exec(first) ?? SUM_FIRST.exec(first);
+  let match = WORD_FIRST.exec(first) ?? SUM_FIRST.exec(first);
+  let used = 1;
+  // The word on its line and the sum on the next: «استلام» then «1670 ش».
+  if (!match && WORD_ALONE.test(first) && lines[1]) {
+    match = SUM_ALONE.exec(lines[1]);
+    used = 2;
+  }
   if (!match) return null;
   const digits = match[1]!.replace(/,/g, '');
   // A comma that grouped nothing — «1,2» — is not a sum this reads.
@@ -42,6 +50,6 @@ export function readReceivedWord(text: string | null | undefined): { amount: str
   const [whole, fraction = ''] = digits.split('.');
   if (!whole || whole.length > 10 || fraction.length > 2) return null;
   if (Number(digits) <= 0) return null;
-  const note = lines.slice(1).join(' — ').slice(0, 80) || null;
+  const note = lines.slice(used).join(' — ').slice(0, 80) || null;
   return { amount: fraction ? `${whole}.${fraction}` : whole, note };
 }

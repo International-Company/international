@@ -8,6 +8,7 @@ import {
   groups,
   onGroupReaction,
   onGroupSighting,
+  onGroupEdit,
   sentByBot,
   type GroupReaction,
   type GroupSighting,
@@ -240,7 +241,9 @@ async function chargeWallet(sighting: Pick<GroupSighting, 'chat' | 'waId' | 'fro
  * what came in and what is left. Only in a group a wallet is linked to; only
  * a first line that is the word and the sum and nothing more.
  */
-async function onWalletReceived(sighting: GroupSighting): Promise<void> {
+async function onWalletReceived(
+  sighting: Pick<GroupSighting, 'chat' | 'waId' | 'fromMe' | 'author' | 'name' | 'text' | 'forwarded'>,
+): Promise<void> {
   if (sighting.forwarded || (sighting.fromMe && sentByBot(sighting.waId))) return;
   const { readReceivedWord } = await import('@/modules/treasury/wallet-received');
   const word = readReceivedWord(sighting.text);
@@ -1150,5 +1153,9 @@ export function registerGroupMarks(): void {
   );
   onGroupSighting((sighting) =>
     onWalletReceived(sighting).catch((error) => log.warn('Could not book a payment into a wallet from its group', { error })),
+  );
+  // «استلام 500» written by editing a message: booked under the message's own id, so once still.
+  onGroupEdit((change) =>
+    onWalletReceived(change).catch((error) => log.warn('Could not book an edited payment into a wallet', { error })),
   );
 }

@@ -16,6 +16,15 @@ test('keeps the lines under it as the note', () => {
   assert.deepEqual(readReceivedWord('استلام 500\nمن أبو أحمد'), { amount: '500', note: 'من أبو أحمد' });
 });
 
+test('reads the word on one line and the sum on the next', () => {
+  assert.deepEqual(readReceivedWord('استلام\n1670 ش'), { amount: '1670', note: null });
+  assert.deepEqual(readReceivedWord('استلام\n\n400 ش'), { amount: '400', note: null });
+  assert.deepEqual(readReceivedWord('استلام 414 ش'), { amount: '414', note: null });
+  assert.deepEqual(readReceivedWord('استلام:\n250\nأبو أحمد'), { amount: '250', note: 'أبو أحمد' });
+  assert.equal(readReceivedWord('استلام\nالحوالة 500'), null);
+  assert.equal(readReceivedWord('استلام\n0599123456 500'), null);
+});
+
 test('leaves anything else alone', () => {
   for (const text of [
     'تم استلام 500 من الزبون',

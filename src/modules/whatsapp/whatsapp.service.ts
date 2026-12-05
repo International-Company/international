@@ -207,6 +207,8 @@ export interface LateGroupText {
 interface Shared {
   /** Told of a group's words that arrived late; never acted on by the bot. */
   lateListeners?: ((late: LateGroupText) => Promise<void> | void)[];
+  /** Who is told of a message in a group edited after it was sent. */
+  editListeners?: ((edit: GroupEdit) => Promise<void> | void)[];
   sessions: Record<Account, Session>;
   /** Who is told of a message arriving — kept here so a reconnect keeps them. */
   listeners: Listener[];
@@ -501,6 +503,27 @@ async function open(account: Account): Promise<void> {
           seen?.videoMessage?.caption ??
           seen?.documentMessage?.caption ??
           '';
+        // Edited after it was sent: its new words, told under the first message's id — to whoever asks for edits alone.
+        const edited = seen?.protocolMessage;
+        if (edited?.type === 14 && edited.key?.id && edited.editedMessage) {
+          const inner = normalizeMessageContent(edited.editedMessage);
+          const text = inner?.conversation ?? inner?.extendedTextMessage?.text ?? inner?.imageMessage?.caption ?? '';
+          if (text.trim() && firstSighting(shared.groupSeen, `edit:${message.key.remoteJid}:${message.key.id}`)) {
+            const change: GroupEdit = {
+              chat: message.key.remoteJid,
+              waId: edited.key.id,
+              fromMe: Boolean(message.key.fromMe),
+              author: message.key.participant ?? null,
+              name: message.pushName ?? null,
+              text,
+            };
+            for (const listener of (shared.editListeners ??= [])) {
+              void Promise.resolve()
+                .then(() => listener(change))
+                .catch((error) => log.error('A WhatsApp group edit handler failed', { error }));
+            }
+          }
+        }
         if ((words || kind) && !seen?.protocolMessage && !seen?.reactionMessage) {
           const author = message.key.participant ?? null;
           tellGroup({
@@ -1094,6 +1117,21 @@ function tellOwn(
       .then(() => listener(message))
       .catch((error) => log.error('A WhatsApp group message handler failed', { error }));
   }
+}
+
+/** A message in a group edited after it was sent: the first message's id, and its new words. */
+export interface GroupEdit {
+  chat: string;
+  waId: string;
+  fromMe: boolean;
+  author: string | null;
+  name: string | null;
+  text: string;
+}
+
+/** Tells `listener` of each message edited in a group. Nothing else hears of edits. */
+export function onGroupEdit(listener: (edit: GroupEdit) => Promise<void> | void): void {
+  (shared.editListeners ??= []).push(listener);
 }
 
 /** Tells `listener` of everything seen in a group, once each. */
