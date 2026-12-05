@@ -154,6 +154,27 @@ export function SaleView({
         typed !== 'RECEIVED' ||
         (secondViaBank && (!second.account || !name.trim() || !phone.trim()))));
 
+  /*
+   * What still keeps the sale from being recorded, said under the button —
+   * a button that will not press, with no word why, leaves the teller guessing.
+   */
+  const needsCustomer = viaBank || secondViaBank;
+  const missing: string[] = [];
+  if (total <= 0n && coins <= 0n) missing.push(second ? 'اكتب ما استلمته من العملة الأولى' : 'اكتب المبلغ المستلم أو كمية USDT');
+  if (byPercent ? !validPercent(share) : perCoin <= 0n) missing.push(byPercent ? 'اكتب النسبة للعملة الأولى' : 'اكتب سعر USDT للعملة الأولى');
+  if (mode === 'SPLIT' && total > 0n && !split) missing.push('مبلغ التحويل في «مزدوج» يجب أن يكون أقل من المجموع (العملة الأولى)');
+  if (second && secondCalc) {
+    if (secondCalc.total <= 0n) missing.push('اكتب ما استلمته من العملة الثانية');
+    if (secondCalc.byPercent ? !validPercent(second.percent.trim() ? scaleAmount(second.percent) : -1n) : scaleAmount(second.price) <= 0n) {
+      missing.push(secondCalc.byPercent ? 'اكتب النسبة للعملة الثانية' : 'اكتب سعر USDT للعملة الثانية');
+    }
+    if (second.mode === 'SPLIT' && secondCalc.total > 0n && !secondCalc.split) missing.push('مبلغ التحويل في «مزدوج» يجب أن يكون أقل من المجموع (العملة الثانية)');
+    if (second.currency === currency) missing.push('العملتان يجب أن تكونا مختلفتين');
+  }
+  if ((viaBank && !account) || (secondViaBank && !second?.account)) missing.push('اختر الحساب الذي دفع إليه الزبون');
+  if (needsCustomer && (!name.trim() || !phone.trim())) missing.push('اسم العميل ورقم الهاتف مطلوبان عند الدفع بالبنك');
+  if (blocked && missing.length === 0) missing.push('تحقق من المبالغ والأسعار: الكمية الناتجة صفر');
+
   const clear = () => {
     setTyped('RECEIVED');
     setReceived('');
@@ -510,12 +531,12 @@ export function SaleView({
       <section className="space-y-3 rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
         <h3 className="text-sm font-semibold text-content">{t('usdtSale.customerSection')}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('usdtSale.customerName')} required={viaBank}>
+          <Field label={t('usdtSale.customerName')} required={needsCustomer}>
             {(props) => (
               <Input {...props} value={name} onChange={(event) => setName(event.target.value)} />
             )}
           </Field>
-          <Field label={t('usdtSale.phone')} required={viaBank}>
+          <Field label={t('usdtSale.phone')} required={needsCustomer}>
             {(props) => (
               <Input
                 {...props}
@@ -602,6 +623,13 @@ export function SaleView({
         {posting ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
         {t('usdtSale.record')}
       </button>
+      {blocked && !posting && missing.length > 0 && (total > 0n || coins > 0n || second !== null || name.trim() !== '') && (
+        <ul className="-mt-2 space-y-0.5 text-center text-xs text-warning-text">
+          {missing.map((reason) => (
+            <li key={reason}>• {reason}</li>
+          ))}
+        </ul>
+      )}
 
       <button
         type="button"
