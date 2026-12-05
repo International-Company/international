@@ -96,6 +96,11 @@ function registerJobHandlers(): void {
     await followUp();
   });
 
+  registerJob('ewallet.dailyStatement', async () => {
+    const { sendDailyStatements } = await import('@/modules/treasury/ewallet-statement.service');
+    await sendDailyStatements();
+  });
+
   registerJob('remittance.botQuiet', async () => {
     const { postQuietRequests } = await import('@/modules/whatsapp/bot-remittance.service');
     await postQuietRequests();

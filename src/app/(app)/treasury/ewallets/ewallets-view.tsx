@@ -11,6 +11,7 @@ import { Field, Input, Select, Textarea } from '@/ui/form';
 import { DateText, Money } from '@/ui/display';
 import { cn } from '@/ui/utils';
 import { AssignmentRow, MovementList, WalletSummary, type CountRow, type Report } from './wallet-report';
+import { WalletStatementBar } from './wallet-statement';
 
 interface WalletRow {
   id: string;
@@ -217,6 +218,7 @@ export function EwalletsView({ tellers }: { tellers: { id: string; fullNameAr: s
                   {t('ewallet.report')}
                 </Button>
               </div>
+              <WalletStatementBar walletId={wallet.id} walletName={wallet.name} />
             </Card>
           ))}
         </div>

@@ -65,6 +65,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 60,
   },
   {
+    key: 'ewallet-daily-statement',
+    nameEn: 'Send each Jawwal Pay wallet its daily statement',
+    nameAr: 'إرسال المطابقة اليومية لمحافظ جوال باي',
+    jobName: 'ewallet.dailyStatement',
+    intervalSeconds: 300,
+  },
+  {
     key: 'remittance-bot-quiet',
     nameEn: 'Post remittance requests the customer stopped answering',
     nameAr: 'نشر طلبات الحوالات التي توقف الزبون عن إكمالها',

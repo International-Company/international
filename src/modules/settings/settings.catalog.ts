@@ -666,6 +666,13 @@ export const SETTINGS: SettingDefinition[] = [
       'عندما يرد الوكيل على إشعار أُرسل للتشييك بكلمة موافقة واضحة — «تم»، «واصل»، ✅ — مقتبساً صورته (أو كان الإشعار الوحيد المنتظر في تلك المجموعة)، يتأكد وحده ويُعلَّم «تلقائي». ويمكن إعادة فتحه.',
   },
   {
+    // Each Jawwal Pay wallet's group, and the time its daily statement is sent there.
+    key: 'ewallet.groups', category: 'whatsapp', type: 'json', defaultValue: {},
+    labelEn: 'Jawwal Pay wallets’ groups', labelAr: 'مجموعات محافظ جوال باي',
+    descriptionEn: 'Set on the Jawwal Pay wallets page.', descriptionAr: 'يُضبط من صفحة «محافظ جوال باي».',
+    hidden: true,
+  },
+  {
     // The private number's bot taking remittance notices in: the requests group, the sending number, what it says.
     key: 'remittance.botIntake', category: 'whatsapp', type: 'json', defaultValue: {},
     labelEn: 'Remittance notices taken in by the bot', labelAr: 'استقبال الحوالات عبر البوت',

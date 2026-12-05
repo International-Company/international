@@ -3166,3 +3166,27 @@ model RemitInfoCountry {
   @@index([code])
   @@map("remit_info_countries")
 }
+
+/// A Jawwal Pay wallet's statement as it was sent to the wallet's group: the
+/// period, the words exactly as sent, by whom — or by the daily clock — and
+/// when. Kept so what the owner was told is never lost, and so the daily one
+/// goes once a day.
+model EwalletStatement {
+  id          String   @id @default(cuid())
+  drawerId    String
+  chat        String
+  /// DAILY by the clock, MANUAL from the button.
+  kind        String
+  periodFrom  DateTime
+  periodTo    DateTime
+  closing     BigInt
+  /// SENDING while it goes; SENT once WhatsApp took every message.
+  status      String   @default("SENDING")
+  text        String
+  sentByName  String?
+  createdAt   DateTime @default(now())
+
+  @@index([drawerId, createdAt])
+  @@index([drawerId, kind, periodFrom])
+  @@map("ewallet_statements")
+}

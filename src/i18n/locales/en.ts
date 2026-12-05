@@ -4149,6 +4149,7 @@ const en = {
     whatsappNotLinked: 'The WhatsApp number is not linked — link it in the settings first',
     importNoKey: 'Reading files needs the AI key (ANTHROPIC_API_KEY) on the server',
     noticeNoRoute: 'No group is linked to this remittance’s country — link one in Remittance routes or choose a group',
+    walletNoGroup: 'This wallet is not linked to a group — link one first',
     importUnread: 'The file could not be read — try a clearer file or a photo of the list',
     correctNotHere: 'Only a USDT receipt can have its amount corrected',
     correctCoinsFixed: 'The USDT amount is what arrived on the chain and cannot change — change the payout money or the price only',
