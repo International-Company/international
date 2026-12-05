@@ -335,19 +335,22 @@ async function onReaction(reaction: GroupReaction): Promise<void> {
  */
 async function markDone(found: Found, who: string, how: '👍' | '📎', where: string): Promise<void> {
   if (!found.waiting) return;
+  let marked = false;
   if (found.kind === 'request') {
     const done = await prisma.bankRequest.updateMany({
       where: { id: found.id, status: 'PENDING' },
       data: { status: 'SENT', sentAt: new Date(), sentByName: who },
     });
-    if (done.count > 0 && where !== found.ref.chat) await answerSentInGroup('request', found.id);
+    marked = done.count > 0;
+    if (marked && where !== found.ref.chat) await answerSentInGroup('request', found.id);
   } else if (found.kind === 'tiktok') {
     const done = await prisma.tiktokWithdrawal.updateMany({
       where: { id: found.id, sentAt: null, deletedAt: null },
       data: { sentAt: new Date(), sentByName: who },
     });
     // Done in a group it was passed on to: the transfers group told under its own message, as a deal is.
-    if (done.count > 0 && where !== found.ref.chat) await answerSentInGroup('tiktok', found.id);
+    marked = done.count > 0;
+    if (marked && where !== found.ref.chat) await answerSentInGroup('tiktok', found.id);
   } else {
     // A deal is confirmed in someone's name: the system's, with who reacted written beside it.
     const system = await prisma.user.findFirst({ where: { isSystem: true }, select: { id: true } });
@@ -360,8 +363,14 @@ async function markDone(found: Found, who: string, how: '👍' | '📎', where: 
       name: `${who} (${how} واتساب)`,
       permissions: ['bank.execute'],
     });
+    marked = true;
   }
   forgetOpenTargets();
+  // Carried out in a group it was passed on to: the desk told, on whatever page it is.
+  if (marked && where !== found.ref.chat) {
+    const { tellGroupDone } = await import('./group-done-alerts');
+    await tellGroupDone({ kind: found.kind, id: found.id, chat: where, who, how });
+  }
   log.info('A transfer was marked sent from the group', { kind: found.kind, how });
 }
 

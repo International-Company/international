@@ -32,6 +32,7 @@ import { UpdateChip } from '../update-watcher';
 import { MarketBar } from './market-bar';
 import { useInboxUnread } from './inbox-unread';
 import { UsdtArrivalAlert } from './usdt-arrivals';
+import { GroupDoneAlert } from './group-done';
 import { AuditPrompt } from './audit-prompt';
 
 /**
@@ -480,6 +481,8 @@ export function AppShell({
       <UsdtArrivalAlert
         enabled={user.permissions.includes('usdt.counter.use') && user.permissions.includes('usdt.arrivals.alert')}
       />
+      {/* A transfer passed on to a group and carried out there: told to the bank desk on any page. */}
+      <GroupDoneAlert enabled={user.permissions.includes('exchange.transfer.confirm') || user.permissions.includes('bank.execute')} />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}

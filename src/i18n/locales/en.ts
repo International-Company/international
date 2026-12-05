@@ -851,6 +851,15 @@ const en = {
     live: 'Live · refreshed every 20 seconds',
     noPost: 'Not in the group',
   },
+  groupDone: {
+    title: 'A forwarded transfer was carried out',
+    byReceipt: 'By receipt',
+    byLike: 'By 👍',
+    by: 'by {name}',
+    count: '{count} transfers carried out',
+    clearAll: 'Hide all',
+    dismiss: 'Hide',
+  },
   bankGroups: {
     title: 'Groups',
     all: 'All groups',

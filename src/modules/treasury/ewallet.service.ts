@@ -270,7 +270,7 @@ export async function cancelMovement(drawerId: string, movementId: string, reaso
 // ---------------------------------------------------------------------------
 
 /** What a transfer is to send, where, to whom, and whether it still waits. */
-async function transferFacts(kind: TransferKind, id: string) {
+export async function transferFacts(kind: TransferKind, id: string) {
   if (kind === 'deal') {
     const deal = await prisma.transaction.findUnique({
       where: { id },

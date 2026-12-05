@@ -853,6 +853,15 @@ const ar: Dictionary = {
     live: 'مباشر · يتحدث كل 20 ثانية',
     noPost: 'لم تصل القروب',
   },
+  groupDone: {
+    title: 'نُفّذت حركة موجّهة',
+    byReceipt: 'بإيصال',
+    byLike: 'بتأكيد 👍',
+    by: 'بواسطة {name}',
+    count: '{count} حركات نُفّذت',
+    clearAll: 'إخفاء الكل',
+    dismiss: 'إخفاء',
+  },
   bankGroups: {
     title: 'المجموعات',
     all: 'كل المجموعات',
