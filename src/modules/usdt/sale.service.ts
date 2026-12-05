@@ -199,3 +199,40 @@ export async function recordSale(input: SaleInput, actor: Actor, db: DbClient = 
     return posted;
   }, db);
 }
+
+/**
+ * One sale paid in two currencies — shekels and dollars, say — each at its
+ * own price and paid its own way, the coins being the two together.
+ *
+ * Every sale has one currency it was paid in, which is what the drawers and
+ * the day's figures are kept by; so it is written as two sales, one in each
+ * currency, together or not at all, each naming the other in its note. The
+ * address and its photo belong to the first; each has its own transfer photo.
+ */
+export async function recordSaleInTwo(first: SaleInput, second: SaleInput, actor: Actor, db: DbClient = prisma) {
+  if (first.payCurrency === second.payCurrency) {
+    throw errors.precondition('The two payments must be in different currencies', 'errors.saleSameCurrency');
+  }
+  const posted = await withTransaction(async (tx) => {
+    const one = await recordSale(first, actor, tx);
+    const two = await recordSale({ ...second, addressPhoto: null, address: first.address ?? null }, actor, tx);
+    const joined = (notes: string | null | undefined, words: string) => [notes?.trim(), words].filter(Boolean).join(' — ');
+    await tx.transaction.update({
+      where: { id: one.id },
+      data: { notes: joined(first.notes, `دفعة بعملتين (1 من 2) مع ${two.reference}`) },
+    });
+    await tx.transaction.update({
+      where: { id: two.id },
+      data: { notes: joined(second.notes, `دفعة بعملتين (2 من 2) مع ${one.reference}`) },
+    });
+    return { one, two };
+  }, db);
+  return {
+    id: posted.one.id,
+    reference: posted.one.reference,
+    parts: [
+      { id: posted.one.id, reference: posted.one.reference },
+      { id: posted.two.id, reference: posted.two.reference },
+    ],
+  };
+}

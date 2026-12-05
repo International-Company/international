@@ -4149,6 +4149,7 @@ const en = {
     whatsappNotLinked: 'The WhatsApp number is not linked — link it in the settings first',
     importNoKey: 'Reading files needs the AI key (ANTHROPIC_API_KEY) on the server',
     noticeNoRoute: 'No group is linked to this remittance’s country — link one in Remittance routes or choose a group',
+    saleSameCurrency: 'The two payments must be in different currencies',
     walletNoGroup: 'This wallet is not linked to a group — link one first',
     walletCancelOnlyTopUp: 'Only a top-up or a withdrawal can be cancelled here',
     walletAlreadyCancelled: 'This movement was already cancelled',

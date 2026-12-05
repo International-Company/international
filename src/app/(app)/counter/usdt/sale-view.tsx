@@ -88,6 +88,8 @@ export function SaleView({
   const [transferPhoto, setTransferPhoto] = useState<string | null>(null);
   const [addressPhoto, setAddressPhoto] = useState<string | null>(null);
   const [address, setAddress] = useState('');
+  /** Paid in a second currency too: its own amount, its own price, its own way of paying. */
+  const [second, setSecond] = useState<SecondPart | null>(null);
   const [posting, setPosting] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
   const [recent, setRecent] = useState<RecentSale[]>([]);
@@ -135,12 +137,22 @@ export function SaleView({
   const bankTooBig = mode === 'SPLIT' && total > 0n && bankShare >= total;
   const viaBank = mode !== 'CASH';
 
+  // The second currency, worked out the same way; the coins are the two together.
+  const secondCalc = second ? partSums(second, currencies) : null;
+  const allCoins = coins + (secondCalc?.coins ?? 0n);
+  const secondViaBank = second !== null && second.mode !== 'CASH';
+
   const blocked =
     coins <= 0n ||
     (mode === 'SPLIT' && !split) ||
     (byPercent ? !validPercent(share) : perCoin <= 0n) ||
     total <= 0n ||
-    (viaBank && (!account || !name.trim() || !phone.trim()));
+    (viaBank && (!account || !name.trim() || !phone.trim())) ||
+    (second !== null &&
+      (secondCalc!.blocked ||
+        second.currency === currency ||
+        typed !== 'RECEIVED' ||
+        (secondViaBank && (!second.account || !name.trim() || !phone.trim()))));
 
   const clear = () => {
     setTyped('RECEIVED');
@@ -156,6 +168,7 @@ export function SaleView({
     setTransferPhoto(null);
     setAddressPhoto(null);
     setAddress('');
+    setSecond(null);
   };
 
   const reset = () => {
@@ -168,7 +181,7 @@ export function SaleView({
     if (blocked) return;
     setPosting(true);
     try {
-      const result = await api.post<{ id: string; reference: string }>('/api/usdt/sales', {
+      const result = await api.post<{ id: string; reference: string; parts?: { id: string; reference: string }[] }>('/api/usdt/sales', {
         currency,
         usdt: typed === 'COINS' ? usdt.trim() : null,
         received: typed === 'RECEIVED' ? received.trim() : null,
@@ -183,8 +196,23 @@ export function SaleView({
         transferPhoto,
         addressPhoto,
         address: address.trim() || null,
+        second: second
+          ? {
+              currency: second.currency,
+              received: second.received.trim(),
+              price: second.currency === PERCENT_CURRENCY ? null : second.price.trim(),
+              percent: second.currency === PERCENT_CURRENCY ? second.percent.trim() : null,
+              mode: second.mode,
+              intakeChannel: second.mode !== 'CASH' ? second.account : null,
+              intakeTransfer: second.mode === 'SPLIT' ? second.bankPart.trim() : null,
+              transferPhoto: second.photo,
+            }
+          : null,
       });
-      toast.success(t('usdtSale.recorded'), result.reference);
+      toast.success(
+        t('usdtSale.recorded'),
+        result.parts ? result.parts.map((part) => part.reference).join(' + ') : result.reference,
+      );
       printAfterRecording(result.id, permissions);
       setDone(result);
       clear();
@@ -420,7 +448,7 @@ export function SaleView({
 
         <div className="rounded-[1.35rem] bg-primary-subtle px-5 py-6">
           <span className="text-xs font-medium text-content-secondary">
-            {t('usdtSale.deposit')}
+            {second ? 'مجموع USDT من العملتين' : t('usdtSale.deposit')}
           </span>
           <div className="mt-3 flex items-center gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
@@ -433,7 +461,8 @@ export function SaleView({
               autoComplete="off"
               data-zoom-safe=""
               aria-label={t('usdtSale.deposit')}
-              value={typed === 'COINS' ? usdt : plain(coins, USDT_DECIMALS)}
+              value={second ? plain(allCoins, USDT_DECIMALS) : typed === 'COINS' ? usdt : plain(coins, USDT_DECIMALS)}
+              readOnly={second !== null}
               placeholder="0.00"
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => {
@@ -446,6 +475,36 @@ export function SaleView({
           </div>
         </div>
       </section>
+
+      {/* ============ A second currency, paid together with the first ============ */}
+      {second ? (
+        <SecondPayment
+          part={second}
+          firstCurrency={currency}
+          firstCoins={coins}
+          currencies={currencies}
+          transferChannels={transferChannels}
+          sums={secondCalc!}
+          onChange={(next) => {
+            setDone(null);
+            setSecond(next);
+          }}
+          onRemove={() => setSecond(null)}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setDone(null);
+            setTyped('RECEIVED');
+            const other = currencies.find((entry) => entry.code !== currency)?.code ?? currency;
+            setSecond({ currency: other, received: '', price: '', percent: '', mode: 'CASH', account: transferChannels[0] ?? '', bankPart: '', photo: null });
+          }}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border-base text-sm font-semibold text-content-secondary transition-colors hover:border-primary hover:text-primary-text"
+        >
+          + إضافة عملة ثانية يدفعها الزبون مع الأولى
+        </button>
+      )}
 
       {/* ============ Who bought ============ */}
       <section className="space-y-3 rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
@@ -678,4 +737,189 @@ function formatScaled(scaled: string, decimals: number): string {
   const grouped = Number(whole).toLocaleString('en-US');
   const text = decimals > 0 ? `${grouped}.${fraction}` : grouped;
   return negative ? `-${text}` : text;
+}
+
+interface SecondPart {
+  currency: string;
+  received: string;
+  price: string;
+  percent: string;
+  mode: Mode;
+  account: string;
+  bankPart: string;
+  photo: string | null;
+}
+
+/** A second currency's figures, by the same arithmetic as the first. */
+function partSums(part: SecondPart, currencies: Currency[]) {
+  const decimals = currencies.find((entry) => entry.code === part.currency)?.decimals ?? 2;
+  const byPercent = part.currency === PERCENT_CURRENCY;
+  const perCoin = scaleAmount(part.price);
+  const share = part.percent.trim() ? scaleAmount(part.percent) : -1n;
+  const step = 10n ** BigInt(Math.max(0, 8 - decimals));
+  const total = (scaleAmount(part.received) / step) * step;
+  const coins = byPercent ? percentCoins(total, share) : saleCoins(total, perCoin);
+  const bankShare = (scaleAmount(part.bankPart) / step) * step;
+  const split = part.mode === 'SPLIT' && total > 0n ? intakeShares(total, bankShare) : null;
+  const bankTooBig = part.mode === 'SPLIT' && total > 0n && bankShare >= total;
+  const blocked = coins <= 0n || total <= 0n || (byPercent ? !validPercent(share) : perCoin <= 0n) || (part.mode === 'SPLIT' && !split);
+  return { decimals, byPercent, total, coins, split, bankTooBig, blocked };
+}
+
+/**
+ * The second currency the customer paid in, with the first: what came in of
+ * it, its own price (or the percentage, for dollars), and how it was paid. It
+ * is recorded as a sale of its own, beside the first, each naming the other.
+ */
+function SecondPayment({
+  part,
+  firstCurrency,
+  firstCoins,
+  currencies,
+  transferChannels,
+  sums,
+  onChange,
+  onRemove,
+}: {
+  part: SecondPart;
+  firstCurrency: string;
+  firstCoins: bigint;
+  currencies: Currency[];
+  transferChannels: string[];
+  sums: ReturnType<typeof partSums>;
+  onChange: (part: SecondPart) => void;
+  onRemove: () => void;
+}) {
+  const set = (patch: Partial<SecondPart>) => onChange({ ...part, ...patch });
+  const field =
+    'h-12 w-full rounded-xl bg-surface-sunken px-3 text-end text-xl font-semibold tabular-nums text-content outline-none ring-1 ring-transparent focus:ring-primary';
+  return (
+    <section className="space-y-3 rounded-3xl bg-surface p-4 shadow-[var(--shadow-lg)] ring-2 ring-primary/30">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-content">العملة الثانية</h3>
+        <button type="button" onClick={onRemove} className="text-xs font-semibold text-danger-text hover:underline">
+          إزالة
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <select
+          value={part.currency}
+          onChange={(event) => set({ currency: event.target.value, price: '', percent: '' })}
+          aria-label="عملة الدفعة الثانية"
+          className="h-10 rounded-full bg-surface px-3 text-sm font-semibold text-content shadow-[var(--shadow-sm)] ring-1 ring-border-subtle outline-none focus:ring-primary"
+        >
+          {currencies
+            .filter((entry) => entry.code !== firstCurrency)
+            .map((entry) => (
+              <option key={entry.code} value={entry.code}>
+                {entry.code}
+              </option>
+            ))}
+        </select>
+        <div className="flex gap-1 rounded-full bg-surface-sunken p-1">
+          {(['CASH', 'BROKER', 'SPLIT'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => set({ mode: option })}
+              aria-pressed={part.mode === option}
+              className={cn(
+                'h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                part.mode === option ? 'bg-surface text-content shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
+              )}
+            >
+              {option === 'CASH' ? 'نقداً' : option === 'BROKER' ? 'بنك' : 'مزدوج'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {part.mode !== 'CASH' && (
+        <select
+          value={part.account}
+          onChange={(event) => set({ account: event.target.value })}
+          aria-label="الحساب الذي دفع إليه"
+          className="h-11 w-full rounded-xl bg-surface-sunken px-3 text-sm font-medium text-content outline-none ring-1 ring-transparent focus:ring-primary"
+        >
+          {transferChannels.map((entry) => (
+            <option key={entry} value={entry}>
+              {entry}
+            </option>
+          ))}
+        </select>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-xs text-content-tertiary">ما استلمته ({part.currency})</span>
+          <input
+            type="text"
+            dir="ltr"
+            inputMode="decimal"
+            autoComplete="off"
+            data-zoom-safe=""
+            value={part.received}
+            placeholder="0.00"
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) => set({ received: sanitiseAmount(event.target.value, sums.decimals) })}
+            className={cn('mt-1', field)}
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs text-content-tertiary">{sums.byPercent ? 'النسبة %' : `سعر USDT بـ${part.currency}`}</span>
+          <input
+            type="text"
+            dir="ltr"
+            inputMode="decimal"
+            autoComplete="off"
+            data-zoom-safe=""
+            value={sums.byPercent ? part.percent : part.price}
+            placeholder={sums.byPercent ? '0' : '0.0000'}
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) =>
+              sums.byPercent ? set({ percent: sanitiseAmount(event.target.value, 2) }) : set({ price: sanitiseAmount(event.target.value, 6) })
+            }
+            className={cn('mt-1', field)}
+          />
+        </label>
+      </div>
+
+      {part.mode === 'SPLIT' && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs text-content-tertiary">منها بالتحويل ({part.currency})</span>
+            <input
+              type="text"
+              dir="ltr"
+              inputMode="decimal"
+              autoComplete="off"
+              data-zoom-safe=""
+              value={part.bankPart}
+              placeholder="0.00"
+              onChange={(event) => set({ bankPart: sanitiseAmount(event.target.value, sums.decimals) })}
+              className={cn('mt-1', field, sums.bankTooBig && 'ring-danger')}
+            />
+          </label>
+          <div className="block">
+            <span className="text-xs text-content-tertiary">والباقي نقداً ({part.currency})</span>
+            <p className="mt-1 flex h-12 items-center justify-end rounded-xl bg-surface-sunken px-3 text-xl font-semibold tabular-nums text-content-secondary ltr-content">
+              {formatScaled((sums.split?.cash ?? (sums.bankTooBig ? 0n : sums.total)).toString(), sums.decimals)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {part.mode !== 'CASH' && (
+        <PhotoField label="صورة تحويل الزبون (العملة الثانية)" attach="إرفاق صورة" value={part.photo} onChange={(photo) => set({ photo })} />
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary-subtle px-3 py-2 text-sm">
+        <span dir="ltr" className="text-content-secondary">
+          {plain(firstCoins, 2)} USDT ({firstCurrency}) + {plain(sums.coins, 2)} USDT ({part.currency})
+        </span>
+        <span dir="ltr" className="font-bold tabular-nums text-primary-text">= {plain(firstCoins + sums.coins, 2)} USDT</span>
+      </div>
+    </section>
+  );
 }
