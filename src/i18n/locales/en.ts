@@ -741,6 +741,12 @@ const en = {
     saved: 'Tellers’ menus saved',
   },
   bankFeed: {
+    findGroup: 'Find a group…',
+    photo: 'Photo',
+    noMessagesYet: 'No messages yet',
+    waitingCount: '{count} waiting',
+    todayCount: '{count} messages today',
+    backToGroups: 'Back to the groups',
     choose: 'Groups',
     chooseHint: 'Choose the groups the Bank page follows (up to 10). Their messages are kept from now on, not before.',
     noGroupsTitle: 'No groups followed',

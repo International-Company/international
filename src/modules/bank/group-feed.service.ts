@@ -282,6 +282,60 @@ export async function feedGroups(actor: Actor) {
   };
 }
 
+/**
+ * Each watched group in a line, for the list beside the conversation: its last
+ * message, how many came today, and how many transfers in it are still waiting
+ * (in the desk's list, or a deal announced there not yet sent). Reading only.
+ */
+export async function feedSummary(actor: Actor) {
+  requireDesk(actor);
+  const groups = await watched();
+  const chats = groups.map((group) => group.id);
+  if (chats.length === 0) return [];
+  // The start of today as Palestine counts it, summer time or not.
+  const now = new Date();
+  const local = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Hebron' }));
+  const offset = local.getTime() - now.getTime();
+  local.setHours(0, 0, 0, 0);
+  const today = new Date(local.getTime() - offset);
+  const [requests, deals] = await Promise.all([
+    prisma.bankRequest.findMany({ where: { chat: { in: chats }, status: 'PENDING' }, select: { chat: true } }),
+    prisma.transaction.findMany({
+      where: { status: 'PENDING_TRANSFER', announcedChat: { in: chats } },
+      select: { announcedChat: true },
+    }),
+  ]);
+  return Promise.all(
+    groups.map(async (group) => {
+      const [last, todayCount] = await Promise.all([
+        prisma.groupMessage.findFirst({
+          where: { chat: group.id },
+          orderBy: { createdAt: 'desc' },
+          select: { fromMe: true, senderName: true, senderPhone: true, text: true, mediaKind: true, createdAt: true },
+        }),
+        prisma.groupMessage.count({ where: { chat: group.id, createdAt: { gte: today } } }),
+      ]);
+      return {
+        id: group.id,
+        name: group.name,
+        today: todayCount,
+        waiting:
+          requests.filter((row) => row.chat === group.id).length +
+          deals.filter((row) => row.announcedChat === group.id).length,
+        last: last
+          ? {
+              fromMe: last.fromMe,
+              sender: last.senderName ?? (last.senderPhone ? `+${last.senderPhone}` : null),
+              text: (last.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 90),
+              mediaKind: last.mediaKind,
+              at: last.createdAt,
+            }
+          : null,
+      };
+    }),
+  );
+}
+
 /** The office chooses which groups the desk sees. */
 export async function setWatched(groups: WatchedGroup[], actor: Actor & { name: string }) {
   if (!actor.permissions.includes('settings.manage')) throw errors.forbidden('settings.manage');

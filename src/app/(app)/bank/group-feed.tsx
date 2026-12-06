@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  ArrowRight,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -20,13 +21,56 @@ import { Button, Card, EmptyState, Skeleton } from '@/ui/primitives';
 import { Dialog, useToast } from '@/ui/overlay';
 import { Field, Input, Select, Textarea } from '@/ui/form';
 import { cn } from '@/ui/utils';
-import { clockOf, dayKey, dayLabel } from './days';
+import { wordsMatch } from '@/lib/arabic-search';
+import { clockOf, dayKey, dayLabel, daysAgo } from './days';
 import { MessageTrace } from './message-trace';
 import { ANY_DAY, DateRangePicker, inRange, type DayRange } from '@/ui/date-range-picker';
 
 interface Group {
   id: string;
   name: string;
+}
+
+/** A followed group in a line of the list beside the conversation. */
+interface Summary {
+  id: string;
+  name: string;
+  today: number;
+  waiting: number;
+  last: { fromMe: boolean; sender: string | null; text: string; mediaKind: string | null; at: string } | null;
+}
+
+const SEEN_KEY = 'bankFeed.seen';
+function readSeen(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/** A group's face in the list: its first letter on a colour of its own. */
+const FACES = [
+  'bg-primary-subtle text-primary-text',
+  'bg-success-subtle text-success-text',
+  'bg-warning-subtle text-warning-text',
+  'bg-danger-subtle text-danger-text',
+  'bg-surface-sunken text-content-secondary',
+];
+function faceOf(id: string) {
+  let sum = 0;
+  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) >>> 0;
+  return FACES[sum % FACES.length]!;
+}
+const initialOf = (name: string) => (name.replace(/[^\p{L}\p{N}]/gu, '').charAt(0) || '#').toUpperCase();
+
+/** "11:42" today, "أمس", or the date — as WhatsApp's list says it. */
+function whenOf(iso: string, yesterday: string) {
+  const key = dayKey(iso);
+  if (key === daysAgo(0)) return clockOf(iso);
+  if (key === daysAgo(1)) return yesterday;
+  const [, month, day] = key.split('-');
+  return `${Number(day)}/${Number(month)}`;
 }
 
 interface FeedMessage {
@@ -76,6 +120,12 @@ export function GroupFeed() {
   const [forwarding, setForwarding] = useState<{ message: FeedMessage; targets: Group[]; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  /** Each group in a line of the list, and the moment each was last looked at here. */
+  const [summary, setSummary] = useState<Summary[]>([]);
+  const [seen, setSeen] = useState<Record<string, string>>({});
+  const [groupQuery, setGroupQuery] = useState('');
+  /** On a phone: the list, or one group's conversation. */
+  const [opened, setOpened] = useState(false);
   /** The message being followed through the groups. */
   const [tracing, setTracing] = useState<string | null>(null);
   /** The banks a request may name, and a message being added to the desk's list. */
@@ -130,6 +180,23 @@ export function GroupFeed() {
     void loadGroups();
   }, [loadGroups]);
 
+  // The list's lines: last message and what waits, refreshed while the tab is looked at.
+  const loadSummary = useCallback(async () => {
+    try {
+      setSummary(await api.get<Summary[]>('/api/bank/groups/summary'));
+    } catch {
+      // The list still shows the names; the lines come back on the next reading.
+    }
+  }, []);
+  useEffect(() => {
+    setSeen(readSeen());
+    void loadSummary();
+    const timer = setInterval(() => {
+      if (!document.hidden) void loadSummary();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [loadSummary]);
+
   const loadFeed = useCallback(async () => {
     if (!chat) return;
     try {
@@ -173,10 +240,26 @@ export function GroupFeed() {
 
   // The newest at the bottom, as in WhatsApp, followed while it grows.
   const lastId = messages?.at(-1)?.id;
+  const lastAt = messages?.at(-1)?.at;
   useEffect(() => {
     const list = scroller.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [lastId]);
+
+  // The open group is read up to its newest message: its dot in the list goes.
+  useEffect(() => {
+    if (!chat || !lastAt || searched) return;
+    setSeen((current) => {
+      if (current[chat] && current[chat]! >= lastAt) return current;
+      const next = { ...current, [chat]: lastAt };
+      try {
+        localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+      } catch {
+        // Not kept in this browser: the dots come back on the next visit, nothing more.
+      }
+      return next;
+    });
+  }, [chat, lastAt, searched]);
 
   const loadEveryGroup = async () => {
     if (everyGroup) return everyGroup;
@@ -274,38 +357,173 @@ export function GroupFeed() {
   );
 
   return (
-    <Card className="flex h-[calc(100dvh-15rem)] min-h-[26rem] flex-col overflow-hidden p-0 xl:h-[78vh] xl:min-h-[28rem]">
-      {/* --- One tab per followed group --- */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-border-subtle p-2">
-        {(groups ?? []).map((group) => (
-          <button
-            key={group.id}
-            type="button"
-            aria-pressed={chat === group.id}
-            onClick={() => setChat(group.id)}
-            className={cn(
-              'h-9 shrink-0 rounded-full px-3 text-sm font-medium transition-colors',
-              chat === group.id ? 'bg-primary text-white' : 'text-content-secondary hover:bg-surface-sunken',
-            )}
-          >
-            {group.name}
-          </button>
-        ))}
-        {canChoose && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Settings2 />}
-            className="ms-auto shrink-0"
-            onClick={() => {
-              setChoosing(groups ?? []);
-              void loadEveryGroup();
-            }}
-          >
-            {t('bankFeed.choose')}
-          </Button>
+    <Card className="flex h-[calc(100dvh-15rem)] min-h-[26rem] flex-row overflow-hidden p-0 xl:h-[78vh] xl:min-h-[28rem]">
+      {/* --- The followed groups, as WhatsApp Web lists its chats --- */}
+      <aside
+        className={cn(
+          'w-full shrink-0 flex-col border-border-subtle md:flex md:w-72 md:border-e lg:w-80',
+          opened ? 'hidden' : 'flex',
         )}
-      </div>
+      >
+        <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2.5">
+          <h3 className="text-sm font-black">{t('bankDesk.watchTab')}</h3>
+          <span className="rounded-md bg-surface-sunken px-1.5 text-[11px] font-bold tabular-nums text-content-secondary">
+            {groups?.length ?? 0}
+          </span>
+          {canChoose && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Settings2 />}
+              className="ms-auto shrink-0"
+              onClick={() => {
+                setChoosing(groups ?? []);
+                void loadEveryGroup();
+              }}
+            >
+              {t('bankFeed.choose')}
+            </Button>
+          )}
+        </div>
+        {(groups?.length ?? 0) > 4 && (
+          <div className="border-b border-border-subtle px-3 py-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-content-tertiary" />
+              <input
+                type="search"
+                value={groupQuery}
+                onChange={(event) => setGroupQuery(event.target.value)}
+                placeholder={t('bankFeed.findGroup')}
+                className="h-9 w-full rounded-lg bg-surface-sunken ps-8 pe-3 text-sm text-content outline-none ring-1 ring-transparent focus:ring-primary"
+              />
+            </div>
+          </div>
+        )}
+        <ul className="min-h-0 flex-1 overflow-y-auto">
+          {groups === null ? (
+            <li className="space-y-2 p-3">
+              {[0, 1, 2].map((index) => (
+                <Skeleton key={index} className="h-14 rounded-xl" />
+              ))}
+            </li>
+          ) : (
+            groups
+              .filter((group) => !groupQuery.trim() || wordsMatch(group.name, groupQuery))
+              .map((group) => {
+                const line = summary.find((entry) => entry.id === group.id);
+                const last = line?.last ?? null;
+                const unread = Boolean(last && !last.fromMe && chat !== group.id && (!seen[group.id] || seen[group.id]! < last.at));
+                return (
+                  <li key={group.id}>
+                    <button
+                      type="button"
+                      aria-pressed={chat === group.id}
+                      onClick={() => {
+                        setChat(group.id);
+                        setOpened(true);
+                      }}
+                      className={cn(
+                        'flex w-full items-center gap-3 border-b border-border-subtle/60 px-3 py-2.5 text-start transition-colors',
+                        chat === group.id ? 'bg-primary-subtle/60' : 'hover:bg-surface-sunken',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'grid size-10 shrink-0 place-items-center rounded-full text-sm font-black',
+                          faceOf(group.id),
+                        )}
+                      >
+                        {initialOf(group.name)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-2">
+                          <span className={cn('truncate text-sm', unread ? 'font-black' : 'font-bold')}>{group.name}</span>
+                          {last && (
+                            <span
+                              className={cn(
+                                'ms-auto shrink-0 text-[11px] tabular-nums',
+                                unread ? 'font-bold text-success-text' : 'text-content-tertiary',
+                              )}
+                            >
+                              {whenOf(last.at, t('bank.period.yesterday'))}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-xs text-content-tertiary">
+                            {last ? (
+                              <>
+                                <span className="font-semibold text-content-secondary">
+                                  {last.fromMe ? t('bankFeed.office') : (last.sender ?? t('bankFeed.member'))}:{' '}
+                                </span>
+                                {last.text ||
+                                  (last.mediaKind === 'image'
+                                    ? `📷 ${t('bankFeed.photo')}`
+                                    : last.mediaKind
+                                      ? `📎 ${t('bankFeed.file')}`
+                                      : '')}
+                              </>
+                            ) : line ? (
+                              t('bankFeed.noMessagesYet')
+                            ) : (
+                              ' '
+                            )}
+                          </span>
+                          {(line?.waiting ?? 0) > 0 && (
+                            <span
+                              className="shrink-0 rounded-full bg-warning-subtle px-1.5 text-[10px] font-bold leading-5 tabular-nums text-warning-text"
+                              title={t('bankFeed.waitingCount', { count: line!.waiting })}
+                            >
+                              {t('bankFeed.waitingCount', { count: line!.waiting })}
+                            </span>
+                          )}
+                          {unread && <span className="size-2.5 shrink-0 rounded-full bg-success" />}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })
+          )}
+        </ul>
+      </aside>
+
+      {/* --- The open group's conversation --- */}
+      <section className={cn('min-w-0 flex-1 flex-col md:flex', opened ? 'flex' : 'hidden')}>
+      {(() => {
+        const open = groups?.find((group) => group.id === chat);
+        const line = summary.find((entry) => entry.id === chat);
+        if (!open) return null;
+        return (
+          <div className="flex items-center gap-3 border-b border-border-subtle px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setOpened(false)}
+              className="grid size-8 shrink-0 place-items-center rounded-lg text-content-secondary hover:bg-surface-sunken md:hidden"
+              aria-label={t('bankFeed.backToGroups')}
+            >
+              <ArrowRight className="size-4 ltr:rotate-180" />
+            </button>
+            <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-sm font-black', faceOf(open.id))}>
+              {initialOf(open.name)}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-black">{open.name}</span>
+              {line && (
+                <span className="block text-[11px] text-content-tertiary">
+                  {t('bankFeed.todayCount', { count: line.today })}
+                  {line.waiting > 0 && (
+                    <>
+                      {' · '}
+                      <b className="text-warning-text">{t('bankFeed.waitingCount', { count: line.waiting })}</b>
+                    </>
+                  )}
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* --- Search the group, and show only what matters now --- */}
       {groups && groups.length > 0 && (
@@ -565,6 +783,7 @@ export function GroupFeed() {
           ))
         )}
       </div>
+      </section>
 
       {/* --- Which groups the desk follows --- */}
       <Dialog

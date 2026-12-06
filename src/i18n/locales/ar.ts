@@ -743,6 +743,12 @@ const ar: Dictionary = {
     saved: 'حُفظت قوائم التلرات',
   },
   bankFeed: {
+    findGroup: 'ابحث عن قروب…',
+    photo: 'صورة',
+    noMessagesYet: 'لا رسائل بعد',
+    waitingCount: '{count} بانتظار',
+    todayCount: '{count} رسالة اليوم',
+    backToGroups: 'رجوع إلى القروبات',
     choose: 'القروبات',
     chooseHint: 'اختر القروبات التي يتابعها «بنك» (حتى 10). تُحفظ رسائلها من الآن، لا ما قبل ذلك.',
     noGroupsTitle: 'لا قروبات متابَعة',
