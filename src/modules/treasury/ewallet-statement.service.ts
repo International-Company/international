@@ -249,6 +249,60 @@ export async function replaceStatement(statementId: string, actor: Actor) {
   return { ...result, taken, of: ids.length };
 }
 
+/** When each group last asked: a second «مطابقة» within this long is the same request. */
+const asked: Map<string, number> = ((globalThis as { __walletStatementAsked?: Map<string, number> }).__walletStatementAsked ??= new Map());
+const ASK_GAP_MS = 20_000;
+
+/**
+ * «مطابقة» written in a wallet's group, answered there under it: the
+ * statement as pictures, then as the text the daily one sends — for today,
+ * yesterday or the last seven days. Whoever in the group asks; only in a
+ * group a wallet is linked to. Not written down as a sent statement: it is
+ * an answer, and the daily one still goes at its time.
+ */
+export async function answerStatementAsk(input: {
+  chat: string;
+  waId: string;
+  fromMe: boolean;
+  author: string | null;
+  ask: 'today' | 'yesterday' | 'week';
+}): Promise<boolean> {
+  const drawerId = Object.entries(await walletLinks()).find(([, link]) => link.chat === input.chat)?.[0];
+  if (!drawerId) return false;
+  const last = asked.get(input.chat) ?? 0;
+  if (Date.now() - last < ASK_GAP_MS) return false;
+  asked.set(input.chat, Date.now());
+
+  const day = today();
+  const start = dayRange(day).from;
+  const dayBefore = (days: number) => DAY_KEY.format(new Date(start.getTime() - days * 86_400_000 + 3_600_000));
+  const [fromDay, toDay] = input.ask === 'today' ? [day, day] : input.ask === 'yesterday' ? [dayBefore(1), dayBefore(1)] : [dayBefore(6), day];
+  const period = periodOf(fromDay, toDay);
+  const statement = await statementOf(drawerId, period.from, period.to, period.words, period.days > 1);
+  const messages = statementMessages(statement);
+
+  const { answerInGroup, sendImage, sendText } = await import('@/modules/whatsapp/whatsapp.service');
+  const quote = { id: input.waId, author: input.fromMe ? null : input.author, text: '' };
+  let pictures: Buffer[] = [];
+  try {
+    const { statementImages } = await import('./ewallet-statement-image');
+    pictures = statementImages(statement, nowClock());
+  } catch (error) {
+    // No picture drawn: the text still answers.
+    log.warn('Could not draw a wallet statement', { error });
+  }
+  if (pictures.length > 0) {
+    await answerInGroup(input.chat, quote, { image: pictures[0]!, mimetype: 'image/png', caption: '' });
+    for (const picture of pictures.slice(1)) await sendImage(input.chat, picture, '');
+    for (const message of messages) await sendText(input.chat, message);
+  } else {
+    await answerInGroup(input.chat, quote, { text: messages[0]! });
+    for (const message of messages.slice(1)) await sendText(input.chat, message);
+  }
+  log.info('A wallet statement was asked for in its group and answered', { ask: input.ask, pictures: pictures.length });
+  return true;
+}
+
 /** From the button: the days chosen, sent now. */
 export async function sendStatement(drawerId: string, fromDay: string, toDay: string, actor: Actor) {
   requireManager(actor);

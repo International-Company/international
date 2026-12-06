@@ -264,6 +264,16 @@ async function onWalletReceived(
   );
 }
 
+/** «مطابقة» in a wallet's group: the wallet's statement sent back under it, as pictures and text. */
+async function onWalletStatementAsk(sighting: GroupSighting): Promise<void> {
+  if (sighting.forwarded || sighting.mediaKind || (sighting.fromMe && sentByBot(sighting.waId))) return;
+  const { readStatementWord } = await import('@/modules/treasury/statement-word');
+  const ask = readStatementWord(sighting.text);
+  if (!ask) return;
+  const { answerStatementAsk } = await import('@/modules/treasury/ewallet-statement.service');
+  await answerStatementAsk({ chat: sighting.chat, waId: sighting.waId, fromMe: sighting.fromMe, author: sighting.author ?? null, ask });
+}
+
 const numberOf = (jid: string | null) =>
   jid?.endsWith('@s.whatsapp.net') ? jid.split('@')[0]!.split(':')[0]! : null;
 
@@ -1153,6 +1163,9 @@ export function registerGroupMarks(): void {
   );
   onGroupSighting((sighting) =>
     onWalletReceived(sighting).catch((error) => log.warn('Could not book a payment into a wallet from its group', { error })),
+  );
+  onGroupSighting((sighting) =>
+    onWalletStatementAsk(sighting).catch((error) => log.warn('Could not answer a statement asked for in a wallet group', { error })),
   );
   // «استلام 500» written by editing a message: booked under the message's own id, so once still.
   onGroupEdit((change) =>
