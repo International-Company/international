@@ -666,6 +666,13 @@ export const SETTINGS: SettingDefinition[] = [
       'عندما يرد الوكيل على إشعار أُرسل للتشييك بكلمة موافقة واضحة — «تم»، «واصل»، ✅ — مقتبساً صورته (أو كان الإشعار الوحيد المنتظر في تلك المجموعة)، يتأكد وحده ويُعلَّم «تلقائي». ويمكن إعادة فتحه.',
   },
   {
+    // The office's accounts customers pay into, as the inbox's «معلومات» button sends them.
+    key: 'inbox.officeAccounts', category: 'whatsapp', type: 'json', defaultValue: [],
+    labelEn: 'Office accounts for customers', labelAr: 'حسابات المكتب للعملاء',
+    descriptionEn: 'Set from the «معلومات» button in the customers inbox.', descriptionAr: 'تُضبط من زر «معلومات» في واتساب العملاء.',
+    hidden: true,
+  },
+  {
     // Each Jawwal Pay wallet's group, and the time its daily statement is sent there.
     key: 'ewallet.groups', category: 'whatsapp', type: 'json', defaultValue: {},
     labelEn: 'Jawwal Pay wallets’ groups', labelAr: 'مجموعات محافظ جوال باي',

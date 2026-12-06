@@ -24,6 +24,7 @@ import {
   Pin,
   Tag,
   Zap,
+  Info,
   Smile,
   SmilePlus,
   Eye,
@@ -83,6 +84,7 @@ import {
   type Organisation,
   type QuickReply,
 } from './organise-ui';
+import { InfoDialog } from './info-dialog';
 
 interface ChatRow {
   id: string;
@@ -728,6 +730,8 @@ function Conversations({
   const [org, setOrg] = useState<Organisation>({ labels: [], marks: {} });
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [repliesOpen, setRepliesOpen] = useState(false);
+  /** The office's information — a country, the USDT prices, our accounts — put in the box. */
+  const [infoOpen, setInfoOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<{ id: string; at: { top: number; bottom: number; left: number; right: number } } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -2019,6 +2023,28 @@ function Conversations({
                       <Zap className="size-5" />
                     </button>
                   )}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      aria-label="معلومات للعميل"
+                      title="معلومات للعميل"
+                      onClick={() => setInfoOpen(true)}
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface-sunken hover:text-content"
+                    >
+                      <Info className="size-5" />
+                    </button>
+                  )}
+                  <InfoDialog
+                    open={infoOpen}
+                    onClose={() => setInfoOpen(false)}
+                    onUse={(text) => {
+                      setDraft((current) => (current.trim() ? `${current.trimEnd()}
+
+${text}` : text));
+                      setInfoOpen(false);
+                      requestAnimationFrame(() => box.current?.focus());
+                    }}
+                  />
                   {emojiOpen && (
                     <EmojiSheet
                       emojis={EMOJIS}
