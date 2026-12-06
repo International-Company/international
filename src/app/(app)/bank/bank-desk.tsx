@@ -11,7 +11,7 @@ import { GroupWatch } from './group-watch';
 import { BotSettings } from './bot-settings';
 import { GroupFeed } from './group-feed';
 import { TransferDetail } from './transfer-detail';
-import { ForwardSheet, type Group } from './forward-panel';
+import { ForwardSheet, arrangedWords, type Group } from './forward-panel';
 import { MarkSentDialog } from './mark-sent-dialog';
 import { TrackView } from './track-view';
 import { CancelledView } from './cancelled-view';
@@ -240,6 +240,20 @@ export function BankDesk({ canSendReport = false }: { canSendReport?: boolean })
           // Sent in part, or closed short: only what is left goes on.
           selected?.paid && selected.status !== 'REVERSED' && BigInt(selected.paid) < BigInt(selected.amount)
             ? { amount: selected.amount, paid: selected.paid, currency: selected.currency }
+            : null
+        }
+        arranged={
+          // A request from the group: its fields as the desk holds them, opened on when set down or corrected by hand.
+          selected?.source === 'group'
+            ? {
+                text: arrangedWords(
+                  selected,
+                  selected.paid && BigInt(selected.paid) < BigInt(selected.amount)
+                    ? { amount: selected.amount, paid: selected.paid, currency: selected.currency }
+                    : null,
+                ),
+                first: Boolean(selected.edited),
+              }
             : null
         }
         executors={executors}

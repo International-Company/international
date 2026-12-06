@@ -217,6 +217,8 @@ export function requestLine(row: RequestRow, groupName: string | null) {
     by: row.senderName ?? (row.senderPhone ? `+${row.senderPhone}` : null),
     sentAt: row.sentAt,
     sentBy: row.sentByName,
+    // Set down by hand, or corrected: the forward starts from these fields rather than the words.
+    edited: !row.auto || row.editedAt !== null,
     // Asked in the group by a number outside the office: whoever wrote it, and their number.
     origin: {
       kind: 'external' as 'system' | 'external',
@@ -397,6 +399,7 @@ export async function editRequest(
       channel: input.channel?.trim() || null,
       amount: input.amount,
       currency: input.currency,
+      editedAt: new Date(),
     },
   });
   if (changed.count === 0) {

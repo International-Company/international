@@ -2947,6 +2947,8 @@ model BankRequest {
   /// Taken off the list: when, and by whom.
   dismissedAt     DateTime?
   dismissedByName String?
+  /// Corrected by hand after it was read: the forward offers these fields, set out tidily.
+  editedAt        DateTime?
   /// The bank's receipt, kept in chat_images.
   receiptId   String?
   createdAt   DateTime  @default(now())

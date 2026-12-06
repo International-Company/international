@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, Check, CheckCheck, CornerUpRight, History, RotateCcw, Search, Settings2, SplitSquareHorizontal, Star, X } from 'lucide-react';
+import { Ban, Check, CheckCheck, CornerUpRight, History, ListChecks, RotateCcw, Search, Settings2, SplitSquareHorizontal, Star, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
@@ -54,6 +54,26 @@ function leftWords(text: string, left: { amount: string; paid: string; currency:
     if (replaced !== text) return replaced;
   }
   return `${text.trimEnd()}\n${restWhole} ${MONEY_WORD[left.currency] ?? left.currency}`;
+}
+
+/**
+ * A request's fields set out one to a line, as the desk corrected them: what
+ * the group that carries it out reads instead of the words as they came.
+ * Sent in part, the sum is what is left.
+ */
+export function arrangedWords(
+  fields: { account: string | null; name: string | null; channel: string | null; amount: string; currency: string },
+  left: { amount: string; paid: string; currency: string } | null,
+): string {
+  const sum = left && BigInt(left.paid || '0') > 0n ? BigInt(left.amount) - BigInt(left.paid) : BigInt(fields.amount || '0');
+  return [
+    fields.name?.trim() ? `الاسم: ${fields.name.trim()}` : null,
+    fields.account?.trim() ? `الحساب: ${fields.account.trim()}` : null,
+    fields.channel?.trim() ? `البنك: ${fields.channel.trim()}` : null,
+    sum > 0n ? `المبلغ: ${spoken(sum)} ${MONEY_WORD[fields.currency] ?? fields.currency}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export interface Group {
@@ -170,7 +190,10 @@ export function ForwardSheet({
   onClose,
   onForwarded,
   left = null,
+  arranged = null,
 }: {
+  /** The request's fields set out tidily; with `first`, corrected by hand, so the sheet opens on them. */
+  arranged?: { text: string; first: boolean } | null;
   /** Sent in part already: what is left of it is what is passed on. */
   left?: { amount: string; paid: string; currency: string } | null;
   open: boolean;
@@ -222,7 +245,7 @@ export function ForwardSheet({
         if (gone) return;
         setTrace(result);
         // Sent in part: only what is left goes on.
-        setText(left ? leftWords(result.message.text, left) : result.message.text);
+        setText(arranged?.first && arranged.text ? arranged.text : left ? leftWords(result.message.text, left) : result.message.text);
       })
       .catch((cause) => !gone && failure(cause));
     const last = lastTargets().filter((group) => executors.some((entry) => entry.id === group.id));
@@ -446,6 +469,18 @@ export function ForwardSheet({
               <section>
                 <div className="mb-1.5 flex items-center justify-between px-1">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-content-tertiary">{t('bankFeed.text')}</h3>
+                  <span className="flex items-center gap-3">
+                  {arranged?.text && text !== arranged.text && (
+                    <button
+                      type="button"
+                      onClick={() => setText(arranged.text)}
+                      title={t('bankDesk.arrangedHint')}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-text hover:underline"
+                    >
+                      <ListChecks className="size-3" />
+                      {t('bankDesk.arrangedText')}
+                    </button>
+                  )}
                   {text !== trace.message.text && (
                     <button
                       type="button"
@@ -456,6 +491,7 @@ export function ForwardSheet({
                       {t('bankDesk.restoreText')}
                     </button>
                   )}
+                  </span>
                 </div>
                 {left && BigInt(left.paid || '0') > 0n && (
                   <div className="mb-2 flex items-center gap-2 rounded-xl bg-warning-subtle/60 px-2.5 py-2 ring-1 ring-warning/30">

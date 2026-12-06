@@ -1035,6 +1035,8 @@ const en = {
     lastUsed: 'Last used',
     alreadySent: 'Sent {time}',
     restoreText: 'Original text',
+    arrangedText: 'Tidy text',
+    arrangedHint: 'From the details you corrected in the system',
     withPhoto: 'Attach the photo',
     preview: 'Preview',
     now: 'now',

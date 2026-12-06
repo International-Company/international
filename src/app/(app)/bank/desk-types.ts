@@ -40,6 +40,8 @@ export interface Line {
   /** A bare message: its words, whether it carried a file, and whether the bot reads a transfer in it. */
   text?: string;
   hasMedia?: boolean;
+  /** A group's request set down or corrected by hand: its fields, not its words, are what is passed on. */
+  edited?: boolean;
   readable?: boolean;
 }
 

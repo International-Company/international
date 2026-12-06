@@ -1037,6 +1037,8 @@ const ar: Dictionary = {
     lastUsed: 'آخر استخدام',
     alreadySent: 'وُجّهت {time}',
     restoreText: 'النص الأصلي',
+    arrangedText: 'النص المرتّب',
+    arrangedHint: 'من البيانات التي عدّلتها في النظام',
     withPhoto: 'إرفاق الصورة',
     preview: 'المعاينة',
     now: 'الآن',
