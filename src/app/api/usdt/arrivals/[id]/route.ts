@@ -78,6 +78,8 @@ const bodySchema = z.object({
   counterpartyPhone: z.string().max(40).nullish(),
   /** With no customer chosen, make one from the name and phone, so the sender is known next time. */
   saveCustomer: z.boolean().default(false),
+  /** A gold customer's USDT: its worth credited to the gold section's account, not paid out. */
+  gold: z.boolean().default(false),
   /** Send the customer their receipt on WhatsApp; on unless the teller left it out. */
   tellCustomer: z.boolean().default(true),
   notes: z.string().max(1000).nullish(),
@@ -126,6 +128,7 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
           counterpartyName: body.counterpartyName ?? null,
           counterpartyPhone: body.counterpartyPhone ?? null,
           saveCustomer: body.saveCustomer,
+          gold: body.gold,
           notes: body.notes ?? null,
         },
         actor,

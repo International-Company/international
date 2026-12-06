@@ -141,6 +141,7 @@ const UNIT: Record<string, string> = { ILS: '₪', USD: '$', JOD: 'د.أ', EUR: 
 const TYPE_AR: Record<string, string> = {
   EXCHANGE: 'صرافة',
   USDT_RECEIVE: 'شراء USDT',
+  USDT_GOLD: 'يواس لقسم الذهب',
   USDT_SEND: 'بيع USDT',
   USDT_SALE: 'بيع USDT',
   REMITTANCE_OUT: 'حوالة صادرة',
@@ -152,7 +153,7 @@ const TYPE_AR: Record<string, string> = {
 };
 
 /** The deals priced off the board. A remittance has its correspondent's price, not the board's. */
-const RATE_TYPES = new Set(['EXCHANGE', 'USDT_RECEIVE', 'USDT_SEND', 'USDT_SALE']);
+const RATE_TYPES = new Set(['EXCHANGE', 'USDT_RECEIVE', 'USDT_GOLD', 'USDT_SEND', 'USDT_SALE']);
 
 const TITLE: Record<FindingCode, string> = {
   DUP_DEAL: 'حركة مكررة',

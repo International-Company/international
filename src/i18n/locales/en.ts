@@ -373,6 +373,7 @@ const en = {
       USDT_RECEIVE: 'USDT Received',
       USDT_SEND: 'USDT Sent',
       USDT_SALE: 'USDT Sold',
+      USDT_GOLD: 'USDT for the gold section',
     },
     status: {
       DRAFT: 'Draft',
@@ -627,6 +628,7 @@ const en = {
     paypal: 'PayPal',
     ewallet: 'Jawwal Pay wallet',
     walletDue: 'Wallet dues',
+    gold: 'Gold section account',
     difference: 'Counting differences',
     receivable: 'Receivables',
     treasury: 'Treasury',
@@ -2203,6 +2205,7 @@ const en = {
       USDT_RECEIVE: 'USDT received',
       USDT_SEND: 'USDT sent',
       USDT_SALE: 'USDT sold',
+      USDT_GOLD: 'USDT for gold',
     },
     say: {
       CLEAN: 'A clean shift — no difference, nothing given away, margin in line with his usual.',
@@ -2450,6 +2453,7 @@ const en = {
       REMITTANCE_IN: 'Remittances paid out',
       PAYPAL_OUT: 'PayPal sent',
       PAYPAL_IN: 'PayPal paid out',
+      USDT_GOLD: 'USDT for gold',
     },
     short: {
       USDT_RECEIVE: 'Received',
@@ -2461,6 +2465,7 @@ const en = {
       REMITTANCE_IN: 'Paid out',
       PAYPAL_OUT: 'Sent',
       PAYPAL_IN: 'Paid out',
+      USDT_GOLD: 'Gold',
     },
     goods: {
       USDT_RECEIVE: 'Received',
@@ -2472,6 +2477,7 @@ const en = {
       REMITTANCE_IN: 'Paid out',
       PAYPAL_OUT: 'Received',
       PAYPAL_IN: 'Paid out',
+      USDT_GOLD: 'Received',
     },
     counter: {
       USDT_RECEIVE: 'Paid for it',
@@ -2483,6 +2489,7 @@ const en = {
       REMITTANCE_IN: 'Correspondent’s credit',
       PAYPAL_OUT: 'From the PayPal balance',
       PAYPAL_IN: 'Into the PayPal balance',
+      USDT_GOLD: 'Credited to gold',
     },
     all: 'All',
     search: 'Search by customer or reference',
@@ -3224,6 +3231,9 @@ const en = {
     fullNameHint: 'First name and family name.',
     fullNameError: 'Write the whole name: at least two words, with no figures.',
     saveCustomer: 'Save as a customer, so this address is recognised next time',
+    gold: 'Credit to the gold section',
+    goldHint: 'USDT paid for gold: the sum goes to the gold section account, not paid out in cash',
+    goldCredited: 'Credited to the gold section',
     tellCustomer: 'Send the customer a receipt on WhatsApp',
     tellCustomerHint: 'A receipt of what arrived and what they get, from the private number',
     brokerShare: 'Share sent by bank ({token})',
@@ -3869,6 +3879,9 @@ const en = {
 
   receipt: {
     title: 'Transaction Receipt',
+    goldTitle: 'Credited to the gold section',
+    goldSubtitle: 'USDT received for the purchase of gold',
+    goldCredited: 'Credited to the gold section',
     number: 'Receipt no.',
     date: 'Date',
     teller: 'Served by',
@@ -4204,6 +4217,8 @@ const en = {
     chainRefused: 'The network refused the transfer',
     transferNeedsCustomer: 'A transfer needs the name of the person it is for',
     transferNeedsPhone: 'A transfer needs a telephone number for the person it is for',
+    goldWhole: 'Credited to the gold section whole, not by transfer',
+    goldNeedsName: 'Write the name of the gold customer',
     noSystemUser: 'No system user is configured',
 
     // --- The exchange machine ---

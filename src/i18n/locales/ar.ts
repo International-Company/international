@@ -375,6 +375,7 @@ const ar: Dictionary = {
       USDT_RECEIVE: 'استلام USDT',
       USDT_SEND: 'سحب USDT',
       USDT_SALE: 'بيع USDT',
+      USDT_GOLD: 'استلام USDT لقسم الذهب',
     },
     status: {
       DRAFT: 'مسودة',
@@ -629,6 +630,7 @@ const ar: Dictionary = {
     paypal: 'باي بال',
     ewallet: 'محفظة جوال باي',
     walletDue: 'مستحقات المحفظة',
+    gold: 'حساب قسم الذهب',
     difference: 'فروقات الجرد',
     receivable: 'الذمم',
     treasury: 'الخزينة',
@@ -2202,6 +2204,7 @@ const ar: Dictionary = {
       USDT_RECEIVE: 'استلام USDT',
       USDT_SEND: 'سحب USDT',
       USDT_SALE: 'بيع USDT',
+      USDT_GOLD: 'استلام USDT لقسم الذهب',
     },
     say: {
       CLEAN: 'ورديّة نظيفة — لا فرق، ولا تنازل، والهامش ضمن معدّله.',
@@ -2449,6 +2452,7 @@ const ar: Dictionary = {
       REMITTANCE_IN: 'حوالات واردة',
       PAYPAL_OUT: 'باي بال صادرة',
       PAYPAL_IN: 'باي بال واردة',
+      USDT_GOLD: 'يواس لقسم الذهب',
     },
     short: {
       USDT_RECEIVE: 'استلام',
@@ -2460,6 +2464,7 @@ const ar: Dictionary = {
       REMITTANCE_IN: 'واردة',
       PAYPAL_OUT: 'صادرة',
       PAYPAL_IN: 'واردة',
+      USDT_GOLD: 'ذهب',
     },
     goods: {
       USDT_RECEIVE: 'استلمت',
@@ -2471,6 +2476,7 @@ const ar: Dictionary = {
       REMITTANCE_IN: 'سلّمت',
       PAYPAL_OUT: 'استلمت',
       PAYPAL_IN: 'سلّمت',
+      USDT_GOLD: 'استلمت',
     },
     counter: {
       USDT_RECEIVE: 'سلّمت مقابلها',
@@ -2482,6 +2488,7 @@ const ar: Dictionary = {
       REMITTANCE_IN: 'قيد المراسل',
       PAYPAL_OUT: 'من رصيد باي بال',
       PAYPAL_IN: 'إلى رصيد باي بال',
+      USDT_GOLD: 'اعتماد لقسم الذهب',
     },
     all: 'الكل',
     search: 'ابحث باسم العميل أو المرجع',
@@ -3226,6 +3233,9 @@ const ar: Dictionary = {
     fullNameHint: 'الاسم الأول واسم العائلة.',
     fullNameError: 'اكتب الاسم كاملاً: كلمتان على الأقل وبدون أرقام.',
     saveCustomer: 'احفظه كعميل — يتعرّف عليه النظام من عنوانه في المرة القادمة',
+    gold: 'اعتماد لقسم الذهب',
+    goldHint: 'استلام يواس مقابل شراء ذهب — يُضاف المبلغ لحساب قسم الذهب ولا يُسلَّم نقداً',
+    goldCredited: 'يُعتمد لقسم الذهب',
     tellCustomer: 'إرسال إيصال للعميل على واتساب',
     tellCustomerHint: 'صورة إيصال بما وصل وما يستحقه، من الرقم الخاص',
     brokerShare: 'الحصة البنكية ({token})',
@@ -3871,6 +3881,9 @@ const ar: Dictionary = {
 
   receipt: {
     title: 'إيصال عملية',
+    goldTitle: 'اعتماد لقسم الذهب',
+    goldSubtitle: 'استلام USDT مقابل شراء ذهب',
+    goldCredited: 'المعتمد لقسم الذهب',
     number: 'رقم الإيصال',
     date: 'التاريخ',
     teller: 'الموظف',
@@ -4205,6 +4218,8 @@ const ar: Dictionary = {
     chainRefused: 'رفضت الشبكة التحويل',
     transferNeedsCustomer: 'الحوالة تحتاج اسم الشخص الذي هي له',
     transferNeedsPhone: 'الحوالة تحتاج رقم هاتف الشخص الذي هي له',
+    goldWhole: 'الاعتماد لقسم الذهب يكون بالمبلغ كاملاً، لا بتحويل بنكي',
+    goldNeedsName: 'اكتب اسم زبون الذهب',
     noSystemUser: 'لا يوجد مستخدم نظام مهيأ',
 
     // --- ماكينة التصريف ---

@@ -36,6 +36,8 @@ export const DRAWER_KINDS = [
   'EWALLET',
   /** The treasury's claim for transfers a wallet sent that no deal of the office's paid for: requests, TikTok. */
   'WALLET_DUE',
+  /** The gold section's account: what USDT its customers paid with is worth, owed to it until settled. */
+  'GOLD',
 ] as const;
 export type DrawerKind = (typeof DRAWER_KINDS)[number];
 
@@ -63,7 +65,7 @@ export const IN_TRANSIT: DrawerKind = 'IN_TRANSIT';
  * debtor doing anything. `IN_TRANSIT` is excluded because it is the machinery,
  * not a destination anyone chooses.
  */
-export const TRANSFERABLE_KINDS = ['CASH', 'BROKER', 'CORRESPONDENT', 'PAYPAL', 'WALLET_DUE'] as const;
+export const TRANSFERABLE_KINDS = ['CASH', 'BROKER', 'CORRESPONDENT', 'PAYPAL', 'WALLET_DUE', 'GOLD'] as const;
 export type TransferableKind = (typeof TRANSFERABLE_KINDS)[number];
 
 export function isTransferable(kind: string): kind is TransferableKind {

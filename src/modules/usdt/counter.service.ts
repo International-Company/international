@@ -1235,6 +1235,12 @@ export interface SettleArrivalInput {
    * that phone is used rather than duplicated.
    */
   saveCustomer?: boolean;
+  /**
+   * A gold customer paying with USDT: what the coins are worth is credited to
+   * the gold section's account, not counted out of the till. Paid in notes'
+   * terms (the till's price), and named: the section has to know whose gold.
+   */
+  gold?: boolean;
   notes?: string | null;
 }
 
@@ -1436,6 +1442,13 @@ export async function settleArrival(
    * not one trade divided. Exactly what the exchange machine does.
    */
   const mode = input.mode ?? 'CASH';
+  const gold = input.gold === true;
+  if (gold && mode !== 'CASH') {
+    throw errors.precondition('Credited to the gold section whole, not by transfer', 'errors.goldWhole');
+  }
+  if (gold && !input.customerId && !input.counterpartyName?.trim()) {
+    throw errors.precondition('Say whose gold this pays for', 'errors.goldNeedsName');
+  }
   let brokerShare =
     mode === 'SPLIT' ? (input.brokerShare ?? 0n) : mode === 'BROKER' ? totalCoins : 0n;
 
@@ -1689,9 +1702,12 @@ export async function settleArrival(
     ).id;
   }
 
+  // The section's account in the money it is credited in, opened the first time it is.
+  if (gold) await ensureGoldAccount(input.payoutCurrency, db);
+
   const created = await transactions.record(
     {
-      type: 'USDT_RECEIVE',
+      type: gold ? 'USDT_GOLD' : 'USDT_RECEIVE',
       branchId: input.branchId,
       customerId,
       fromCurrency: transfer.wallet.tokenSymbol,
@@ -1708,7 +1724,7 @@ export async function settleArrival(
       counterpartyPhone: input.counterpartyPhone ?? null,
       mergedParts,
       notes:
-        [coinNote, splitNote, mergedParts && `دمج تحويلات: ${mergedParts}`, percentNote && `النسبة: ${percentNote}`, ...new Set(priceNotes), editNote, input.notes]
+        [gold ? 'اعتماد لقسم الذهب — مقابل شراء ذهب' : '', coinNote, splitNote, mergedParts && `دمج تحويلات: ${mergedParts}`, percentNote && `النسبة: ${percentNote}`, ...new Set(priceNotes), editNote, input.notes]
           .filter(Boolean)
           .join(' — ') || null,
     },
@@ -1806,6 +1822,32 @@ export async function settleArrival(
  * filled in under another's name — happens at the counter, and marking costs
  * nothing but a little typing on the next arrival from it.
  */
+/**
+ * The gold section's account in one currency: the treasury's, allowed below
+ * zero, since below zero is what it reads — what the office owes the section.
+ */
+async function ensureGoldAccount(currency: string, db: DbClient) {
+  const existing = await db.drawer.findUnique({
+    where: { ownerKey_currencyCode_kind: { ownerKey: 'TREASURY', currencyCode: currency, kind: 'GOLD' } },
+  });
+  if (existing) return;
+  const row = await db.currency.findUniqueOrThrow({ where: { code: currency } });
+  await db.drawer
+    .create({
+      data: {
+        ownerKey: 'TREASURY',
+        currencyCode: currency,
+        kind: 'GOLD',
+        nameAr: `حساب قسم الذهب — ${row.nameAr}`,
+        nameEn: `${row.nameEn} — gold section`,
+        allowNegative: true,
+        sortOrder: row.sortOrder * 10 + 7,
+      },
+    })
+    // Opened at the same moment by another teller: theirs is the one.
+    .catch(() => undefined);
+}
+
 /**
  * The coin a transfer brought. A chain wallet reads one coin, so its own; a
  * Binance account takes every coin, so what Binance named.

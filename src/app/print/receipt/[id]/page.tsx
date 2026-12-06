@@ -105,6 +105,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   }
 
   const isExchange = transaction.toCurrency !== transaction.fromCurrency;
+  // A gold customer's USDT: credited to the gold section, and the paper says so in large.
+  const forGold = transaction.type === 'USDT_GOLD';
   // One currency on both sides, so no rate to print: the fee is the gap between them.
   const isWallet = isWalletType(transaction.type);
   const walletFee = transaction.fromAmount - transaction.toAmount;
@@ -265,6 +267,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
 
             {/* --- Amounts -------------------------------------------------- */}
             <div className={roll ? 'mt-1.5 space-y-1' : 'mt-3 space-y-2'}>
+              {forGold && (
+                <div className={`rounded border-2 border-current text-center ${roll ? 'my-1 px-1 py-1' : 'my-2 px-2 py-2'}`}>
+                  <p className={roll ? 'text-[15px] font-extrabold' : 'text-lg font-extrabold'}>{t('receipt.goldTitle')}</p>
+                  <p className={roll ? 'text-[12px] font-semibold' : 'text-sm font-semibold'}>{t('receipt.goldSubtitle')}</p>
+                </div>
+              )}
               <p className={roll ? 'text-[12px] font-semibold' : 'text-sm font-semibold'}>
                 {t(`transactions.type.${transaction.type}` as never)}
                 {transaction.status === 'PENDING_TRANSFER' && (
@@ -291,7 +299,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                         </td>
                       </tr>
                       <tr className={`border-t ${rule}`}>
-                        <td className="py-1 font-semibold">{t('receipt.delivered')}</td>
+                        <td className="py-1 font-semibold">{forGold ? t('receipt.goldCredited') : t('receipt.delivered')}</td>
                         <td className="py-1 text-end font-bold" dir="ltr">
                           {toDecimalString(transaction.toAmount, 2)} {transaction.toCurrency}
                         </td>

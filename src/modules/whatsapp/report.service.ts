@@ -182,7 +182,11 @@ export async function tellerDay(teller: TellerCandidate): Promise<TellerDay> {
         // crossed the counter, so the totals leave it out. The lists still say it.
         received:
           group.kind === 'REMITTANCE_IN' || group.kind === 'PAYPAL_IN' ? [] : group.received,
-        paid: group.kind === 'REMITTANCE_OUT' || group.kind === 'PAYPAL_OUT' ? [] : group.paid,
+        // Credited to the gold section, not counted out: the till never paid it.
+        paid:
+          group.kind === 'REMITTANCE_OUT' || group.kind === 'PAYPAL_OUT' || group.kind === 'USDT_GOLD'
+            ? []
+            : group.paid,
         receivedBank: sumAmounts(
           standing(group.entries).map((entry) => ({
             currency: entry.fromCurrency,
@@ -216,6 +220,7 @@ const REPORT_ORDER = [
   'BUY',
   'SELL',
   'USDT_RECEIVE',
+  'USDT_GOLD',
   'USDT_SEND',
   'WALLET_TOPUP',
   'REMITTANCE_OUT',

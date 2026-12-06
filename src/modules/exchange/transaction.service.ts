@@ -175,7 +175,7 @@ export async function record(
    */
   const balances = balancesFor(input.type);
   const split = (side: BalanceSide, total: bigint, given: { cash: bigint; broker: bigint } | undefined) => {
-    if (side === 'CORRESPONDENT' || side === 'PAYPAL' || side === 'NONE') {
+    if (side === 'CORRESPONDENT' || side === 'PAYPAL' || side === 'GOLD' || side === 'NONE') {
       return { cash: 0n, broker: 0n };
     }
     if (side === 'CASH') return { cash: total, broker: 0n };
@@ -579,7 +579,7 @@ export async function reverse(
       original.fromAmount,
     );
     const wasPayout =
-      mirrored.payout === 'NONE'
+      mirrored.payout === 'NONE' || mirrored.payout === 'GOLD'
         ? { cash: 0n, broker: 0n }
         : divided(original.payoutCashAmount, original.payoutBankAmount, original.toAmount);
 

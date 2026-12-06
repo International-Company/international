@@ -161,7 +161,8 @@ export type CountKind =
   | 'REMITTANCE_OUT'
   | 'REMITTANCE_IN'
   | 'PAYPAL_OUT'
-  | 'PAYPAL_IN';
+  | 'PAYPAL_IN'
+  | 'USDT_GOLD';
 
 export const KIND_WORDS: Record<CountKind, string> = {
   BUY: 'شراء (صرافة)',
@@ -173,6 +174,7 @@ export const KIND_WORDS: Record<CountKind, string> = {
   REMITTANCE_IN: 'حوالات واردة',
   PAYPAL_OUT: 'باي بال صادرة',
   PAYPAL_IN: 'باي بال واردة',
+  USDT_GOLD: 'استلام يواس لقسم الذهب',
 };
 
 /** The heading of each kind's own list of deals. */
@@ -186,6 +188,7 @@ export const MOVE_WORDS: Record<CountKind, string> = {
   REMITTANCE_IN: 'الحوالات الواردة',
   PAYPAL_OUT: 'حوالات باي بال الصادرة',
   PAYPAL_IN: 'حوالات باي بال الواردة',
+  USDT_GOLD: 'استلام يواس لقسم الذهب (اعتماد)',
 };
 
 /** Said in place of a correspondent's price still to be written. */
@@ -236,6 +239,7 @@ export function moveOf(
   const to = { currency: deal.toCurrency, amount: deal.toAmount };
   const goodsFirst = kind === 'BUY' ||
     kind === 'USDT_RECEIVE' ||
+    kind === 'USDT_GOLD' ||
     kind === 'REMITTANCE_OUT' ||
     kind === 'PAYPAL_OUT';
   const goods = goodsFirst ? from : to;

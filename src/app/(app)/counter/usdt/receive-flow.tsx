@@ -182,6 +182,9 @@ export function ReceiveFlow({
   const [nameLeft, setNameLeft] = useState(false);
   const [quote, setQuote] = useState<Priced | null>(null);
   const [mode, setMode] = useState<Mode>('CASH');
+  /** A gold customer paying with USDT: the worth credited to the gold section, not counted out. */
+  const [gold, setGold] = useState(false);
+  const forGold = gold && mode === 'CASH';
   /** For a split: what goes by transfer, in the money paid out. The rest is notes. */
   const [bankPayout, setBankPayout] = useState('');
   /**
@@ -459,6 +462,7 @@ export function ReceiveFlow({
       setCustomer(null);
       setSavedPayouts([]);
       setMode('CASH');
+      setGold(false);
       setPayoutAccount('');
       toast.success(t('receive.markedShared'));
     } catch (caught) {
@@ -670,6 +674,9 @@ export function ReceiveFlow({
   const accountToUse =
     payoutAccount.trim() || customer?.phone?.trim() || counterpartyPhone.trim();
 
+  // Whose gold it pays for: a customer chosen, or a name.
+  const missingForGold = forGold && !customer && !counterpartyName.trim();
+
   const missingForTransfer =
     transferring &&
     (!accountToUse ||
@@ -679,11 +686,11 @@ export function ReceiveFlow({
   const adjustOpen =
     adjusting || Boolean(priceCash || priceBroker || payoutEdit || editBank || editCash);
   const showCustomer =
-    customerAsked || transferring || Boolean(customer) || Boolean(counterpartyName.trim());
+    customerAsked || transferring || forGold || Boolean(customer) || Boolean(counterpartyName.trim());
   // Half a name would be recorded and sent to the group as it stands.
   const nameIncomplete =
     !customer && Boolean(counterpartyName.trim()) && !isFullName(counterpartyName);
-  const ready = payout !== null && !missingForTransfer && !editRefused && !nameIncomplete;
+  const ready = payout !== null && !missingForTransfer && !missingForGold && !editRefused && !nameIncomplete;
 
   /*
    * A deal with nothing left to ask is one key away: the teller looks, and presses
@@ -745,6 +752,7 @@ export function ReceiveFlow({
           counterpartyName: customer ? null : counterpartyName.trim() || null,
           counterpartyPhone: customer ? null : counterpartyPhone.trim() || null,
           saveCustomer: !customer && saveCustomer,
+          gold: forGold,
           tellCustomer,
         },
       );
@@ -1445,6 +1453,42 @@ export function ReceiveFlow({
                 transfer without it, so this is the convenient way to answer,
                 not the only one trusted.
               */}
+              {/*
+                A gold customer paying with USDT: the same price as notes, and
+                what it comes to is credited to the gold section instead of
+                being counted out of the till.
+              */}
+              {mode === 'CASH' && (
+                <button
+                  type="button"
+                  onClick={() => setGold((on) => !on)}
+                  aria-pressed={gold}
+                  className={cn(
+                    'mt-2 flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start ring-1 transition-colors',
+                    gold
+                      ? 'bg-warning-subtle ring-warning text-warning-text'
+                      : 'bg-surface-sunken ring-transparent text-content-secondary hover:text-content',
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">{t('receive.gold')}</span>
+                    <span className="block text-[11px] opacity-80">{t('receive.goldHint')}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      'flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
+                      gold ? 'bg-warning' : 'bg-border',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'size-4 rounded-full bg-white shadow transition-transform',
+                        gold ? 'translate-x-4 rtl:-translate-x-4' : '',
+                      )}
+                    />
+                  </span>
+                </button>
+              )}
               {mode !== 'CASH' && transferChannels.length > 0 && (
                 <label className="mt-2 block">
                   <span className="text-xs text-content-tertiary">{t('machine.transferTo')}</span>
@@ -1634,7 +1678,7 @@ export function ReceiveFlow({
             )}
 
             <div className="flex items-center justify-between rounded-xl bg-primary-subtle px-3 py-2">
-              <span className="text-sm text-content-secondary">{t('arrivals.payout')}</span>
+              <span className="text-sm text-content-secondary">{forGold ? t('receive.goldCredited') : t('arrivals.payout')}</span>
               {finalPayout === null ? (
                 quote ? (
                   <span className="text-lg font-bold text-content-tertiary">—</span>

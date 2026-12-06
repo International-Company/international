@@ -425,7 +425,7 @@ export async function shareable(
           : `Received ${wholeAmount(transaction.fromAmount)} ${units.get(transaction.toCurrency)} in cash`
         : null,
     kindDetail:
-      transaction.type === 'USDT_RECEIVE'
+      transaction.type === 'USDT_RECEIVE' || transaction.type === 'USDT_GOLD'
         ? [
             `${toDecimalString(transaction.fromAmount, 2).replace(/\.00$/, '')} USDT`,
             transaction.mergedParts ? `(${transaction.mergedParts})` : null,
@@ -466,6 +466,7 @@ const DETAILED_KIND: Record<string, { ar: string; en: string }> = {
   EXCHANGE: { ar: 'تصريف عملة', en: 'Currency Exchange' },
   WALLET_CASHOUT: { ar: 'سحب من محفظة', en: 'Wallet Cash-out' },
   USDT_RECEIVE: { ar: 'استلام USDT', en: 'USDT Received' },
+  USDT_GOLD: { ar: 'اعتماد لقسم الذهب — استلام USDT مقابل شراء ذهب', en: 'USDT for gold — credited to the gold section' },
 };
 
 const STATUS_WORDS: Record<string, { ar: string; en: string }> = {
@@ -546,7 +547,19 @@ function detailedDeal(transaction: ShareRow, locale: Locale, company: string): s
         ? line('بنكي', 'By transfer', money(bank, transaction.toCurrency))
         : null,
       bank > 0n && cash > 0n ? line('نقدي', 'In cash', money(cash, transaction.toCurrency)) : null,
-      bank === 0n ? line('التسليم', 'Paid', ar ? 'نقدي' : 'In cash') : null,
+      bank === 0n
+        ? line(
+            'التسليم',
+            'Paid',
+            transaction.type === 'USDT_GOLD'
+              ? ar
+                ? 'اعتماد لحساب قسم الذهب'
+                : 'Credited to the gold section'
+              : ar
+                ? 'نقدي'
+                : 'In cash',
+          )
+        : null,
     ),
     block(
       line('التاريخ', 'Date', when),

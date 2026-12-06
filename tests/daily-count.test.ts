@@ -127,6 +127,7 @@ describe('the daily count', () => {
         'REMITTANCE_IN',
         'PAYPAL_OUT',
         'PAYPAL_IN',
+        'USDT_GOLD',
       ],
     );
     assert.equal(by.USDT_RECEIVE?.count, 2);

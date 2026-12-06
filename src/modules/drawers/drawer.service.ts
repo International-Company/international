@@ -142,6 +142,7 @@ function describe(currency: string, kind: DrawerKind): string {
   if (kind === 'PAYPAL') return `The ${currency} PayPal balance`;
   if (kind === 'EWALLET') return `The ${currency} e-wallet`;
   if (kind === 'WALLET_DUE') return `The ${currency} wallet dues`;
+  if (kind === 'GOLD') return `The ${currency} gold section account`;
   return `The ${currency} drawer`;
 }
 

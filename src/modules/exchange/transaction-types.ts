@@ -30,6 +30,7 @@ export const TRANSACTION_TYPES = [
   'REMITTANCE_IN',
   'PAYPAL_OUT',
   'PAYPAL_IN',
+  'USDT_GOLD',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
@@ -96,6 +97,7 @@ export const TRANSACTION_TYPE_META: Record<TransactionType, TransactionTypeMeta>
   USDT_RECEIVE: { type: 'USDT_RECEIVE', nameEn: 'USDT Received', nameAr: 'استلام USDT' },
   USDT_SEND: { type: 'USDT_SEND', nameEn: 'USDT Sent', nameAr: 'سحب USDT' },
   USDT_SALE: { type: 'USDT_SALE', nameEn: 'USDT Sold', nameAr: 'بيع USDT' },
+  USDT_GOLD: { type: 'USDT_GOLD', nameEn: 'USDT for the gold section', nameAr: 'استلام USDT لقسم الذهب' },
 };
 
 /**
@@ -115,7 +117,7 @@ export const TRANSACTION_TYPE_META: Record<TransactionType, TransactionTypeMeta>
  * the broker — the branch pays out that way on the machine, and takes money in
  * that way when a customer buys USDT.
  */
-export type BalanceSide = 'CASH' | 'CORRESPONDENT' | 'PAYPAL' | 'NONE' | null;
+export type BalanceSide = 'CASH' | 'CORRESPONDENT' | 'PAYPAL' | 'GOLD' | 'NONE' | null;
 
 export function balancesFor(type: TransactionType): {
   intake: BalanceSide;
@@ -138,6 +140,12 @@ export function balancesFor(type: TransactionType): {
    */
   if (type === 'USDT_SALE') return { intake: null, payout: 'NONE' };
   /*
+   * USDT a gold customer pays with: the coins come in as on any receipt, and
+   * what they are worth is credited to the gold section's account rather than
+   * counted out of the till. The office owes the section that much.
+   */
+  if (type === 'USDT_GOLD') return { intake: 'CASH', payout: 'GOLD' };
+  /*
    * The machine's work goes through either balance on either side: a customer
    * can pay by transfer and take notes, and a wallet cash-out comes in by
    * transfer and goes out in cash while a top-up does the reverse. The legs on
@@ -156,7 +164,7 @@ export function balancesFor(type: TransactionType): {
 export const CATEGORIES = {
   EXCHANGE: ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP'],
   REMITTANCE: ['REMITTANCE_OUT', 'REMITTANCE_IN', 'PAYPAL_OUT', 'PAYPAL_IN'],
-  USDT: ['USDT_RECEIVE', 'USDT_SEND', 'USDT_SALE'],
+  USDT: ['USDT_RECEIVE', 'USDT_SEND', 'USDT_SALE', 'USDT_GOLD'],
 } as const satisfies Record<string, readonly TransactionType[]>;
 
 export type Category = keyof typeof CATEGORIES;

@@ -187,6 +187,7 @@ const KIND_LABEL: Record<string, string> = {
   WALLET_CASHOUT: 'صرافة',
   WALLET_TOPUP: 'إيداع في محفظة',
   USDT_RECEIVE: 'استلام يواس',
+  USDT_GOLD: 'استلام يواس لقسم الذهب',
   USDT_SEND: 'سحب يواس',
   USDT_SALE: 'بيع يواس',
   REMITTANCE_OUT: 'حوالة صادرة',

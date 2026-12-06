@@ -29,7 +29,8 @@ export type CountKind =
   | 'REMITTANCE_OUT'
   | 'REMITTANCE_IN'
   | 'PAYPAL_OUT'
-  | 'PAYPAL_IN';
+  | 'PAYPAL_IN'
+  | 'USDT_GOLD';
 
 export const COUNT_KINDS: CountKind[] = [
   'USDT_RECEIVE',
@@ -41,6 +42,7 @@ export const COUNT_KINDS: CountKind[] = [
   'REMITTANCE_IN',
   'PAYPAL_OUT',
   'PAYPAL_IN',
+  'USDT_GOLD',
 ];
 
 /** Written down by a note alone, so the note stands in for a name in the lists. */
@@ -92,6 +94,7 @@ export interface DailyCount {
 export function kindOf(type: string, fromCurrency: string): CountKind | null {
   if (
     type === 'USDT_RECEIVE' ||
+    type === 'USDT_GOLD' ||
     type === 'USDT_SEND' ||
     type === 'WALLET_TOPUP' ||
     type === 'REMITTANCE_OUT' ||
@@ -129,6 +132,7 @@ export async function dailyCount(
         in: [
           'EXCHANGE',
           'USDT_RECEIVE',
+          'USDT_GOLD',
           'USDT_SEND',
           'USDT_SALE',
           'WALLET_TOPUP',
