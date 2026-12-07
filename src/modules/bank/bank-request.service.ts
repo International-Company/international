@@ -8,7 +8,9 @@ import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
 import { answerInGroup, reactOn } from '@/modules/whatsapp/whatsapp.service';
-import { RECEIPT_MARK, SENT_MARK } from '@/modules/whatsapp/sent-words';
+import { DISMISSED_MARK, RECEIPT_MARK, SENT_MARK } from '@/modules/whatsapp/sent-words';
+import * as settings from '@/modules/settings/settings.service';
+import { isLinked } from '@/modules/whatsapp/whatsapp.service';
 import { pickReceipts, renderWords, sumWords } from './sent-reply';
 import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
@@ -178,6 +180,11 @@ export async function addByHand(
           status: existing.status === 'DISMISSED' ? 'PENDING' : existing.status,
           ...(existing.status === 'DISMISSED' ? { dismissedAt: null, dismissedByName: null } : {}),
         },
+      })
+      .then((updated) => {
+        // Back on the list: the ❌ put on it when it was taken off comes off.
+        if (existing.status === 'DISMISSED') markGroupMessage(updated, '');
+        return updated;
       })
     : await prisma.bankRequest.create({
         data: {
@@ -431,7 +438,36 @@ export async function dismiss(id: string, actor: Actor) {
   if (dismissed.count === 0) {
     throw errors.conflict('This request was already sent', 'errors.notPendingTransfer');
   }
+  // The group sees it was put aside: ❌ on its message, unless another transfer in that message still stands.
+  markGroupMessage(row, DISMISSED_MARK);
   return { id };
+}
+
+/**
+ * A mark on a request's message in its group — ❌ when taken off the list, none
+ * when put back — as the office keeps marks («بوت المجموعات»). Only when every
+ * transfer asked in that message is off the list, so a message of several,
+ * one of them still waiting or sent, keeps its own mark. In the background:
+ * the desk never waits on WhatsApp, and a failure only leaves the mark unset.
+ */
+function markGroupMessage(row: { chat: string; waId: string; senderJid: string | null }, emoji: string): void {
+  void (async () => {
+    if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+    if (!(await sentReply()).marks) return;
+    const message = messageIdOf(row.waId);
+    if (emoji) {
+      const standing = await prisma.bankRequest.count({
+        where: {
+          chat: row.chat,
+          OR: [{ waId: message }, { waId: { startsWith: `${message}~` } }],
+          status: { not: 'DISMISSED' },
+        },
+      });
+      if (standing > 0) return;
+    }
+    const own = await prisma.groupMessage.findFirst({ where: { chat: row.chat, waId: message }, select: { fromMe: true } });
+    await reactOn(row.chat, { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid }, emoji);
+  })().catch((error) => log.warn('Could not mark a request in its group', { error }));
 }
 
 /** A request's receipt, to the desk. */
