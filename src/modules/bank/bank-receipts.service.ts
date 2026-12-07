@@ -9,7 +9,7 @@ import type { Actor } from '@/modules/exchange/transaction.service';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
 import * as settings from '@/modules/settings/settings.service';
 import { answerInGroup, isLinked, reactOn, reactTo, sendImage, sendText, sentStub } from '@/modules/whatsapp/whatsapp.service';
-import { partWords, RECEIPT_MARK, SENT_MARK, sentWords } from '@/modules/whatsapp/sent-words';
+import { partWords, sentWords } from '@/modules/whatsapp/sent-words';
 
 const log = createLogger('bank:receipts');
 
@@ -190,7 +190,7 @@ export function tellCopies(kind: ReceiptKind, id: string, receiptId: string, fil
   void (async () => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
     const { sentReply } = await import('./sent-reply.service');
-    const { forwardFor, renderWords, sumWords } = await import('./sent-reply');
+    const { forwardFor, renderWords, sentEmoji, sumWords } = await import('./sent-reply');
     const reply = await sentReply();
     // Each group as the office set it: its own way, or the one for every group.
     const copies = (await forwardedCopies(kind, id)).filter((copy) => {
@@ -205,6 +205,8 @@ export function tellCopies(kind: ReceiptKind, id: string, receiptId: string, fil
     const amount = target ? sumWords(target.total, target.currency) : null;
     for (const copy of copies) {
       const forward = forwardFor(reply, copy.chat);
+      // The sent mark as chosen for this group.
+      const done = sentEmoji(reply, copy.chat);
       // A part is said as a part; the whole in the words set for this group.
       const caption = part ? partWords(account) : renderWords(forward.words, { account, amount });
       try {
@@ -213,16 +215,16 @@ export function tellCopies(kind: ReceiptKind, id: string, receiptId: string, fil
             if (forward.withReceipt) await sendImage(copy.chat, file.bytes, caption, sentStub(copy.chat, copy.waId), file.mimeType);
             else await sendText(copy.chat, caption, sentStub(copy.chat, copy.waId));
           }
-          if (forward.marks) await reactTo(copy.chat, copy.waId, SENT_MARK).catch(() => undefined);
+          if (forward.marks) await reactTo(copy.chat, copy.waId, done).catch(() => undefined);
         } else if (forward.reply) {
           await answerInGroup(
             copy.chat,
             { id: copy.waId, author: copy.author, text: copy.text },
             forward.withReceipt ? { image: file.bytes, mimetype: file.mimeType, caption } : { text: caption },
-            forward.marks ? SENT_MARK : undefined,
+            forward.marks ? done : undefined,
           );
         } else if (forward.marks) {
-          await reactOn(copy.chat, { id: copy.waId, fromMe: false, author: copy.author }, SENT_MARK).catch(() => undefined);
+          await reactOn(copy.chat, { id: copy.waId, fromMe: false, author: copy.author }, done).catch(() => undefined);
         }
       } catch (error) {
         log.warn('Could not answer a forwarded copy with its receipt', { kind, error });
@@ -293,13 +295,17 @@ async function forwardedCopies(kind: ReceiptKind, id: string) {
 export function markReceipted(kind: ReceiptKind, id: string): void {
   void (async () => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+    // 👍 as the office set it for each group; none when it keeps no marks there.
+    const reply = await (await import('./sent-reply.service')).sentReply();
+    const { markFor } = await import('./sent-reply');
     if (kind === 'request') {
       const row = await prisma.bankRequest.findUnique({ where: { id }, select: { chat: true, waId: true, senderJid: true } });
       if (!row) return;
       // A request may be one of several in its message: the mark goes on the message.
       const message = messageIdOf(row.waId);
       const own = await prisma.groupMessage.findFirst({ where: { chat: row.chat, waId: message }, select: { fromMe: true } });
-      await reactOn(row.chat, { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid }, RECEIPT_MARK);
+      const mark = markFor(reply, 'receipt', row.chat);
+      if (mark) await reactOn(row.chat, { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid }, mark);
       return;
     }
     const marks: [string | null, string | null][] = [];
@@ -316,7 +322,8 @@ export function markReceipted(kind: ReceiptKind, id: string): void {
       marks.push([row.bankChat, row.bankMessageId]);
     }
     for (const [chat, messageId] of marks) {
-      if (chat && messageId) await reactTo(chat, messageId, RECEIPT_MARK).catch(() => undefined);
+      const mark = chat ? markFor(reply, 'receipt', chat) : null;
+      if (chat && messageId && mark) await reactTo(chat, messageId, mark).catch(() => undefined);
     }
   })().catch((error) => log.warn('Could not mark a transfer’s message with its receipt', { kind, error }));
 }

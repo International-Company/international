@@ -2,7 +2,8 @@ import 'server-only';
 import { dealAccount, DEAL_ACCOUNT_SELECT } from '@/modules/bank/deal-account';
 import { prisma } from '@/core/db/prisma';
 import { on } from '@/core/events/bus';
-import { RECEIPT_MARK, SENT_MARK, sentWords } from './sent-words';
+import { SENT_MARK, sentWords } from './sent-words';
+import { markFor, type MarkEvent } from '@/modules/bank/sent-reply';
 import { receiptFiles } from '@/modules/bank/bank-receipts.service';
 import { toDecimalString } from '@/core/money/money';
 import { createBotLogger } from '@/modules/whatsapp/bot-issues';
@@ -496,7 +497,7 @@ export function composeCopyCancelled(deal: {
 
 /** The ❌ on the messages a cancelled deal went out as. */
 function markCancelled(deal: MarkedDeal): Promise<void> {
-  return markMessages(deal, CANCELLED_MARK);
+  return markMessages(deal, 'cancelled');
 }
 
 interface MarkedDeal {
@@ -507,15 +508,23 @@ interface MarkedDeal {
   copyMessageId: string | null;
 }
 
-/** A reaction on the messages a deal went out as. One failing does not stop the other. */
-async function markMessages(deal: MarkedDeal, emoji: string): Promise<void> {
+/**
+ * A reaction on the messages a deal went out as, each as the office set marks
+ * for its group («بوت المجموعات»); none where that mark is turned off. One
+ * failing does not stop the other.
+ */
+async function markMessages(deal: MarkedDeal, event: MarkEvent | { emoji: string }): Promise<void> {
   if (!isLinked()) return;
+  // A mark the office sets (an event), or one put as it is (🤳 edited, '' taken off).
+  const reply = typeof event === 'string' ? await (await import('@/modules/bank/sent-reply.service')).sentReply() : null;
   const marks = [
     [deal.announcedChat, deal.announcedMessageId],
     [deal.copyChat, deal.copyMessageId],
   ] as const;
   for (const [chat, messageId] of marks) {
     if (!chat || !messageId) continue;
+    const emoji = typeof event === 'string' ? markFor(reply!, event, chat) : event.emoji;
+    if (emoji === null) continue;
     await reactTo(chat, messageId, emoji).catch((error) =>
       log.warn('Could not mark a deal’s message', { reference: deal.reference, emoji, error }),
     );
@@ -886,7 +895,7 @@ export function registerWhatsappSubscribers(): void {
     });
     if (!deal) return;
     // A cancelled deal keeps its ❌; any other is marked as changed, whatever changed.
-    if (deal.status !== 'REVERSED') await markMessages(deal, EDITED_MARK);
+    if (deal.status !== 'REVERSED') await markMessages(deal, { emoji: EDITED_MARK });
     if (!told || !(await settings.getBoolean('whatsapp.editMessages'))) return;
     await reannounceEdited(transactionId, deal, {
       load: (id) => shareable(id, 'ar').catch(() => null),
@@ -931,7 +940,7 @@ export function registerWhatsappSubscribers(): void {
     const chat = deal.copyChat ?? deal.announcedChat;
     const messageId = deal.copyChat ? deal.copyMessageId : deal.announcedMessageId;
     if (!chat || !messageId) {
-      if (reply.marks) await markMessages(deal, (await receiptFiles('deal', transactionId)).length ? RECEIPT_MARK : SENT_MARK);
+      await markMessages(deal, (await receiptFiles('deal', transactionId)).length ? 'receipt' : 'sent');
       return;
     }
     /*
@@ -944,7 +953,7 @@ export function registerWhatsappSubscribers(): void {
       : null;
     const all = given ? [{ bytes: Buffer.from(given.data), mimeType: given.mimeType }] : await receiptFiles('deal', transactionId);
     // Sent with its receipt: 👍; sent with none yet: ✅, turned 👍 when one comes.
-    if (reply.marks) await markMessages(deal, all.length ? RECEIPT_MARK : SENT_MARK);
+    await markMessages(deal, all.length ? 'receipt' : 'sent');
     if (!reply.reply) return;
     // The receipts the office chose to go under the words.
     const files = pickReceipts(all, reply.receipts);
@@ -967,7 +976,7 @@ export function registerWhatsappSubscribers(): void {
       where: { id: transactionId },
       select: { reference: true, announcedChat: true, announcedMessageId: true, copyChat: true, copyMessageId: true },
     });
-    if (deal) await markMessages(deal, '');
+    if (deal) await markMessages(deal, { emoji: '' });
   });
 
   /*
@@ -990,7 +999,7 @@ export function registerWhatsappSubscribers(): void {
       },
     });
     if (!deal || deal.status === 'REVERSED') return;
-    await markMessages(deal, EDITED_MARK);
+    await markMessages(deal, { emoji: EDITED_MARK });
     if (!deal.announcedChat || !deal.announcedMessageId) return;
     const note = await intakeNote(transactionId);
     if (!note) return;

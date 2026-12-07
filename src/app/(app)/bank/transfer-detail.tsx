@@ -175,6 +175,9 @@ export function TransferDetail({
   const [unforwardBusy, setUnforwardBusy] = useState(false);
   /** Sent by mistake, being put back to waiting; or its receipt being replaced. */
   const [reopening, setReopening] = useState(false);
+  /** Taking a group's request off the list: asked first, with a reason the bot may say. */
+  const [dismissing, setDismissing] = useState<string | null>(null);
+  const [dismissBusy, setDismissBusy] = useState(false);
   const [correcting, setCorrecting] = useState<'reopen' | 'receipt' | null>(null);
   const receiptPicker = useRef<HTMLInputElement>(null);
   const key = line ? keyOf(line) : null;
@@ -1240,15 +1243,7 @@ export function TransferDetail({
               pending && (
                 <button
                   type="button"
-                  onClick={() => {
-                    void api
-                      .delete(`/api/bank/requests/${detail.id}`)
-                      .then(() => {
-                        toast.success(t('bank.dismissed'));
-                        onChanged?.();
-                      })
-                      .catch(() => toast.error(t('errors.title'), t('errors.generic')));
-                  }}
+                  onClick={() => setDismissing('')}
                   title={t('bank.dismiss')}
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] px-3 text-sm font-medium text-danger-text ring-1 ring-border-subtle hover:bg-danger-subtle"
                 >
@@ -1281,6 +1276,41 @@ export function TransferDetail({
         tone="danger"
         loading={correcting === 'reopen'}
       />
+      <ConfirmDialog
+        open={dismissing !== null}
+        onClose={() => setDismissing(null)}
+        onConfirm={() => {
+          if (!detail) return;
+          setDismissBusy(true);
+          const reason = dismissing?.trim();
+          void api
+            .delete(`/api/bank/requests/${detail.id}${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`)
+            .then(() => {
+              toast.success(t('bank.dismissed'));
+              setDismissing(null);
+              onChanged?.();
+            })
+            .catch(() => toast.error(t('errors.title'), t('errors.generic')))
+            .finally(() => setDismissBusy(false));
+        }}
+        title={t('bank.dismissTitle')}
+        message={t('bank.dismissHint')}
+        confirmLabel={t('bank.dismiss')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        loading={dismissBusy}
+      >
+        <label className="mt-3 block space-y-1 text-sm">
+          <span className="font-semibold text-content">{t('bank.dismissReason')}</span>
+          <input
+            value={dismissing ?? ''}
+            maxLength={300}
+            onChange={(event) => setDismissing(event.target.value)}
+            placeholder={t('bank.dismissReasonHint')}
+            className="h-10 w-full rounded-lg bg-surface-sunken px-3 text-sm ring-1 ring-border-subtle focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+        </label>
+      </ConfirmDialog>
       <ConfirmDialog
         open={unforwarding}
         onClose={() => setUnforwarding(false)}

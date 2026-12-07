@@ -24,6 +24,10 @@ const bodySchema = z.object({
   forwardGroups: z
     .record(z.string().max(120), z.object({ reply: z.boolean(), withReceipt: z.boolean(), words, marks: z.boolean() }))
     .default({}),
+  /** The marks, the words under a request taken off, and groups of their own: each checked as it is read. */
+  markSet: z.record(z.string(), z.unknown()).optional(),
+  dismissReply: z.object({ on: z.boolean(), words }).optional(),
+  groupWays: z.record(z.string().max(120), z.record(z.string(), z.unknown())).optional(),
 });
 
 /** Set from the bank page. */

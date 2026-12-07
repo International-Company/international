@@ -8,10 +8,9 @@ import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
 import { answerInGroup, reactOn } from '@/modules/whatsapp/whatsapp.service';
-import { DISMISSED_MARK, RECEIPT_MARK, SENT_MARK } from '@/modules/whatsapp/sent-words';
 import * as settings from '@/modules/settings/settings.service';
 import { isLinked } from '@/modules/whatsapp/whatsapp.service';
-import { pickReceipts, renderWords, sumWords } from './sent-reply';
+import { markFor, pickReceipts, renderDismiss, renderWords, sumWords, wayFor } from './sent-reply';
 import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
@@ -183,7 +182,7 @@ export async function addByHand(
       })
       .then((updated) => {
         // Back on the list: the ❌ put on it when it was taken off comes off.
-        if (existing.status === 'DISMISSED') markGroupMessage(updated, '');
+        if (existing.status === 'DISMISSED') markGroupMessage(updated, null);
         return updated;
       })
     : await prisma.bankRequest.create({
@@ -355,19 +354,21 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     const all = await receiptFiles('request', id);
     const files = pickReceipts(all, reply.receipts);
     const words = renderWords(reply.words, { account: row.account, amount: sumWords(row.amount, row.currency) });
+    // The mark as the office set it, for this group: with a receipt 👍, without one ✅.
+    const mark = markFor(reply, all.length ? 'receipt' : 'sent', row.chat);
     if (!reply.reply) {
       // No answer, but the mark all the same when the office keeps marks.
-      if (reply.marks) {
-        await reactOn(row.chat, { id: messageIdOf(row.waId), fromMe: false, author: row.senderJid }, all.length ? RECEIPT_MARK : SENT_MARK);
+      if (mark) {
+        await reactOn(row.chat, { id: messageIdOf(row.waId), fromMe: false, author: row.senderJid }, mark);
       }
     } else {
-      if (files.length === 0) await answerInGroup(row.chat, quote, { text: words }, reply.marks ? (all.length ? RECEIPT_MARK : SENT_MARK) : undefined);
+      if (files.length === 0) await answerInGroup(row.chat, quote, { text: words }, mark ?? undefined);
       for (const [index, file] of files.entries()) {
         await answerInGroup(
           row.chat,
           quote,
           { image: file.bytes, mimetype: file.mimeType, caption: index === 0 ? words : '' },
-          index === 0 && reply.marks ? RECEIPT_MARK : undefined,
+          index === 0 ? (markFor(reply, 'receipt', row.chat) ?? undefined) : undefined,
         );
       }
     }
@@ -416,7 +417,7 @@ export async function editRequest(
 }
 
 /** Not the desk's: taken off the list, the group told nothing. */
-export async function dismiss(id: string, actor: Actor) {
+export async function dismiss(id: string, actor: Actor, reason?: string | null) {
   requireDesk(actor);
   const row = await prisma.bankRequest.findUnique({ where: { id } });
   if (!row) throw errors.notFound('BankRequest', id);
@@ -439,34 +440,54 @@ export async function dismiss(id: string, actor: Actor) {
     throw errors.conflict('This request was already sent', 'errors.notPendingTransfer');
   }
   // The group sees it was put aside: ❌ on its message, unless another transfer in that message still stands.
-  markGroupMessage(row, DISMISSED_MARK);
+  markGroupMessage(row, { reason: reason?.trim().slice(0, 300) || null });
   return { id };
 }
 
 /**
- * A mark on a request's message in its group — ❌ when taken off the list, none
- * when put back — as the office keeps marks («بوت المجموعات»). Only when every
- * transfer asked in that message is off the list, so a message of several,
- * one of them still waiting or sent, keeps its own mark. In the background:
- * the desk never waits on WhatsApp, and a failure only leaves the mark unset.
+ * A request taken off the list, told in its group as the office set it («بوت
+ * المجموعات»): the words under it, when turned on, and ❌ on its message — the
+ * mark only when every transfer asked in that message is off the list, so a
+ * message of several, one still waiting or sent, keeps its own. Put back on the
+ * list (null), the mark comes off. In the background: the desk never waits on
+ * WhatsApp, and a failure only leaves the group untold.
  */
-function markGroupMessage(row: { chat: string; waId: string; senderJid: string | null }, emoji: string): void {
+function markGroupMessage(
+  row: { chat: string; waId: string; senderJid: string | null; text?: string | null; account?: string; amount?: bigint; currency?: string },
+  dismissed: { reason: string | null } | null,
+): void {
   void (async () => {
     if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
-    if (!(await sentReply()).marks) return;
+    const reply = await sentReply();
     const message = messageIdOf(row.waId);
-    if (emoji) {
-      const standing = await prisma.bankRequest.count({
-        where: {
-          chat: row.chat,
-          OR: [{ waId: message }, { waId: { startsWith: `${message}~` } }],
-          status: { not: 'DISMISSED' },
-        },
-      });
-      if (standing > 0) return;
-    }
     const own = await prisma.groupMessage.findFirst({ where: { chat: row.chat, waId: message }, select: { fromMe: true } });
-    await reactOn(row.chat, { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid }, emoji);
+    const target = { id: message, fromMe: own?.fromMe ?? false, author: row.senderJid };
+    if (!dismissed) {
+      if (reply.marks) await reactOn(row.chat, target, '');
+      return;
+    }
+    const way = wayFor(reply, row.chat);
+    if (way.dismissReply.on) {
+      const words = renderDismiss(way.dismissReply.words, {
+        account: row.account ?? null,
+        amount: row.amount !== undefined ? sumWords(row.amount, row.currency ?? null) : null,
+        reason: dismissed.reason,
+      });
+      await answerInGroup(row.chat, { id: message, author: row.senderJid, text: row.text ?? '' }, { text: words }).catch((error) =>
+        log.warn('Could not answer a request taken off the list', { error }),
+      );
+    }
+    const mark = markFor(reply, 'dismissed', row.chat);
+    if (!mark) return;
+    const standing = await prisma.bankRequest.count({
+      where: {
+        chat: row.chat,
+        OR: [{ waId: message }, { waId: { startsWith: `${message}~` } }],
+        status: { not: 'DISMISSED' },
+      },
+    });
+    if (standing > 0) return;
+    await reactOn(row.chat, target, mark);
   })().catch((error) => log.warn('Could not mark a request in its group', { error }));
 }
 

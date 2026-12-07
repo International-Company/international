@@ -34,6 +34,7 @@ import {
 import { clearSession, databaseAuthState, hasSession } from './auth-state';
 import { quotedStanzaId, quotedWords } from './wa-quote';
 import { withReaction } from './reactions';
+import { inGroupLogged } from './bot-activity';
 
 /**
  * The office's WhatsApp numbers, linked the way WhatsApp Web is: the manager
@@ -1046,7 +1047,7 @@ export async function groups(): Promise<
 }
 
 /** Sends a picture, with a line under it, optionally as a reply. */
-export async function sendImage(
+async function sendImageRaw(
   jid: string,
   image: Buffer,
   caption: string,
@@ -1177,7 +1178,7 @@ export async function memberPhone(
 }
 
 /** Deletes for everyone a message one of the office's numbers wrote to a chat. */
-export async function deleteSent(jid: string, messageId: string): Promise<void> {
+async function deleteSentRaw(jid: string, messageId: string): Promise<void> {
   const sock = await socketFor(jid);
   await sock.sendMessage(jid, { delete: { remoteJid: jid, fromMe: true, id: messageId } });
 }
@@ -1382,7 +1383,7 @@ export async function replyPrivately(
  * Writes to a chat, optionally as a reply to a message already in it, and
  * hands back what was sent so a reply can be made to it in turn.
  */
-export async function sendText(
+async function sendTextRaw(
   jid: string,
   text: string,
   quoted?: WAMessage,
@@ -1399,7 +1400,7 @@ export async function sendText(
  * Writes a message passed on from another group. Never told of in turn, so two
  * groups passing to each other do not send it back and forth.
  */
-export async function sendPassedOn(jid: string, text: string): Promise<SentMessage> {
+async function sendPassedOnRaw(jid: string, text: string): Promise<SentMessage> {
   const sent = await (await socketFor(jid)).sendMessage(jid, { text });
   // Its echo from the phone is known already, and is not passed on either.
   if (sent?.key.id) {
@@ -1419,7 +1420,7 @@ export async function sendPassedOn(jid: string, text: string): Promise<SentMessa
 }
 
 /** A photo passed on from another group, by hand or by a rule: never passed on again. */
-export async function sendPassedOnImage(
+async function sendPassedOnImageRaw(
   jid: string,
   image: Buffer,
   mimetype: string,
@@ -1444,7 +1445,7 @@ export async function sendPassedOnImage(
 }
 
 /** Rewrites the words of a text message this office's number sent to a chat. */
-export async function editSent(jid: string, messageId: string, text: string): Promise<void> {
+async function editSentRaw(jid: string, messageId: string, text: string): Promise<void> {
   const sock = await socketFor(jid);
   await sock.sendMessage(jid, { text, edit: { remoteJid: jid, fromMe: true, id: messageId } });
 }
@@ -1458,7 +1459,7 @@ export function sentStub(jid: string, messageId: string): WAMessage {
 }
 
 /** Writes to a chat as a reply to a message this office's number sent there, known by its id. */
-export async function replyToSent(
+async function replyToSentRaw(
   jid: string,
   messageId: string,
   text: string,
@@ -1478,7 +1479,7 @@ export async function replyToSent(
  * Answers a message someone else wrote in a group, quoting it — with words, or
  * with a photo and words under it — and puts a reaction on it.
  */
-export async function answerInGroup(
+async function answerInGroupRaw(
   jid: string,
   quote: { id: string; author: string | null; text: string },
   content: { text: string } | { image: Buffer; mimetype: string; caption: string },
@@ -1515,7 +1516,7 @@ export async function answerInGroup(
  * Puts a reaction on any message of a group — the office's own or a member's,
  * who is named for WhatsApp to find it — or takes it off, with an empty emoji.
  */
-export async function reactOn(
+async function reactOnRaw(
   jid: string,
   message: { id: string; fromMe: boolean; author: string | null },
   emoji: string,
@@ -1535,9 +1536,59 @@ export async function reactOn(
 }
 
 /** Puts a reaction on a message this office's number sent to a chat. */
-export async function reactTo(jid: string, messageId: string, emoji: string): Promise<void> {
+async function reactToRaw(jid: string, messageId: string, emoji: string): Promise<void> {
   const sock = await socketFor(jid);
   await sock.sendMessage(jid, {
     react: { text: emoji, key: { remoteJid: jid, fromMe: true, id: messageId } },
   });
+}
+
+// ---------------------------------------------------------------------------
+// What the bot does in a group, each kept in its activity log
+// ---------------------------------------------------------------------------
+
+export function sendImage(jid: string, image: Buffer, caption: string, quoted?: WAMessage, mimetype = 'image/png'): Promise<SentMessage> {
+  return inGroupLogged(jid, 'IMAGE', caption ? `📷 ${caption}` : '📷', () => sendImageRaw(jid, image, caption, quoted, mimetype));
+}
+
+export function sendText(jid: string, text: string, quoted?: WAMessage): Promise<SentMessage> {
+  return inGroupLogged(jid, quoted ? 'REPLY' : 'TEXT', text, () => sendTextRaw(jid, text, quoted));
+}
+
+export function sendPassedOn(jid: string, text: string): Promise<SentMessage> {
+  return inGroupLogged(jid, 'PASSED', text, () => sendPassedOnRaw(jid, text));
+}
+
+export function sendPassedOnImage(jid: string, image: Buffer, mimetype: string, caption: string): Promise<SentMessage> {
+  return inGroupLogged(jid, 'PASSED_IMAGE', caption ? `📷 ${caption}` : '📷', () => sendPassedOnImageRaw(jid, image, mimetype, caption));
+}
+
+export function replyToSent(jid: string, messageId: string, text: string): Promise<SentMessage> {
+  return inGroupLogged(jid, 'REPLY', text, () => replyToSentRaw(jid, messageId, text));
+}
+
+export function answerInGroup(
+  jid: string,
+  quote: { id: string; author: string | null; text: string },
+  content: { text: string } | { image: Buffer; mimetype: string; caption: string },
+  reaction?: string,
+): Promise<SentMessage> {
+  const words = 'text' in content ? content.text : content.caption ? `📷 ${content.caption}` : '📷';
+  return inGroupLogged(jid, 'ANSWER', reaction ? `${reaction} · ${words}` : words, () => answerInGroupRaw(jid, quote, content, reaction));
+}
+
+export function reactOn(jid: string, message: { id: string; fromMe: boolean; author: string | null }, emoji: string): Promise<void> {
+  return inGroupLogged(jid, emoji ? 'REACT' : 'UNREACT', emoji, () => reactOnRaw(jid, message, emoji));
+}
+
+export function reactTo(jid: string, messageId: string, emoji: string): Promise<void> {
+  return inGroupLogged(jid, emoji ? 'REACT' : 'UNREACT', emoji, () => reactToRaw(jid, messageId, emoji));
+}
+
+export function deleteSent(jid: string, messageId: string): Promise<void> {
+  return inGroupLogged(jid, 'DELETE', '', () => deleteSentRaw(jid, messageId));
+}
+
+export function editSent(jid: string, messageId: string, text: string): Promise<void> {
+  return inGroupLogged(jid, 'EDIT', text, () => editSentRaw(jid, messageId, text));
 }

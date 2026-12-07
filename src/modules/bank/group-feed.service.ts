@@ -826,10 +826,15 @@ async function passOn(
   if (done.length === 0) {
     throw errors.precondition('WhatsApp did not take the message', 'errors.inboxSendFailed');
   }
-  // Marked in its own group as passed on, as a person would mark it: a red heart.
-  await reactOn(message.chat, { id: message.waId, fromMe: message.fromMe, author: message.senderJid }, '❤️').catch(
-    (error) => log.warn('Could not mark a forwarded message with a heart', { error }),
-  );
+  // Marked in its own group as passed on, as a person would mark it: a red heart — unless the office turned it off there.
+  const { sentReply } = await import('./sent-reply.service');
+  const { markFor } = await import('./sent-reply');
+  const heart = markFor(await sentReply(), 'forwarded', message.chat);
+  if (heart) {
+    await reactOn(message.chat, { id: message.waId, fromMe: message.fromMe, author: message.senderJid }, heart).catch(
+      (error) => log.warn('Could not mark a forwarded message with a heart', { error }),
+    );
+  }
   log.info('A group message was passed on by hand', { count: done.length });
   return { sent: done };
 }
@@ -890,8 +895,11 @@ export async function askForward(
   asked?: string | null,
 ): Promise<void> {
   // The office's words for it, unless these were written for this one.
-  const text = asked?.trim() || (await (await import('./sent-reply.service')).sentReply()).inquiry || INQUIRY;
+  const reply = await (await import('./sent-reply.service')).sentReply();
+  const text = asked?.trim() || reply.inquiry || INQUIRY;
   const chat = entry.targetChat;
+  // The mark asked with, as the office set it for this group; none when turned off there.
+  const asking = (await import('./sent-reply')).markFor(reply, 'inquired', chat);
   const waId = entry.targetWaId;
   if (!waId) throw errors.precondition('It was not passed on to any group', 'errors.notForwarded');
   // The office's own copy is answered as its own; one a person forwarded, quoting them.
@@ -899,9 +907,9 @@ export async function askForward(
   const ours = copy ? copy.fromMe : Boolean(entry.auto || entry.byUserId) && !entry.reactor;
   if (ours) {
     await replyToSent(chat, waId, text);
-    await reactOn(chat, { id: waId, fromMe: true, author: null }, '❓').catch(() => undefined);
+    if (asking) await reactOn(chat, { id: waId, fromMe: true, author: null }, asking).catch(() => undefined);
   } else {
-    await answerInGroup(chat, { id: waId, author: copy?.senderJid ?? null, text: copy?.text ?? '' }, { text }, '❓');
+    await answerInGroup(chat, { id: waId, author: copy?.senderJid ?? null, text: copy?.text ?? '' }, { text }, asking ?? undefined);
   }
   await prisma.groupForward.update({ where: { id: entry.id }, data: { inquiredAt: new Date(), inquiredBy: name } });
 }

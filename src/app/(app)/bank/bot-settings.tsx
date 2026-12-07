@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   BadgeCheck,
+  Ban,
   Bot,
+  History,
+  SmilePlus,
   CheckCheck,
   ChevronLeft,
   HelpCircle,
@@ -20,6 +23,7 @@ import { say } from '@/lib/failure';
 import { Button, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
+import { ActivityLog } from './bot-activity';
 
 type Receipts = 'all' | 'first' | 'none';
 
@@ -33,6 +37,61 @@ interface Settings {
   forward: Forward;
   /** Groups of their own way, by id. */
   forwardGroups: Record<string, Forward>;
+  markSet: MarkSet;
+  dismissReply: DismissReply;
+  /** Groups of their own marks and words for a request taken off, by id. */
+  groupWays: Record<string, GroupWay>;
+}
+
+interface Choosable {
+  on: boolean;
+  emoji: string;
+}
+
+interface MarkSet {
+  sent: Choosable;
+  receipt: boolean;
+  dismissed: Choosable;
+  forwarded: boolean;
+  inquired: Choosable;
+  cancelled: Choosable;
+}
+
+interface DismissReply {
+  on: boolean;
+  words: string;
+}
+
+interface GroupWay {
+  marks: MarkSet;
+  dismissReply: DismissReply;
+}
+
+/** The marks that may be chosen, each from its own list — never ❤️ or 👍, which the system reads back. */
+const CHOICES = {
+  sent: ['✅', '✔️', '☑️', '💯', '🆗', '🟢'],
+  dismissed: ['❌', '✖️', '🚫', '⛔', '🔴'],
+  inquired: ['❓', '❔', '⏳', '🔍', '⁉️'],
+  cancelled: ['❌', '✖️', '🚫', '⛔', '🔴'],
+} as const;
+
+const DEFAULT_MARKS: MarkSet = {
+  sent: { on: true, emoji: '✅' },
+  receipt: true,
+  dismissed: { on: true, emoji: '❌' },
+  forwarded: true,
+  inquired: { on: true, emoji: '❓' },
+  cancelled: { on: true, emoji: '❌' },
+};
+const DEFAULT_DISMISS: DismissReply = { on: false, words: '❌ لن يتم تنفيذ هذا الطلب\nالسبب: {السبب}' };
+
+/** Two settings the same, whatever order their keys came in. */
+function same(a: unknown, b: unknown): boolean {
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value as object).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]))
+      : value;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 }
 
 interface Forward {
@@ -56,7 +115,7 @@ interface ExecGroup {
   rule: WatchRule;
 }
 
-type SectionKey = 'request' | 'forward' | 'parts' | 'inquiry';
+type SectionKey = 'request' | 'forward' | 'marks' | 'dismiss' | 'parts' | 'inquiry' | 'activity';
 
 const DEFAULT_WORDS = '{الحساب}\n✅ تم التحويل';
 const DEFAULT_INQUIRY = '❓ استعلام: هل تم تنفيذ هذا التحويل؟';
@@ -69,6 +128,9 @@ const DEFAULTS: Settings = {
   inquiry: DEFAULT_INQUIRY,
   forward: { reply: true, withReceipt: true, words: DEFAULT_WORDS, marks: true },
   forwardGroups: {},
+  markSet: DEFAULT_MARKS,
+  dismissReply: DEFAULT_DISMISS,
+  groupWays: {},
 };
 
 /** The sample transfer every preview shows. */
@@ -86,8 +148,11 @@ function fill(template: string): string {
 const SECTIONS: { key: SectionKey; icon: typeof Bot; title: string; caption: string }[] = [
   { key: 'request', icon: Landmark, title: 'مجموعة الطلب', caption: 'الرد عند تنفيذ التحويل' },
   { key: 'forward', icon: Users, title: 'مجموعات التوجيه', caption: 'الرد عند وصول الإشعار' },
+  { key: 'marks', icon: SmilePlus, title: 'العلامات', caption: 'ما يضعه البوت على الرسائل' },
+  { key: 'dismiss', icon: Ban, title: 'الإزالة من القائمة', caption: 'الرد عند رفض الطلب' },
   { key: 'parts', icon: SplitSquareHorizontal, title: 'الدفعات', caption: 'التحويل على أجزاء' },
   { key: 'inquiry', icon: HelpCircle, title: 'الاستعلام', caption: 'سؤال «هل تم؟»' },
+  { key: 'activity', icon: History, title: 'سجل النشاط', caption: 'ما فعله البوت في القروبات' },
 ];
 
 /**
@@ -108,6 +173,9 @@ export function BotSettings() {
   /** The group whose way is being set: null for every group. */
   const [chosen, setChosen] = useState<string | null>(null);
   const [groupQuery, setGroupQuery] = useState('');
+  /** Every group the bot marks in — the followed ones and the executing ones — and the one whose marks are being set. */
+  const [followed, setFollowed] = useState<{ id: string; name: string }[]>([]);
+  const [wayChosen, setWayChosen] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -127,14 +195,23 @@ export function BotSettings() {
         setRules(Object.fromEntries(found.groups.map((group) => [group.id, group.rule])));
       })
       .catch(() => setGroups([]));
+    api
+      .get<{ groups: { id: string; name: string }[] }>('/api/bank/groups')
+      .then((found) => setFollowed(found.groups))
+      .catch(() => setFollowed([]));
   }, []);
 
   const rulesChanged = useMemo(
     () => groups.filter((group) => JSON.stringify(group.rule) !== JSON.stringify(rules[group.id])),
     [groups, rules],
   );
-  const changed = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft) || rulesChanged.length > 0, [saved, draft, rulesChanged]);
-  const custom = useMemo(() => draft !== null && JSON.stringify(draft) !== JSON.stringify(DEFAULTS), [draft]);
+  const changed = useMemo(() => !same(saved, draft) || rulesChanged.length > 0, [saved, draft, rulesChanged]);
+  const custom = useMemo(() => draft !== null && !same(draft, DEFAULTS), [draft]);
+  // The groups the marks may be set for, each once, the followed ones first.
+  const wayGroups = useMemo(() => {
+    const seen = new Set<string>();
+    return [...followed, ...groups.map(({ id, name }) => ({ id, name }))].filter((group) => !seen.has(group.id) && seen.add(group.id));
+  }, [followed, groups]);
 
   if (!draft) {
     return (
@@ -163,11 +240,43 @@ export function BotSettings() {
   const rule = chosen ? rules[chosen] ?? { askAfter: null, alertAfter: null, replyInGroup: false, paused: false } : null;
   const setRule = (patch: Partial<WatchRule>) => chosen && rule && setRules({ ...rules, [chosen]: { ...rule, ...patch } });
   const chosenGroup = groups.find((group) => group.id === chosen) ?? null;
+  /** The marks and words shown: the chosen group's own, else every group's. */
+  const ownWay = wayChosen ? draft.groupWays[wayChosen] ?? null : null;
+  const way: GroupWay = ownWay ?? { marks: draft.markSet, dismissReply: draft.dismissReply };
+  const setWay = (patch: { marks?: Partial<MarkSet>; dismissReply?: Partial<DismissReply> }) => {
+    const next: GroupWay = {
+      marks: { ...way.marks, ...(patch.marks ?? {}) },
+      dismissReply: { ...way.dismissReply, ...(patch.dismissReply ?? {}) },
+    };
+    if (wayChosen && ownWay) setDraft({ ...draft, groupWays: { ...draft.groupWays, [wayChosen]: next } });
+    else setDraft({ ...draft, markSet: next.marks, dismissReply: next.dismissReply });
+  };
+  const setOwnWay = (mine: boolean) => {
+    if (!wayChosen) return;
+    const next = { ...draft.groupWays };
+    if (mine) next[wayChosen] = { marks: { ...draft.markSet }, dismissReply: { ...draft.dismissReply } };
+    else delete next[wayChosen];
+    setDraft({ ...draft, groupWays: next });
+  };
+  const wayPicker = (
+    <WayPicker
+      groups={wayGroups}
+      chosen={wayChosen}
+      onChoose={setWayChosen}
+      own={Boolean(ownWay)}
+      onOwn={setOwnWay}
+      ownIds={Object.keys(draft.groupWays)}
+    />
+  );
+  const markOn = (key: 'sent' | 'dismissed' | 'inquired' | 'cancelled') => way.marks[key];
   const on: Record<SectionKey, boolean> = {
     request: draft.reply || draft.marks,
     forward: draft.forward.reply || draft.forward.marks || Object.values(draft.forwardGroups).some((way) => way.reply || way.marks),
     parts: draft.partNotice,
     inquiry: true,
+    marks: draft.marks || draft.markSet.forwarded || draft.markSet.inquired.on || draft.markSet.cancelled.on,
+    dismiss: draft.dismissReply.on || Object.values(draft.groupWays).some((entry) => entry.dismissReply.on),
+    activity: true,
   };
 
   const save = async () => {
@@ -218,7 +327,7 @@ export function BotSettings() {
         </Button>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+      <div className={cn('grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]', active !== 'activity' && 'xl:grid-cols-[15rem_minmax(0,1fr)_20rem]')}>
         {/* --- The sections --- */}
         <nav className="h-fit overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle lg:sticky lg:top-4" aria-label="الأقسام">
           <div className="border-b border-border-subtle px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-content-tertiary">الأقسام</div>
@@ -384,6 +493,98 @@ export function BotSettings() {
             </>
           )}
 
+          {active === 'marks' && (
+            <>
+              {wayPicker}
+              {wayChosen && !ownWay ? (
+                <FollowsGeneral what="العلامات" />
+              ) : (
+                <Panel
+                  icon={SmilePlus}
+                  title={wayChosen ? 'علامات هذا القروب' : 'العلامات في كل القروبات'}
+                  description="التفاعل الذي يضعه البوت على رسالة الحركة في واتساب، لكل حدث. ❤️ و👍 يقرؤهما النظام من الموظفين أيضاً، لذلك يُختار تشغيلهما فقط دون تغيير شكلهما."
+                  enabled={draft.marks}
+                >
+                  {!wayChosen && (
+                    <Row title="علامات رسالة الطلب" description="المفتاح العام لعلامات التنفيذ والإشعار والإزالة على رسالة الطلب. عند الإيقاف لا يضع البوت أيّاً منها في أي قروب.">
+                      <Switch checked={draft.marks} onChange={(marks) => set({ marks })} />
+                    </Row>
+                  )}
+                  <MarkRow
+                    title="نُفّذ التحويل"
+                    description="عند الضغط على «تم التنفيذ» قبل وصول الإشعار."
+                    value={markOn('sent')}
+                    choices={CHOICES.sent}
+                    onChange={(sent) => setWay({ marks: { sent } })}
+                    disabled={!draft.marks}
+                  />
+                  <Row title="أُرفق الإشعار 👍" description="تحلّ محل علامة التنفيذ عند إرفاق صورة الإشعار. عند الإيقاف تبقى علامة التنفيذ." disabled={!draft.marks}>
+                    <Switch checked={way.marks.receipt} onChange={(receipt) => setWay({ marks: { receipt } })} disabled={!draft.marks} />
+                  </Row>
+                  <MarkRow
+                    title="أُزيل من القائمة"
+                    description="على رسالة الطلب حين تُزال كل تحويلاتها من قائمة بنك. تُرفع إن أُعيد الطلب للقائمة."
+                    value={markOn('dismissed')}
+                    choices={CHOICES.dismissed}
+                    onChange={(dismissed) => setWay({ marks: { dismissed } })}
+                    disabled={!draft.marks}
+                  />
+                  <Row title="وُجّه للتنفيذ ❤️" description="على الرسالة في قروبها حين توجّهها من «مراقبة القروبات» لقروب آخر.">
+                    <Switch checked={way.marks.forwarded} onChange={(forwarded) => setWay({ marks: { forwarded } })} />
+                  </Row>
+                  <MarkRow
+                    title="سُئل عنه «هل تم؟»"
+                    description="على نسخة الحركة في قروب التنفيذ مع سؤال الاستعلام."
+                    value={markOn('inquired')}
+                    choices={CHOICES.inquired}
+                    onChange={(inquired) => setWay({ marks: { inquired } })}
+                  />
+                  <MarkRow
+                    title="أُلغيت الحركة"
+                    description="على رسائل الحركة في القروبات حين تُلغى من النظام."
+                    value={markOn('cancelled')}
+                    choices={CHOICES.cancelled}
+                    onChange={(cancelled) => setWay({ marks: { cancelled } })}
+                  />
+                </Panel>
+              )}
+            </>
+          )}
+
+          {active === 'dismiss' && (
+            <>
+              {wayPicker}
+              {wayChosen && !ownWay ? (
+                <FollowsGeneral what="الرد عند الإزالة" />
+              ) : (
+                <Panel
+                  icon={Ban}
+                  title={wayChosen ? 'الرد عند الإزالة في هذا القروب' : 'الرد عند إزالة طلب من القائمة'}
+                  description="حين تُزيل طلباً جاء من القروب من قائمة بنك، يمكن أن يرد البوت تحته بنص قصير، مع السبب إن كتبته عند الإزالة. علامة الإزالة نفسها تُضبط من «العلامات»."
+                  enabled={way.dismissReply.on}
+                >
+                  <Row title="الرد تحت الطلب" description="متوقف افتراضياً. عند التشغيل يرد البوت مرة واحدة لكل طلب يُزال.">
+                    <Switch checked={way.dismissReply.on} onChange={(on) => setWay({ dismissReply: { on } })} />
+                  </Row>
+                  <Row title="نص الرد" description="السطر الذي فيه {السبب} يُحذف إن لم يُكتب سبب." stacked disabled={!way.dismissReply.on}>
+                    <WordsField
+                      value={way.dismissReply.words}
+                      onChange={(words) => setWay({ dismissReply: { words } })}
+                      disabled={!way.dismissReply.on}
+                      tokens={[
+                        ['{الحساب}', 'رقم الحساب'],
+                        ['{المبلغ}', 'المبلغ'],
+                        ['{السبب}', 'السبب'],
+                      ]}
+                    />
+                  </Row>
+                </Panel>
+              )}
+            </>
+          )}
+
+          {active === 'activity' && <ActivityLog />}
+
           {active === 'parts' && (
             <Panel
               icon={SplitSquareHorizontal}
@@ -416,17 +617,21 @@ export function BotSettings() {
           )}
 
           {/* On a narrower screen the phone follows the settings. */}
-          <div className="xl:hidden">
-            <Preview section={active} draft={draft} forward={forward} groupName={chosenGroup?.name ?? null} />
-          </div>
+          {active !== 'activity' && (
+            <div className="xl:hidden">
+              <Preview section={active} draft={draft} forward={forward} way={way} groupName={(active === 'forward' ? chosenGroup?.name : wayGroups.find((group) => group.id === wayChosen)?.name) ?? null} />
+            </div>
+          )}
         </div>
 
         {/* --- The group as it will read it --- */}
-        <aside className="hidden xl:block">
-          <div className="sticky top-4">
-            <Preview section={active} draft={draft} forward={forward} groupName={chosenGroup?.name ?? null} />
-          </div>
-        </aside>
+        {active !== 'activity' && (
+          <aside className="hidden xl:block">
+            <div className="sticky top-4">
+              <Preview section={active} draft={draft} forward={forward} way={way} groupName={(active === 'forward' ? chosenGroup?.name : wayGroups.find((group) => group.id === wayChosen)?.name) ?? null} />
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* --- Save, at hand whenever something changed --- */}
@@ -534,7 +739,20 @@ function Segmented<T extends string>({ value, onChange, options, disabled }: { v
   );
 }
 
-function WordsField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
+function WordsField({
+  value,
+  onChange,
+  disabled,
+  tokens = [
+    ['{الحساب}', 'رقم الحساب'],
+    ['{المبلغ}', 'المبلغ'],
+  ],
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  tokens?: [string, string][];
+}) {
   const add = (token: string) => onChange(`${value}${value && !value.endsWith('\n') ? '\n' : ''}${token}`);
   return (
     <div className="space-y-1.5">
@@ -547,10 +765,7 @@ function WordsField({ value, onChange, disabled }: { value: string; onChange: (v
       />
       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-content-tertiary">
         <span className="font-semibold">متغيرات:</span>
-        {[
-          ['{الحساب}', 'رقم الحساب'],
-          ['{المبلغ}', 'المبلغ'],
-        ].map(([token, label]) => (
+        {tokens.map(([token, label]) => (
           <button
             key={token}
             type="button"
@@ -572,8 +787,43 @@ function WordsField({ value, onChange, disabled }: { value: string; onChange: (v
 // The phone: the group as it will read it
 // ---------------------------------------------------------------------------
 
-function Preview({ section, draft, forward, groupName }: { section: SectionKey; draft: Settings; forward: Forward; groupName: string | null }) {
+function Preview({
+  section,
+  draft,
+  forward,
+  way,
+  groupName,
+}: {
+  section: SectionKey;
+  draft: Settings;
+  forward: Forward;
+  way: GroupWay;
+  groupName: string | null;
+}) {
   const scene = (() => {
+    if (section === 'marks') {
+      const mark = draft.marks ? (way.marks.receipt ? '👍' : way.marks.sent.on ? way.marks.sent.emoji : null) : null;
+      return {
+        group: groupName ?? 'تحويلات بنك',
+        members: 'موظف بنك، المدير، البوت',
+        transfer: { from: 'موظف الواجهة', time: '12:24', mark },
+        reply: draft.reply ? { photos: 1, text: fill(draft.words), time: '12:31' } : null,
+      };
+    }
+    if (section === 'dismiss') {
+      const mark = draft.marks && way.marks.dismissed.on ? way.marks.dismissed.emoji : null;
+      const text = way.dismissReply.words
+        .split('\n')
+        .map((line) => line.replace(/\{الحساب\}/g, SAMPLE.account).replace(/\{المبلغ\}/g, SAMPLE.amount).replace(/\{السبب\}/g, 'الحساب مغلق').trim())
+        .filter(Boolean)
+        .join('\n');
+      return {
+        group: groupName ?? 'تحويلات بنك',
+        members: 'موظف بنك، المدير، البوت',
+        transfer: { from: 'موظف الواجهة', time: '12:24', mark },
+        reply: way.dismissReply.on ? { photos: 0, text: text || '❌ لن يتم تنفيذ هذا الطلب', time: '12:26' } : null,
+      };
+    }
     if (section === 'request') {
       const photos = draft.reply ? (draft.receipts === 'none' ? 0 : draft.receipts === 'first' ? 1 : 2) : 0;
       return {
@@ -602,7 +852,7 @@ function Preview({ section, draft, forward, groupName }: { section: SectionKey; 
     return {
       group: 'مجموعة التنفيذ',
       members: 'المنفّذ، البوت',
-      transfer: { from: 'البوت', time: '12:25', mark: '❓', ours: true },
+      transfer: { from: 'البوت', time: '12:25', mark: way.marks.inquired.on ? way.marks.inquired.emoji : null, ours: true },
       reply: { photos: 0, text: draft.inquiry.trim() || DEFAULT_INQUIRY, time: '12:45' },
     };
   })();
@@ -864,5 +1114,114 @@ function Minutes({ value, onChange, disabled }: { value: number | null; onChange
       />
       <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs text-content-tertiary">دقيقة</span>
     </span>
+  );
+}
+
+/** A mark that may be chosen: on or off, and which of its own list. */
+function MarkRow({
+  title,
+  description,
+  value,
+  choices,
+  onChange,
+  disabled,
+}: {
+  title: string;
+  description: string;
+  value: Choosable;
+  choices: readonly string[];
+  onChange: (value: Choosable) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className={cn('flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4', disabled && 'opacity-50')}>
+      <div className="min-w-[14rem] flex-1">
+        <div className="flex items-center gap-2 text-sm font-bold">
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-sunken text-base ring-1 ring-border-subtle">{value.on ? value.emoji : '—'}</span>
+          {title}
+        </div>
+        <div className="mt-0.5 text-xs leading-5 text-content-tertiary">{description}</div>
+      </div>
+      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:shrink-0 sm:justify-start">
+        <div className={cn('flex flex-wrap gap-1', !value.on && 'opacity-40')} role="radiogroup" aria-label={title}>
+          {choices.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              role="radio"
+              aria-checked={value.emoji === emoji}
+              disabled={disabled || !value.on}
+              onClick={() => onChange({ ...value, emoji })}
+              className={cn(
+                'grid size-8 place-items-center rounded-lg text-base transition',
+                value.emoji === emoji ? 'bg-primary-subtle ring-2 ring-primary' : 'ring-1 ring-border-subtle hover:bg-surface-sunken',
+              )}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        <Switch checked={value.on} onChange={(on) => onChange({ ...value, on })} disabled={disabled} />
+      </div>
+    </div>
+  );
+}
+
+/** Which group the marks and words are set for: every group, or one with its own. */
+function WayPicker({
+  groups,
+  chosen,
+  onChoose,
+  own,
+  onOwn,
+  ownIds,
+}: {
+  groups: { id: string; name: string }[];
+  chosen: string | null;
+  onChoose: (id: string | null) => void;
+  own: boolean;
+  onOwn: (mine: boolean) => void;
+  ownIds: string[];
+}) {
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface px-4 py-3 ring-1 ring-border-subtle">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#0b3b6f] text-white">
+        <Users className="size-4" />
+      </span>
+      <label className="min-w-[12rem] flex-1">
+        <span className="block text-[11px] font-bold text-content-tertiary">القروب</span>
+        <select
+          value={chosen ?? ''}
+          onChange={(event) => onChoose(event.target.value || null)}
+          className="mt-0.5 h-9 w-full rounded-lg bg-surface-sunken px-2 text-sm font-bold ring-1 ring-border-subtle focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="">كل القروبات — الإعداد العام</option>
+          {groups.map((group) => (
+            <option key={group.id} value={group.id}>
+              {group.name}
+              {ownIds.includes(group.id) ? ' · إعداد خاص' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {chosen && (
+        <Segmented
+          value={own ? 'own' : 'general'}
+          onChange={(value) => onOwn(value === 'own')}
+          options={[
+            ['general', 'يتبع الإعداد العام'],
+            ['own', 'إعداد خاص'],
+          ]}
+        />
+      )}
+    </section>
+  );
+}
+
+function FollowsGeneral({ what }: { what: string }) {
+  return (
+    <div className="rounded-2xl bg-surface-sunken/60 px-5 py-4 text-xs leading-6 text-content-secondary ring-1 ring-border-subtle">
+      <b className="text-content">هذا القروب يتبع الإعداد العام في {what}.</b> اختر «إعداد خاص» لتغييره لهذا القروب وحده.
+    </div>
   );
 }

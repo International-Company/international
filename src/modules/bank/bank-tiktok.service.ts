@@ -6,7 +6,7 @@ import { createLogger } from '@/core/logger/logger';
 import { readProofImage } from '@/modules/exchange/proof-image';
 import { keepMedia } from '@/modules/whatsapp/chat-images';
 import { reactTo, replyToSent, sendImage, sentStub } from '@/modules/whatsapp/whatsapp.service';
-import { pickReceipts, renderWords, sumWords } from './sent-reply';
+import { markFor, pickReceipts, renderWords, sumWords } from './sent-reply';
 import { sentReply } from './sent-reply.service';
 import { addReceipt, receiptFiles } from './bank-receipts.service';
 import type { Actor } from '@/modules/exchange/transaction.service';
@@ -227,8 +227,9 @@ export async function markTiktokSent(id: string, receipt: string | null, actor: 
     const chat = row.bankChat;
     const messageId = row.bankMessageId;
     const reply = await sentReply();
-    if (reply.marks) {
-      await reactTo(chat, messageId, '✅').catch((error) => log.warn('Could not mark a TikTok transfer sent', { error }));
+    const mark = markFor(reply, 'sent', chat);
+    if (mark) {
+      await reactTo(chat, messageId, mark).catch((error) => log.warn('Could not mark a TikTok transfer sent', { error }));
     }
     // As the office set it: by default every receipt it has, the first with the words under it.
     const files = reply.reply ? pickReceipts(await receiptFiles('tiktok', id), reply.receipts) : [];

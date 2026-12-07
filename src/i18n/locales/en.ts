@@ -1152,6 +1152,10 @@ const en = {
     addedBy: 'added by {name}',
     dismiss: 'Take off the list',
     dismissed: 'Request taken off the list',
+    dismissTitle: 'Take the request off the list',
+    dismissHint: 'It leaves the transfers list. The bot marks its message in the group, and answers under it if that is turned on in Groups bot.',
+    dismissReason: 'Reason (optional)',
+    dismissReasonHint: 'e.g. the account is closed, or it was cancelled',
     period: {
       all: 'All days',
       today: 'Today',

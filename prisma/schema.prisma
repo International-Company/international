@@ -2791,6 +2791,25 @@ model BotIssue {
   @@map("bot_issues")
 }
 
+/// What the bot did in a WhatsApp group — a message, a reply, a mark put or
+/// taken off, a message passed on, edited or deleted — and whether WhatsApp
+/// took it. Read on the bank page («بوت المجموعات» › سجل النشاط). Kept.
+model BotGroupAction {
+  id        String   @id @default(cuid())
+  chat      String
+  /// TEXT | IMAGE | PASSED | PASSED_IMAGE | REPLY | ANSWER | REACT | UNREACT | EDIT | DELETE
+  kind      String
+  /// The emoji, or the first words of what was written.
+  detail    String   @default("")
+  ok        Boolean  @default(true)
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([chat, createdAt])
+  @@map("bot_group_actions")
+}
+
 /// A message seen in a group the bank desk watches: kept for a fortnight or so,
 /// so the desk can follow its groups and pass messages on from the system.
 /// A receipt of a transfer on the bank desk that is not a deal — a group's request, a TikTok

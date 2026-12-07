@@ -54,9 +54,15 @@ export const PATCH = route<z.infer<typeof editSchema>, unknown, z.infer<typeof p
     ),
 });
 
-/** Not the desk's: off the list, the group told nothing. */
-export const DELETE = route<unknown, unknown, z.infer<typeof paramsSchema>>({
+const dismissQuery = z.object({
+  /** Why it is not sent, for the bot's words under it when the office has them on. */
+  reason: z.string().max(300).optional(),
+});
+
+/** Not the desk's: off the list, the group told as the office set it. */
+export const DELETE = route<unknown, z.infer<typeof dismissQuery>, z.infer<typeof paramsSchema>>({
   anyPermission: DESK,
   paramsSchema,
-  handler: async ({ params, actor }) => dismiss(params.id, actor),
+  querySchema: dismissQuery,
+  handler: async ({ params, query, actor }) => dismiss(params.id, actor, query.reason ?? null),
 });
