@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Printer } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import { announceMoneyMoved } from './money-moved';
 import { api } from '@/lib/api-client';
 import { describeFailure } from '@/lib/failure';
 import { normalizeDigits } from '@/core/money/money';
@@ -113,6 +114,7 @@ export function WalletOps({
       setAccount('');
       setName('');
       setPhone('');
+      announceMoneyMoved();
       router.refresh();
     } catch (cause) {
       const failure = describeFailure(cause, t as never);

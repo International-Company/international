@@ -45,6 +45,7 @@ import { estimate } from './estimate';
 import { TodaySummary } from './today-summary';
 import { TodaySpecialPrices } from './today-special-prices';
 import { MyCashLedger } from './my-cash-ledger';
+import { announceMoneyMoved } from './money-moved';
 
 /**
  * The exchange tool.
@@ -436,6 +437,7 @@ export function MachineView({
       toast.success(t('machine.deleted', { reference: removing.reference }));
       setRemoving(null);
       setRemovedTick((tick) => tick + 1);
+      announceMoneyMoved();
       void loadRecent();
       router.refresh();
     } catch (cause) {
@@ -982,6 +984,7 @@ export function MachineView({
       // Spent. Leaving it on screen would invite a second press at a price that
       // no longer exists.
       setApproval(null);
+      announceMoneyMoved();
       void loadRecent();
       router.refresh();
     } catch (cause) {

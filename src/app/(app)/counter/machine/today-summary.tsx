@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Banknote, Landmark } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import { useMoneyMoved } from './money-moved';
 import { api } from '@/lib/api-client';
 import { Money } from '@/ui/display';
 import { PendingTransfersButton } from '@/ui/pending-transfers';
@@ -74,6 +75,8 @@ export function TodaySummary({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  useMoneyMoved(() => void load());
 
   useEffect(() => {
     const timer = setInterval(() => void load(), REFRESH_MS);

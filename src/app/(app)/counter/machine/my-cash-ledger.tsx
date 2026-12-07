@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Wallet } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import { useMoneyMoved } from './money-moved';
 import { formatDate } from '@/i18n/format';
 import { api, queryString } from '@/lib/api-client';
 import { Alert, Badge, Button } from '@/ui/primitives';
@@ -115,6 +116,9 @@ export function MyCashLedger({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  // The box follows every deal on the screen at once, and what was done elsewhere soon after.
+  useMoneyMoved(() => void load());
 
   const entries = (ledger?.entries ?? []).filter(
     (entry) => filter === 'ALL' || entry.side === filter,
