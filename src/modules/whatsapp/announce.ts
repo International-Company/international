@@ -830,6 +830,104 @@ export function registerWhatsappSubscribers(): void {
     ).catch((error) => log.warn('Could not send a TikTok withdrawal’s photo', { withdrawalId, error }));
   });
 
+  /*
+   * A withdrawal put right by the manager. Its message in the group is a photo,
+   * whose words cannot be rewritten here: it gets the edit mark and the right
+   * words in a reply under it. The bank group's copy, when the bot wrote it as
+   * words and WhatsApp still allows it, is rewritten in place; otherwise it is
+   * corrected the same way. A transfer that appears gets its copy now; one that
+   * became notes is told so, and leaves the desk's list.
+   */
+  on('tiktok.edited', 'whatsapp-announce-tiktok-edit', async ({ withdrawalId, before }) => {
+    if (!(await settings.getBoolean('whatsapp.enabled')) || !isLinked()) return;
+    const row = await prisma.tiktokWithdrawal.findUnique({ where: { id: withdrawalId } });
+    if (!row || row.deletedAt) return;
+    const words = composeWithdrawal(row);
+    if (row.announcedChat && row.announcedMessageId) {
+      await reactTo(row.announcedChat, row.announcedMessageId, EDITED_MARK).catch(() => undefined);
+      await replyToSent(row.announcedChat, row.announcedMessageId, `${CORRECTION_HEAD}
+
+${words}`).catch((error) =>
+        log.warn('Could not correct a TikTok withdrawal in its group', { withdrawalId, error }),
+      );
+    }
+
+    const transfer = row.payoutAmount - row.cashAmount;
+    const wasTransfer = BigInt(before.payoutAmount) - BigInt(before.cashAmount);
+    const bankChanged =
+      transfer !== wasTransfer ||
+      row.account !== before.account ||
+      row.channel !== before.channel ||
+      row.beneficiaryName.trim() !== before.beneficiaryName.trim();
+    const bankWords = composeWithdrawal({ ...row, payoutAmount: transfer, cashAmount: 0n });
+    const bank = row.bankChat;
+    const separate = bank && bank !== row.announcedChat;
+
+    if (bank && row.bankMessageId && bankChanged && separate) {
+      if (transfer > 0n) {
+        // Rewritten only when it is the bot's own words, not a photo a rule passed on.
+        const forwarded = await prisma.groupForward.findFirst({
+          where: { targetChat: bank, targetWaId: row.bankMessageId },
+          select: { id: true },
+        });
+        const fresh = Date.now() - row.createdAt.getTime() < EDIT_WINDOW_MS;
+        let edited = false;
+        if (!forwarded && fresh) {
+          edited = await editSent(bank, row.bankMessageId, bankWords).then(
+            () => true,
+            (error) => {
+              log.warn('Could not rewrite a TikTok transfer in the bank group; correcting it in a reply', { withdrawalId, error });
+              return false;
+            },
+          );
+        }
+        await reactTo(bank, row.bankMessageId, EDITED_MARK).catch(() => undefined);
+        if (!edited) {
+          await replyToSent(bank, row.bankMessageId, `${CORRECTION_HEAD}
+
+${bankWords}`).catch((error) =>
+            log.warn('Could not correct a TikTok transfer in the bank group', { withdrawalId, error }),
+          );
+        }
+      } else {
+        await reactTo(bank, row.bankMessageId, EDITED_MARK).catch(() => undefined);
+        await replyToSent(bank, row.bankMessageId, `${CORRECTION_HEAD}
+
+لا تحويل لهذا السحب — يُدفع نقداً`).catch((error) =>
+          log.warn('Could not say a TikTok transfer became cash', { withdrawalId, error }),
+        );
+        // Nothing left for the desk to send.
+        await prisma.tiktokWithdrawal
+          .update({ where: { id: withdrawalId }, data: { bankChat: null, bankMessageId: null } })
+          .catch((error) => log.warn('Could not take a TikTok withdrawal off the desk', { withdrawalId, error }));
+      }
+    } else if (!row.bankMessageId && transfer > 0n && wasTransfer === 0n) {
+      // Notes before, a transfer now: the bank group hears of it as any other.
+      const target = await bankTarget();
+      if (target && target !== row.announcedChat) {
+        const sent = await sendText(target, bankWords).catch((error) => {
+          log.warn('Could not copy a TikTok transfer to the bank group', { withdrawalId, error });
+          return undefined;
+        });
+        if (sent?.key.id) {
+          await prisma.tiktokWithdrawal
+            .update({ where: { id: withdrawalId }, data: { bankChat: target, bankMessageId: sent.key.id } })
+            .catch((error) => log.warn('Could not keep a TikTok transfer’s bank message', { withdrawalId, error }));
+        }
+      }
+    }
+
+    // Sent to someone else now: their group gets the photo with the name.
+    if (row.recipient && row.recipient !== before.recipient) {
+      const nameGroup = await tiktokNameTarget(row.recipient);
+      if (nameGroup && nameGroup !== row.announcedChat) {
+        await sendImage(nameGroup, Buffer.from(row.data), composeWithdrawalName(row), undefined, row.mimeType).catch((error) =>
+          log.warn('Could not send a TikTok withdrawal’s name to its new group', { withdrawalId, error }),
+        );
+      }
+    }
+  });
+
   on('tiktok.deleted', 'whatsapp-announce-tiktok-deletion', async ({ withdrawalId, by }) => {
     const row = await prisma.tiktokWithdrawal.findUnique({
       where: { id: withdrawalId },

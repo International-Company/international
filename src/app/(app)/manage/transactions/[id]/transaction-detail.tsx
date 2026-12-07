@@ -28,6 +28,7 @@ import { PartsBar } from '../../../bank/parts';
 import { cn } from '@/ui/utils';
 import { shrinkPhoto } from '@/ui/proof-photo';
 import { CorrectDeal } from './correct-deal';
+import { CorrectRemittance } from './correct-remittance';
 
 /**
  * One transaction, and what it did to the drawers.
@@ -157,6 +158,10 @@ export function TransactionDetail({
   // The amount and money put right: the manager, on USDT taken in and not yet sent by the bank.
   const [correcting, setCorrecting] = useState(false);
   const canCorrect = canReverse && transaction.type === 'USDT_RECEIVE' && !transaction.transferConfirmedAt;
+  const canCorrectRemittance =
+    canReverse &&
+    ['REMITTANCE_OUT', 'REMITTANCE_IN', 'PAYPAL_OUT', 'PAYPAL_IN'].includes(transaction.type) &&
+    !transaction.transferConfirmedAt;
 
   const [addingProof, setAddingProof] = useState(false);
   const isSale = transaction.type === 'USDT_SALE';
@@ -660,6 +665,11 @@ export function TransactionDetail({
                   تصحيح المبلغ والعملة
                 </Button>
               )}
+              {canCorrectRemittance && (
+                <Button variant="secondary" fullWidth icon={<Coins />} onClick={() => setCorrecting(true)}>
+                  تصحيح الحوالة
+                </Button>
+              )}
               {canMove && (
                 <Button
                   variant="secondary"
@@ -862,6 +872,7 @@ export function TransactionDetail({
       </ConfirmDialog>
 
       {canCorrect && <CorrectDeal id={transaction.id} open={correcting} onClose={() => setCorrecting(false)} />}
+      {canCorrectRemittance && <CorrectRemittance id={transaction.id} open={correcting} onClose={() => setCorrecting(false)} />}
 
       {/* --- A deal recorded on the wrong account ------------------------ */}
       <ConfirmDialog

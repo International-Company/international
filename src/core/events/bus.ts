@@ -32,6 +32,11 @@ export interface DomainEvents {
   /** A further photo attached to a TikTok withdrawal after it was recorded. */
   'tiktok.photoAdded': { withdrawalId: string; photoId: string };
   'tiktok.deleted': { withdrawalId: string; by: string };
+  /** Its details put right in place; `before` is what the groups were told. */
+  'tiktok.edited': {
+    withdrawalId: string;
+    before: { payoutAmount: string; cashAmount: string; account: string; channel: string; beneficiaryName: string; recipient: string | null };
+  };
   'transaction.reversed': { transactionId: string; reversalId: string; actorId: string };
   /**
    * Its details were changed: nothing that moved money. `told` when what changed

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowDownLeft, ArrowUpRight, Loader2, Paperclip, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Loader2, Paperclip, Pencil, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError, queryString } from '@/lib/api-client';
 import { Badge, Button, Card, EmptyState, PageHeader } from '@/ui/primitives';
@@ -13,6 +13,7 @@ import { ANY_DAY, DateRangePicker, keyOf, type DayRange } from '@/ui/date-range-
 import { PillSelect } from '@/ui/pill-select';
 import { shrinkPhoto } from '@/ui/proof-photo';
 import { cn } from '@/ui/utils';
+import { TiktokEdit } from './tiktok-edit';
 
 /**
  * The teller's log: what they recorded, sorted into the office's words.
@@ -389,6 +390,7 @@ function TiktokDetail({
   const toast = useToast();
   const [attaching, setAttaching] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [extra, setExtra] = useState<{ id: string }[]>([]);
 
   useEffect(() => setExtra(row?.tiktok?.photos ?? []), [row]);
@@ -446,6 +448,11 @@ function TiktokDetail({
             {canDelete && live && (
               <Button variant="danger" icon={<Trash2 />} onClick={() => setDeleting(true)} className="me-auto">
                 {t('common.delete')}
+              </Button>
+            )}
+            {canDelete && live && (
+              <Button variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
+                {t('common.edit')}
               </Button>
             )}
             {canPrint && live && (
@@ -523,6 +530,17 @@ function TiktokDetail({
           </div>
         </div>
       </Dialog>
+      {editing && (
+        <TiktokEdit
+          id={row.id}
+          open={editing}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onChanged();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

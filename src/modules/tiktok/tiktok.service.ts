@@ -343,3 +343,145 @@ export async function remove(id: string, actor: Actor) {
   emitAsync('tiktok.deleted', { withdrawalId: id, by: actor.name });
   return { id };
 }
+
+/** What the edit form starts from: the withdrawal as it stands, and the choices it can take. */
+export async function editFacts(id: string, actor: Actor) {
+  if (!actor.permissions.includes('exchange.transaction.reverse')) {
+    throw errors.forbidden('exchange.transaction.reverse');
+  }
+  const row = await prisma.tiktokWithdrawal.findFirst({
+    where: { id, deletedAt: null },
+    select: {
+      amount: true,
+      rate: true,
+      payoutAmount: true,
+      cashAmount: true,
+      egpAmount: true,
+      account: true,
+      beneficiaryName: true,
+      channel: true,
+      recipient: true,
+      sentAt: true,
+    },
+  });
+  if (!row) throw errors.notFound('TiktokWithdrawal', id);
+  const recipients = parseTiktokRecipients(await settings.getString('whatsapp.tiktokRecipients')).map((entry) => entry.name);
+  return {
+    amount: row.amount.toString(),
+    rate: row.rate.toString(),
+    payoutAmount: row.payoutAmount.toString(),
+    cashAmount: row.cashAmount.toString(),
+    egpAmount: row.egpAmount?.toString() ?? null,
+    account: row.account,
+    beneficiaryName: row.beneficiaryName,
+    channel: row.channel,
+    recipient: row.recipient,
+    channels: await transferChannels(),
+    recipients,
+    refusal: row.sentAt ? 'errors.tiktokEditSent' : null,
+  };
+}
+
+/**
+ * A withdrawal's details put right in place, by whoever may reverse a deal.
+ *
+ * A withdrawal moves no drawer, so nothing is reversed: the row is changed and
+ * the audit log keeps both versions. Refused once the bank desk sent its
+ * transfer — the money has left at the old figures. The groups are told by the
+ * edit mark and a correction under the message, and the bank group's copy is
+ * rewritten while WhatsApp allows it.
+ */
+export async function edit(
+  id: string,
+  input: {
+    amount: bigint;
+    rate: bigint;
+    account: string;
+    beneficiaryName: string;
+    channel: string;
+    egpAmount?: bigint | null;
+    payVia?: 'TRANSFER' | 'CASH' | 'SPLIT';
+    transferPart?: bigint | null;
+    recipient?: string | null;
+  },
+  actor: Actor,
+) {
+  if (!actor.permissions.includes('exchange.transaction.reverse')) {
+    throw errors.forbidden('exchange.transaction.reverse');
+  }
+  const before = await prisma.tiktokWithdrawal.findFirst({ where: { id, deletedAt: null } });
+  if (!before) throw errors.notFound('TiktokWithdrawal', id);
+  if (before.sentAt) throw errors.precondition('Its transfer was already sent', 'errors.tiktokEditSent');
+
+  // Checked as when it was recorded.
+  const payVia = input.payVia ?? 'TRANSFER';
+  if (input.amount <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+  const payoutAmount = tiktokPayout(input.amount, input.rate);
+  if (input.rate <= 0n || payoutAmount <= 0n) throw errors.precondition('Give the price', 'errors.tiktokRateRequired');
+  const account = normalizeDigits(input.account).trim();
+  if (!account && payVia !== 'CASH') throw errors.precondition('Say where it goes', 'errors.tiktokAccountRequired');
+  const beneficiaryName = input.beneficiaryName.trim();
+  if (!beneficiaryName) throw errors.precondition('Say who it is for', 'errors.tiktokNameRequired');
+  const channel = payVia === 'CASH' ? '' : input.channel.trim();
+  if (payVia !== 'CASH' && channel !== before.channel && !(await transferChannels()).includes(channel)) {
+    throw errors.precondition(`${channel} is not an account the counter offers`, 'errors.transferChannelUnknown', { channel });
+  }
+  let cashAmount = 0n;
+  if (payVia === 'CASH') cashAmount = payoutAmount;
+  if (payVia === 'SPLIT') {
+    const sent = input.transferPart ?? 0n;
+    if (sent <= 0n || sent >= payoutAmount) {
+      throw errors.precondition('The part paid by transfer must be above nothing and below the whole sum', 'errors.intakeSplitInvalid');
+    }
+    cashAmount = payoutAmount - sent;
+  }
+  const egpAmount = input.egpAmount && input.egpAmount > 0n ? input.egpAmount : null;
+  const recipients = parseTiktokRecipients(await settings.getString('whatsapp.tiktokRecipients'));
+  const recipient = input.recipient?.trim() || null;
+  if (recipients.length > 0 && recipient !== before.recipient && !recipients.some((entry) => entry.name === recipient)) {
+    throw errors.precondition('Say whom it is sent to', 'errors.tiktokRecipientRequired');
+  }
+  const next = {
+    amount: input.amount,
+    rate: input.rate,
+    payoutAmount,
+    cashAmount,
+    egpAmount,
+    account,
+    beneficiaryName,
+    channel,
+    recipient: recipients.length > 0 ? recipient : before.recipient,
+  };
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((key) => next[key] !== before[key]);
+  if (changed.length === 0) throw errors.precondition('Nothing to correct', 'errors.correctNothing');
+
+  await prisma.tiktokWithdrawal.update({ where: { id }, data: next });
+
+  const shown = (row: { amount: bigint; payoutAmount: bigint }) =>
+    `${formatAmount({ currency: 'USD', amount: row.amount })} = ${formatAmount({ currency: 'ILS', amount: row.payoutAmount })}`;
+  const plain = (row: Record<string, unknown>) =>
+    Object.fromEntries(changed.map((key) => [key, typeof row[key] === 'bigint' ? (row[key] as bigint).toString() : (row[key] ?? null)]));
+  await audit.record({
+    action: 'UPDATE',
+    module: 'tiktok',
+    entityType: 'TiktokWithdrawal',
+    entityId: id,
+    summaryEn: `Edited a TikTok withdrawal: ${shown(before)} to ${shown(next)}`,
+    summaryAr: `تعديل سحب تيكتوك: ${shown(before)} إلى ${shown(next)}`,
+    actor,
+    before: plain(before as unknown as Record<string, unknown>),
+    after: plain(next as unknown as Record<string, unknown>),
+  });
+  emitAsync('tiktok.edited', {
+    withdrawalId: id,
+    before: {
+      payoutAmount: before.payoutAmount.toString(),
+      cashAmount: before.cashAmount.toString(),
+      account: before.account,
+      channel: before.channel,
+      beneficiaryName: before.beneficiaryName,
+      recipient: before.recipient,
+    },
+  });
+  return { id, changed };
+}
