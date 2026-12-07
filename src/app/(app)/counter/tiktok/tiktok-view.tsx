@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, ImagePlus, Loader2, Paperclip, Printer, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Check, ImagePlus, Loader2, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits, parseMoney } from '@/core/money/money';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
-import { ConfirmDialog, useToast } from '@/ui/overlay';
+import { useToast } from '@/ui/overlay';
 import { Field, Input } from '@/ui/form';
 import { shrinkPhoto } from '@/ui/proof-photo';
 import { AutoPrintToggle, printAfterRecording } from '@/ui/auto-print';
@@ -19,22 +19,6 @@ import { TiktokAccounts } from './tiktok-accounts';
  * dollars withdrawn and the price they are handed over at in shekels. Nothing here
  * touches a balance; the bot carries it to the group.
  */
-
-interface Row {
-  id: string;
-  currency: string;
-  amountText: string;
-  rateText: string | null;
-  egpText: string | null;
-  payoutText: string | null;
-  account: string;
-  beneficiaryName: string;
-  channel: string;
-  createdAt: string;
-  createdBy: { fullNameAr: string; fullNameEn: string };
-  /** Photos beyond the first. */
-  photos?: { id: string }[];
-}
 
 /** Photos a withdrawal may carry beyond its first; the server holds to the same. */
 const MAX_EXTRA = 4;
@@ -86,9 +70,6 @@ export function TiktokView({
   const [posting, setPosting] = useState(false);
   /** Further photos — the transfer's receipt, say — shrunk and waiting to go with it. */
   const [extras, setExtras] = useState<string[]>([]);
-  const [attaching, setAttaching] = useState<string | null>(null);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [deleting, setDeleting] = useState<Row | null>(null);
   /** Whom withdrawals are sent to, as set on the WhatsApp panel; and whom this one goes to. */
   const [recipients, setRecipients] = useState<string[]>([]);
   const [recipient, setRecipient] = useState('');
@@ -103,21 +84,7 @@ export function TiktokView({
       .catch(() => setRecipients([]));
   }, []);
 
-  const canDelete = permissions.includes('exchange.transaction.reverse');
   const canPrint = permissions.includes('exchange.receipt.print');
-  const print = (id: string) => window.open(`/print/tiktok/${id}`, '_blank');
-
-  const load = useCallback(async () => {
-    try {
-      setRows(await api.get<Row[]>('/api/tiktok'));
-    } catch {
-      setRows([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const failure = (cause: unknown) =>
     toast.error(
@@ -153,22 +120,6 @@ export function TiktokView({
       setExtras((current) => [...current, shrunk].slice(0, MAX_EXTRA));
     } catch {
       toast.error(t('errors.title'), t('errors.proofImageInvalid'));
-    }
-  };
-
-  /** A further photo for a withdrawal already recorded: it goes to the group too. */
-  const attachLater = async (id: string, file: File | undefined) => {
-    if (!file) return;
-    setAttaching(id);
-    try {
-      const shrunk = await shrinkPhoto(file);
-      await api.post(`/api/tiktok/${id}/photos`, { photo: shrunk });
-      toast.success(t('tiktok.photoAdded'));
-      void load();
-    } catch (cause) {
-      failure(cause);
-    } finally {
-      setAttaching(null);
     }
   };
 
@@ -231,24 +182,10 @@ export function TiktokView({
       setBeneficiaryName('');
       setAmount('');
       setEgp('');
-      void load();
     } catch (cause) {
       failure(cause);
     } finally {
       setPosting(false);
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!deleting) return;
-    const { id } = deleting;
-    setDeleting(null);
-    try {
-      await api.delete(`/api/tiktok/${id}`);
-      toast.success(t('tiktok.deleted'));
-      void load();
-    } catch (cause) {
-      failure(cause);
     }
   };
 
@@ -568,127 +505,14 @@ export function TiktokView({
         </button>
       </form>
 
-      {/* ============ The latest ============ */}
-      {rows.length > 0 && (
-        <div className="rounded-2xl bg-surface ring-1 ring-border-subtle">
-          <div className="flex items-center justify-between gap-2 px-4 pt-3">
-            <p className="text-xs font-medium text-content-tertiary">{t('machine.recent')}</p>
-            {canPrint && <AutoPrintToggle />}
-          </div>
-          <ul className="divide-y divide-border-subtle">
-            {rows.map((row) => (
-              <li key={row.id} className="flex items-start gap-3 px-4 py-3">
-                <a
-                  href={`/api/tiktok/${row.id}/photo`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/tiktok/${row.id}/photo`}
-                    alt={t('tiktok.photo')}
-                    loading="lazy"
-                    className="size-16 rounded-lg object-cover ring-1 ring-border-subtle"
-                  />
-                </a>
-                <div className="min-w-0 flex-1">
-                  <p className="ltr-content text-start text-sm font-semibold tabular-nums text-content">
-                    {row.amountText} {row.currency}
-                    {row.payoutText && ` × ${row.rateText} = ${row.payoutText} ILS`}
-                    {row.egpText && ` · ${row.egpText} EGP`}
-                  </p>
-                  <p className="truncate text-sm text-content-secondary">
-                    {[row.account, row.channel, row.beneficiaryName].filter(Boolean).join(' · ')}
-                  </p>
-                  {(row.photos?.length ?? 0) > 0 && (
-                    <div className="mt-1 flex gap-1">
-                      {row.photos!.map((extra) => (
-                        <a
-                          key={extra.id}
-                          href={`/api/tiktok/${row.id}/photos/${extra.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`/api/tiktok/${row.id}/photos/${extra.id}`}
-                            alt={t('tiktok.extraPhoto')}
-                            loading="lazy"
-                            className="size-9 rounded object-cover ring-1 ring-border-subtle"
-                          />
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  <p className="mt-1 text-xs text-content-tertiary">
-                    {ln(row.createdBy, 'fullName')} ·{' '}
-                    {new Date(row.createdAt).toLocaleString(locale, {
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })}
-                  </p>
-                </div>
-                {(row.photos?.length ?? 0) < MAX_EXTRA && (
-                  <label
-                    title={t('tiktok.addExtraPhoto')}
-                    aria-label={t('tiktok.addExtraPhoto')}
-                    className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-content-tertiary transition-colors hover:bg-surface-sunken hover:text-content"
-                  >
-                    {attaching === row.id ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Paperclip className="size-4" />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="sr-only"
-                      disabled={attaching !== null}
-                      onChange={(event) => {
-                        void attachLater(row.id, event.target.files?.[0]);
-                        event.target.value = '';
-                      }}
-                    />
-                  </label>
-                )}
-                {canPrint && (
-                  <button
-                    type="button"
-                    onClick={() => print(row.id)}
-                    title={t('transactions.printReceipt')}
-                    aria-label={t('transactions.printReceipt')}
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-content-tertiary transition-colors hover:bg-surface-sunken hover:text-content"
-                  >
-                    <Printer className="size-4" />
-                  </button>
-                )}
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleting(row)}
-                    aria-label={t('common.delete')}
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-content-tertiary transition-colors hover:bg-surface-sunken hover:text-danger-text"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+      {/* Printing each receipt as it is recorded: the teller's own switch. */}
+      {canPrint && (
+        <div className="flex justify-end">
+          <AutoPrintToggle />
         </div>
       )}
 
-      <ConfirmDialog
-        open={deleting !== null}
-        onClose={() => setDeleting(null)}
-        onConfirm={() => void confirmDelete()}
-        title={t('tiktok.deleteTitle')}
-        message={t('tiktok.deleteBody')}
-        confirmLabel={t('common.delete')}
-        cancelLabel={t('common.cancel')}
-        tone="danger"
-      />
+
       </div>
     </div>
   );

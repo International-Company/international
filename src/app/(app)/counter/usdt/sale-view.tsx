@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, History, Loader2, NotebookPen, Printer, RotateCcw } from 'lucide-react';
+import { Check, Loader2, NotebookPen, Printer, RotateCcw } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
-import { api, ApiError, queryString } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { Button } from '@/ui/primitives';
 import { ShareButton } from '@/ui/share';
@@ -39,17 +39,6 @@ interface Currency {
 }
 
 type Mode = 'CASH' | 'BROKER' | 'SPLIT';
-
-interface RecentSale {
-  id: string;
-  reference: string;
-  status: string;
-  fromCurrency: string;
-  fromAmount: string;
-  toAmount: string;
-  createdAt: string;
-  counterpartyName: string | null;
-}
 
 const USDT_DECIMALS = 2;
 
@@ -93,24 +82,8 @@ export function SaleView({
   const [second, setSecond] = useState<SecondPart | null>(null);
   const [posting, setPosting] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
-  const [recent, setRecent] = useState<RecentSale[]>([]);
   const usdtRef = useRef<HTMLInputElement>(null);
 
-  const loadRecent = useCallback(async () => {
-    try {
-      setRecent(
-        await api.get<RecentSale[]>(
-          `/api/manage/transactions${queryString({ recent: true, type: 'USDT_SALE', pageSize: 5 })}`,
-        ),
-      );
-    } catch {
-      setRecent([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadRecent();
-  }, [loadRecent]);
 
   const decimals = currencies.find((entry) => entry.code === currency)?.decimals ?? 2;
 
@@ -239,7 +212,6 @@ export function SaleView({
       setDone(result);
       clear();
       router.refresh();
-      void loadRecent();
     } catch (cause) {
       toast.error(
         t('errors.title'),
@@ -634,78 +606,6 @@ export function SaleView({
         {t('machine.clear')}
       </button>
 
-      {recent.length > 0 && (
-        <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-border-subtle">
-          <header className="flex items-center gap-2 border-b border-border-subtle px-4 py-3">
-            <History className="size-4 text-primary-text" />
-            <h3 className="text-sm font-semibold text-content">{t('usdtSale.recent')}</h3>
-          </header>
-          <ul className="divide-y divide-border-subtle">
-            {recent.map((row) => {
-              const gone = row.status === 'REVERSED';
-              return (
-                <li
-                  key={row.id}
-                  className={cn(
-                    'flex items-center justify-between gap-3 px-4 py-2.5',
-                    gone && 'bg-danger-subtle/20',
-                  )}
-                >
-                  <div className="min-w-0">
-                    <p
-                      className={cn(
-                        'ltr-content flex flex-wrap items-baseline gap-x-1.5 text-sm font-medium tabular-nums',
-                        gone
-                          ? 'text-content-tertiary line-through decoration-danger/60'
-                          : 'text-content',
-                      )}
-                    >
-                      <span>
-                        {formatScaled(row.toAmount, USDT_DECIMALS)}{' '}
-                        <span className="text-xs text-content-secondary">USDT</span>
-                      </span>
-                      <span className="text-content-tertiary">←</span>
-                      <span>
-                        {formatScaled(row.fromAmount, 2)}{' '}
-                        <span className="text-xs text-content-secondary">{row.fromCurrency}</span>
-                      </span>
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-content-tertiary">
-                      <span className="tabular-nums ltr-content">
-                        {new Date(row.createdAt).toLocaleTimeString('en-GB', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                      <span className="font-mono ltr-content">{row.reference}</span>
-                      {row.counterpartyName && <span>{row.counterpartyName}</span>}
-                      {gone && (
-                        <span className="rounded bg-danger-subtle px-1.5 py-px font-medium text-danger-text">
-                          {t('machine.deletedBadge')}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  {canPrint && (
-                    <span className="flex shrink-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => print(row.id)}
-                        title={t('transactions.printReceipt')}
-                        aria-label={t('transactions.printReceipt')}
-                        className="flex size-10 items-center justify-center rounded-full text-content-tertiary transition-colors hover:bg-surface-sunken hover:text-content sm:size-8"
-                      >
-                        <Printer className="size-4" />
-                      </button>
-                      <ShareButton transactionId={row.id} compact />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </form>
   );
 }

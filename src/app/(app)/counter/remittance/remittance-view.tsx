@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
-import { api, ApiError, queryString } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { Button } from '@/ui/primitives';
 import { ShareButton } from '@/ui/share';
@@ -75,17 +75,6 @@ type Missing =
   | 'payoutSplit'
   | 'beneficiaryPhone'
   | 'intakeSplit';
-
-interface RecentRow {
-  id: string;
-  reference: string;
-  type: string;
-  fromCurrency: string;
-  fromAmount: string;
-  toCurrency: string;
-  toAmount: string;
-  createdAt: string;
-}
 
 type Direction = 'OUT' | 'IN';
 
@@ -173,7 +162,6 @@ export function RemittanceView({
 
   const [posting, setPosting] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
-  const [recent, setRecent] = useState<RecentRow[]>([]);
 
   const grossRef = useRef<HTMLInputElement>(null);
 
@@ -206,33 +194,6 @@ export function RemittanceView({
   const payoutSplitBad =
     !outgoing && payVia === 'SPLIT' && (payoutPartValue <= 0n || payoutPartValue >= netValue);
 
-  // The teller's own last few, in the direction they are working in — a lost
-  // receipt is asked for at the counter, with the next customer already waiting.
-  const loadRecent = useCallback(async () => {
-    try {
-      setRecent(
-        await api.get<RecentRow[]>(
-          `/api/manage/transactions${queryString({
-            recent: true,
-            type: paypal
-              ? direction === 'OUT'
-                ? 'PAYPAL_OUT'
-                : 'PAYPAL_IN'
-              : direction === 'OUT'
-                ? 'REMITTANCE_OUT'
-                : 'REMITTANCE_IN',
-            pageSize: 4,
-          })}`,
-        ),
-      );
-    } catch {
-      setRecent([]);
-    }
-  }, [direction, paypal]);
-
-  useEffect(() => {
-    void loadRecent();
-  }, [loadRecent]);
 
   const reset = () => {
     setGross('');
@@ -341,7 +302,6 @@ export function RemittanceView({
     setRecipientPhone('');
     setRecipientIdNumber('');
       setNotes('');
-      void loadRecent();
       router.refresh();
     } catch (cause) {
       toast.error(
@@ -1143,41 +1103,6 @@ export function RemittanceView({
         {t('machine.clear')}
       </button>
 
-      {recent.length > 0 && (
-        <div className="rounded-2xl bg-surface ring-1 ring-border-subtle">
-          <p className="px-4 pt-3 text-xs font-medium text-content-tertiary">
-            {t('machine.recent')}
-          </p>
-          <ul className="divide-y divide-border-subtle">
-            {recent.map((row) => (
-              <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <span className="ltr-content text-sm tabular-nums text-content">
-                  {formatScaled(row.fromAmount, decimals)} {row.fromCurrency}
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="hidden font-mono text-xs text-content-tertiary ltr-content sm:inline">
-                    {row.reference}
-                  </span>
-                  {permissions.includes('exchange.receipt.print') && (
-                    <button
-                      type="button"
-                      onClick={() => print(row.id)}
-                      title={t('transactions.printReceipt')}
-                      aria-label={t('transactions.printReceipt')}
-                      className="flex size-10 items-center justify-center rounded-full text-content-tertiary transition-colors hover:bg-surface-sunken hover:text-content sm:size-8"
-                    >
-                      <Printer className="size-4" />
-                    </button>
-                  )}
-                  {permissions.includes('exchange.receipt.print') && (
-                    <ShareButton transactionId={row.id} compact />
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </form>
 
       {outgoing && <UnpricedRemittances refresh={done?.id ?? null} />}
