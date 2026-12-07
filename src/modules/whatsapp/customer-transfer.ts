@@ -53,6 +53,17 @@ export async function tellCustomerTransfer(transactionId: string, actorName = '�
     },
   });
   if (!deal || deal.status === 'REVERSED' || deal.payoutBankAmount <= 0n) return 0;
+  /*
+   * A remittance that came as a notice is told by the remittances' own message
+   * («تم التنفيذ ✅», with every receipt, in the conversation the notice came
+   * from) once its transfer is sent: told here as well, the customer got the
+   * same receipt twice.
+   */
+  const notice = await prisma.remittanceNotice.findFirst({
+    where: { direction: 'IN', OR: [{ transactionId }, { extraTransactionId: transactionId }] },
+    select: { id: true },
+  });
+  if (notice) return 0;
   const phone = deal.customer?.phone?.trim();
   if (!phone) return 0;
   const conversation = await conversationOf(phone);
