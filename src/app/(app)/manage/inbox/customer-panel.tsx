@@ -50,9 +50,9 @@ interface Profile {
     type: string;
     status: string;
     fromCurrency: string;
-    fromAmount: string;
+    fromAmount: string | null;
     toCurrency: string;
-    toAmount: string;
+    toAmount: string | null;
     createdAt: string;
   }[];
   dealCount: number;
@@ -268,15 +268,19 @@ export function CustomerPanel({
                     {profile.transactions.map((deal) => (
                       <li key={deal.id}>
                         <Link
-                          href={`/manage/transactions/${deal.id}`}
+                          href={deal.fromAmount === null ? `/inquiry?q=${encodeURIComponent(deal.reference)}` : `/manage/transactions/${deal.id}`}
                           className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-surface-sunken"
                         >
                           <span className="min-w-0 flex-1">
-                            <span className="ltr-content flex flex-wrap items-baseline gap-x-1 text-xs font-semibold tabular-nums text-content">
-                              <Money value={deal.fromAmount} currency={deal.fromCurrency} />
-                              <span className="text-content-tertiary">→</span>
-                              <Money value={deal.toAmount} currency={deal.toCurrency} />
-                            </span>
+                            {deal.fromAmount === null || deal.toAmount === null ? (
+                              <span className="text-xs font-semibold text-content">{t(`transactions.type.${deal.type}` as never)}</span>
+                            ) : (
+                              <span className="ltr-content flex flex-wrap items-baseline gap-x-1 text-xs font-semibold tabular-nums text-content">
+                                <Money value={deal.fromAmount} currency={deal.fromCurrency} />
+                                <span className="text-content-tertiary">→</span>
+                                <Money value={deal.toAmount} currency={deal.toCurrency} />
+                              </span>
+                            )}
                             <span className="flex items-center gap-1.5 text-[11px] text-content-tertiary">
                               <DateText value={deal.createdAt} />
                               <span className="ltr-content font-mono">{deal.reference}</span>

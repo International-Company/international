@@ -5,6 +5,7 @@ import { createNotice, createOutgoing, listNotices } from '@/modules/whatsapp/re
 /** The teller's remittance notices: those being checked, and the last days' others. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   handler: async ({ actor }) => listNotices(actor.id),
 });
 
@@ -17,6 +18,7 @@ const bodySchema = z.union([
 /** A photo of a customer's conversation, taken as a remittance notice. */
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   bodySchema,
   handler: async ({ body, actor }) =>
     'direction' in body ? createOutgoing(actor.id, body.chatId) : createNotice(actor.id, body.messageId),

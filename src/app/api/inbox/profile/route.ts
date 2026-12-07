@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { inquiryOnly } from '@/core/security/inquiry';
 import { route } from '@/core/http/route';
 import { toJsonSafe } from '@/core/http/json';
 import { addNote, chatProfile, removeNote } from '@/modules/whatsapp/inbox-profile.service';
@@ -10,7 +11,14 @@ const querySchema = z.object({ scope, chatId: z.string().min(1).max(40) });
 export const GET = route<unknown, z.infer<typeof querySchema>>({
   permissions: ['customers.whatsapp'],
   querySchema,
-  handler: async ({ query, actor }) => toJsonSafe(await chatProfile(actor.id, query.scope, query.chatId)),
+  handler: async ({ query, actor }) => {
+    const profile = await chatProfile(actor.id, query.scope, query.chatId);
+    // The inquiries desk sees that there were deals and how they stand, never their sums.
+    if (inquiryOnly(actor.permissions)) {
+      return toJsonSafe({ ...profile, transactions: profile.transactions.map(({ fromAmount: _f, toAmount: _t, ...deal }) => ({ ...deal, fromAmount: null, toAmount: null })) });
+    }
+    return toJsonSafe(profile);
+  },
 });
 
 const noteSchema = z.object({ scope, chatId: z.string().min(1).max(40), text: z.string().trim().min(1).max(1000) });

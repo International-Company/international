@@ -1,4 +1,5 @@
 ﻿import type { Prisma } from '@prisma/client';
+import { inquiryOnly } from '@/core/security/inquiry';
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { prisma } from '@/core/db/prisma';
@@ -125,7 +126,8 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
                 group: 'customers' as const,
                 title: row.fullNameAr?.trim() || row.fullNameEn,
                 subtitle: [row.code, row.phone].filter(Boolean).join(' · '),
-                href: `/manage/transactions?search=${row.code}`,
+                // The inquiries desk opens the customer's file on its own page.
+                href: inquiryOnly(actor.permissions) ? `/inquiry?customer=${row.id}` : `/manage/transactions?search=${row.code}`,
                 icon: 'customers',
               })),
             );

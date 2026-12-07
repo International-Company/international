@@ -1,4 +1,5 @@
 import 'server-only';
+import { inquiryOnly } from '@/core/security/inquiry';
 import type { NextRequest } from 'next/server';
 import { z, type ZodTypeAny } from 'zod';
 import { AppError, errors, isAppError, type FieldIssue } from '@/core/errors/app-error';
@@ -46,6 +47,8 @@ export interface RouteConfig<TBody, TQuery, TParams> {
   anyPermission?: string[];
   /** Skip authentication entirely (login, health). */
   public?: boolean;
+  /** Refused to the inquiries desk, who answers customers and records nothing. */
+  notForInquiry?: boolean;
   /** Allow sessions that have not yet cleared the second factor. */
   allowPendingTwoFactor?: boolean;
 
@@ -101,6 +104,9 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
       if (session && config.permissions?.length) {
         const missing = config.permissions.find((p) => !session!.user.permissions.includes(p));
         if (missing) throw errors.forbidden(missing);
+      }
+      if (session && config.notForInquiry && inquiryOnly(session.user.permissions)) {
+        throw errors.forbidden('exchange.remittance.use');
       }
       if (session && config.anyPermission?.length) {
         const allowed = config.anyPermission.some((p) => session!.user.permissions.includes(p));

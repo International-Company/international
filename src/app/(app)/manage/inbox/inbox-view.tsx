@@ -2457,7 +2457,7 @@ interface Watched {
  * office's conversations also reads each person's number and the private one —
  * chosen at the top, and never answered from here, nor marked read for them.
  */
-export function InboxView({ canWatch = false }: { canWatch?: boolean }) {
+export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: boolean; canNotice?: boolean }) {
   const { t, locale } = useLocale();
   const [view, setView] = useState('mine');
   const [watched, setWatched] = useState<Watched | null>(null);
@@ -2510,7 +2510,7 @@ export function InboxView({ canWatch = false }: { canWatch?: boolean }) {
         listTop={<MyNumber />}
         hint={t('inbox.hintMine')}
         groupsApi="/api/inbox/mine/groups"
-        notices
+        notices={canNotice}
         canShare={canWatch}
       />
     );

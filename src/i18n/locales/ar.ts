@@ -130,6 +130,7 @@ const ar: Dictionary = {
     remittanceBoard: 'لوحة الحوالات',
     remittanceRoutes: 'توجيه الحوالات',
     remitInfo: 'استعلام الحوالات',
+    inquiry: 'مكتب الاستعلامات',
     internalAudit: 'التدقيق الداخلي',
     myReviews: 'ملاحظات التدقيق',
     ewallets: 'محافظ جوال باي',

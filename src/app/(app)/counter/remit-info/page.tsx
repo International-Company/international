@@ -7,6 +7,6 @@ export const dynamic = 'force-dynamic';
 
 /** Every country the office deals with, a box each, found by typing any of its names. */
 export default async function RemitInfoPage() {
-  const session = await requirePageAnyPermission('exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage');
+  const session = await requirePageAnyPermission('exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk');
   return <RemitInfoGrid manager={session.user.permissions.includes('exchange.rate.manage')} />;
 }

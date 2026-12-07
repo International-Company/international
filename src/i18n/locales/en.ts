@@ -128,6 +128,7 @@ const en = {
     remittanceBoard: 'Remittance board',
     remittanceRoutes: 'Remittance routes',
     remitInfo: 'Remittance lookup',
+    inquiry: 'Inquiry desk',
     internalAudit: 'Internal audit',
     myReviews: 'Review notes',
     ewallets: 'Jawwal Pay wallets',

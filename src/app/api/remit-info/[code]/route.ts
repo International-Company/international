@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { getInfoCountry, removeInfoCountry, updateInfoCountry } from '@/modules/remit-info/remit-info.service';
 
-const VIEW = ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage'];
+const VIEW = ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk'];
 const MANAGE = 'exchange.rate.manage';
 
 const paramsSchema = z.object({ code: z.string().trim().length(2) });

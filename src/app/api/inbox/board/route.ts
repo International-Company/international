@@ -18,6 +18,7 @@ const querySchema = z.object({
 /** The remittances taken from WhatsApp, each followed from notice to money paid. */
 export const GET = route<unknown, z.infer<typeof querySchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   querySchema,
   handler: async ({ actor, query }) => {
     const today = new Date();
@@ -46,6 +47,7 @@ const actionSchema = z.discriminatedUnion('action', [
 
 export const POST = route<z.infer<typeof actionSchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   bodySchema: actionSchema,
   handler: async ({ actor, body, session }) => {
     const viewer = { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') };

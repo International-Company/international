@@ -21,6 +21,7 @@ const paramsSchema = z.object({ id: z.string().min(1) });
 /** One notice, with what its agent has said so far. */
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   paramsSchema,
   handler: async ({ params, actor }) => noticeDetail(actor.id, params.id),
 });
@@ -45,6 +46,7 @@ const patchSchema = z.object({
 /** What the teller read off the notice. */
 export const PATCH = route<z.infer<typeof patchSchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   paramsSchema,
   bodySchema: patchSchema,
   handler: async ({ params, body, actor }) =>
@@ -129,6 +131,7 @@ const actionSchema = z.discriminatedUnion('action', [
 /** Sent to the agent for checking, decided, or opened again. */
 export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  notForInquiry: true,
   paramsSchema,
   bodySchema: actionSchema,
   handler: async ({ params, body, actor, session }) => {

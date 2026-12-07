@@ -1,4 +1,5 @@
 import type { TranslationKey } from '@/i18n/types';
+import { inquiryOnly } from '@/core/security/inquiry';
 
 /**
  * Navigation model.
@@ -25,6 +26,8 @@ export interface NavItem {
   permissions?: string[];
   /** Hidden from anyone holding one of these, who has a fuller view elsewhere. */
   hiddenWith?: string[];
+  /** Not for the inquiries desk, who handles no money. */
+  notForInquiry?: boolean;
   /** Match child routes for the active state. */
   matchPrefix?: boolean;
   shortcut?: string;
@@ -74,6 +77,14 @@ export const NAVIGATION: NavSection[] = [
     labelKey: 'nav.counter',
     items: [
       {
+        // The inquiries desk's own page: first, so it is where they land.
+        href: '/inquiry',
+        labelKey: 'nav.inquiry',
+        icon: 'customers',
+        permissions: ['inquiry.desk'],
+        hiddenWith: ['exchange.remittance.use'],
+      },
+      {
         // The menus the tellers see: the supervisor hides some, and the manager.
         href: '/counter/menus',
         labelKey: 'nav.tellerMenus',
@@ -101,6 +112,7 @@ export const NAVIGATION: NavSection[] = [
         labelKey: 'nav.remittanceBoard',
         icon: 'track',
         permissions: ['customers.whatsapp'],
+        notForInquiry: true,
       },
       {
         // Each country linked to its agent's group: the remittance goes there with a tap.
@@ -121,7 +133,7 @@ export const NAVIGATION: NavSection[] = [
         href: '/counter/remit-info',
         labelKey: 'nav.remitInfo',
         icon: 'rates',
-        permissions: ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage'],
+        permissions: ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk'],
         matchPrefix: true,
       },
       {
@@ -404,6 +416,7 @@ export const NAVIGATION: NavSection[] = [
  */
 export function visibleNavigation(permissions: string[]): NavSection[] {
   const granted = new Set(permissions);
+  const inquiry = inquiryOnly(permissions);
 
   return NAVIGATION.map((section) => ({
     ...section,
@@ -411,6 +424,7 @@ export function visibleNavigation(permissions: string[]): NavSection[] {
       (item) =>
         (!item.permissions || item.permissions.some((p) => granted.has(p))) &&
         !item.hiddenWith?.some((p) => granted.has(p)) &&
+        !(item.notForInquiry && inquiry) &&
         // Hidden from this teller by their supervisor.
         !granted.has(`nav.hidden:${item.href}`),
     ),

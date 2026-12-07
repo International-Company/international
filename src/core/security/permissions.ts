@@ -219,6 +219,9 @@ export const PERMISSIONS: PermissionDefinition[] = [
     'قراءة محادثات رقم كل موظف والرقم الخاص، دون الرد', true),
 
   // --- Settings ------------------------------------------------------------
+  def('inquiry.desk', 'customers', 'view', 'Inquiry desk', 'مكتب الاستعلامات',
+    'Answer customers: prices, the state of a remittance or transfer, customer files — no amounts, no money',
+    'الرد على العملاء: الأسعار وحالة الحوالة أو التحويل وملفات العملاء — بلا مبالغ ولا حركات'),
   def('settings.view', 'settings', 'view', 'View settings', 'عرض الإعدادات',
     'View system configuration', 'عرض إعدادات النظام'),
   def('settings.manage', 'settings', 'manage', 'Manage settings', 'إدارة الإعدادات',
@@ -253,8 +256,8 @@ export interface RoleDefinition {
 }
 
 /**
- * The system has exactly two roles: a manager who supervises, and a teller who
- * operates. Nothing else.
+ * Two roles run the counter: a manager who supervises, and a teller who
+ * operates. A third, the inquiries desk, answers customers and touches no money.
  *
  * A teller records and posts their own work; the manager sees all of it, holds
  * the actions that undo it, and controls rates, the daily close and the system
@@ -316,6 +319,17 @@ export const SYSTEM_ROLES: RoleDefinition[] = [
       'customers.create',
       'customers.update',
     ],
+  },
+  {
+    key: 'INQUIRY',
+    nameEn: 'Inquiries',
+    nameAr: 'الاستعلامات',
+    descriptionEn:
+      'Answers customers and handles no money: prices and the remittance calculator, whether a remittance or transfer was recorded and sent (never its amount), customer files, and the customers’ WhatsApp. Records nothing and prints nothing.',
+    descriptionAr:
+      'يجيب العملاء ولا يلمس المال: الأسعار وحاسبة الحوالات، وهل سُجّلت الحوالة أو أُرسل التحويل (دون مبالغ)، وملفات العملاء، والرد على واتساب العملاء. لا يسجّل حركة ولا يطبع إيصالاً.',
+    level: 60,
+    permissions: ['inquiry.desk', 'customers.whatsapp', 'customers.view', 'customers.create', 'customers.update'],
   },
 ];
 

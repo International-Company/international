@@ -16,7 +16,12 @@ const paramsSchema = z.object({ id: z.string().min(1) });
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.view'],
   paramsSchema,
-  handler: async ({ params }) => getCustomer(params.id),
+  handler: async ({ params, actor }) => {
+    const customer = await getCustomer(params.id);
+    // Without the deals' own permission, a customer's deals are listed without their sums.
+    if (actor.permissions.includes('exchange.transaction.view')) return customer;
+    return { ...customer, transactions: customer.transactions.map(({ fromAmount: _f, toAmount: _t, ...deal }) => ({ ...deal, fromAmount: null, toAmount: null })) };
+  },
 });
 
 const updateSchema = z.object({

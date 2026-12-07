@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { addInfoCountry, listInfoCountries } from '@/modules/remit-info/remit-info.service';
 
-const VIEW = ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage'];
+const VIEW = ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk'];
 const MANAGE = 'exchange.rate.manage';
 
 /** The countries on the remittance desk's sheet; the manager also sees the hidden ones. */
