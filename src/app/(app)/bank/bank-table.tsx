@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  UserCheck,
   CircleHelp,
   CheckCircle2,
   CheckSquare,
@@ -706,6 +707,21 @@ export function BankTable({
       </span>
     ) : null;
 
+  /** A remittance paid out by bank: the agent who checked it. */
+  const agentChip = (line: Line) =>
+    line.agent ? (
+      <span
+        className="inline-flex max-w-[12rem] items-center gap-1 truncate font-medium text-primary-text"
+        title={
+          t('bankTable.agentChecked', { name: line.agent.name }) +
+          (line.agent.confirmedBy ? ` · ${t('bankTable.agentConfirmedBy', { name: line.agent.confirmedBy })}` : '')
+        }
+      >
+        <UserCheck className="size-3 shrink-0" />
+        {t('bankTable.agent', { name: line.agent.name })}
+      </span>
+    ) : null;
+
   const stateChip = (line: Line) => {
     const state = stateOf(line);
     return (
@@ -998,6 +1014,7 @@ export function BankTable({
                                 </span>
                               )}
                               {walletChip(line)}
+                              {agentChip(line)}
                               {line.unsentMessage && stateOf(line) !== 'done' && (
                                 <span className="font-medium text-warning-text" title="سُجّلت في النظام ولم تصل رسالتها لمجموعة التحويلات بعد">
                                   ⏳ لم تصل للمجموعة
@@ -1174,6 +1191,7 @@ export function BankTable({
                                 <span className="line-clamp-1 max-w-[12rem] text-primary-text">→ {line.forwardedTo!.map((entry) => entry.group).join('، ')}</span>
                               )}
                               {walletChip(line)}
+                              {agentChip(line)}
                               {line.unsentMessage && stateOf(line) !== 'done' && (
                                 <span className="font-medium text-warning-text">⏳ لم تصل للمجموعة</span>
                               )}

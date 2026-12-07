@@ -351,7 +351,11 @@ export async function desk(
   const kindOfLine = (source: string | undefined) =>
     (source === 'group' ? 'request' : source === 'tiktok' ? 'tiktok' : 'deal') as 'deal' | 'request' | 'tiktok';
   const countedLines = [...lists.waiting, ...lists.sent, ...(lists.range ?? [])].filter((line) => line.status !== 'REVERSED');
-  const [kept, forwards, paid, assigned] = await Promise.all([
+  // A remittance paid out by bank: the agent's group that checked it, from its notice.
+  const dealIds = countedLines
+    .filter((line) => ((line as { source?: string }).source ?? 'deal') === 'deal')
+    .map((line) => line.id);
+  const [kept, forwards, paid, assigned, notices] = await Promise.all([
     refs.length
       ? db.groupMessage.findMany({
           where: { OR: refs.map((ref) => ({ chat: ref.chat, waId: ref.waId })) },
@@ -372,7 +376,28 @@ export async function desk(
           select: { kind: true, refId: true, status: true, tellerId: true },
         })
       : Promise.resolve([]),
+    dealIds.length
+      ? db.remittanceNotice.findMany({
+          where: {
+            direction: 'IN',
+            OR: [{ transactionId: { in: dealIds } }, { extraTransactionId: { in: dealIds } }],
+          },
+          select: { transactionId: true, extraTransactionId: true, agentName: true, agentChat: true, decidedByName: true },
+        })
+      : Promise.resolve([]),
   ]);
+  // A notice that kept only the group's id: its name from the routes.
+  const unnamed = [...new Set(notices.filter((row) => !row.agentName && row.agentChat).map((row) => row.agentChat!))];
+  const routeNames = unnamed.length
+    ? await db.remittanceRoute.findMany({ where: { groupChat: { in: unnamed } }, select: { groupChat: true, groupName: true } })
+    : [];
+  const agentOf = (id: string) => {
+    const row = notices.find((entry) => entry.transactionId === id || entry.extraTransactionId === id);
+    if (!row || (!row.agentName && !row.agentChat)) return null;
+    const name =
+      row.agentName ?? routeNames.find((route) => route.groupChat === row.agentChat && route.groupName)?.groupName ?? null;
+    return name ? { name, confirmedBy: row.decidedByName } : null;
+  };
   /*
    * Where each was passed on to. Passed on by a person, or to one of the groups
    * that carry transfers out, a transfer still waiting is "forwarded": someone
@@ -432,6 +457,8 @@ export async function desk(
     return {
       ...rest,
       wallet: walletOf(kindOf((line as { source?: string }).source), line.id),
+      /** A remittance paid out by bank: the agent who checked it. */
+      agent: kindOf((line as { source?: string }).source) === 'deal' ? agentOf(line.id) : null,
       /** Sent so far, as its receipts read: of one paid in parts, or one closed short of its sum. */
       paid:
         line.status !== 'REVERSED'

@@ -33,6 +33,8 @@ export interface Line {
   origin?: Origin;
   /** Handed to a teller's Jawwal Pay wallet: whose, and whether it was sent from there. */
   wallet?: { status: 'ASSIGNED' | 'DONE'; teller: string } | null;
+  /** A remittance paid out by bank: the agent's group that checked it, and who confirmed it here. */
+  agent?: { name: string; confirmedBy: string | null } | null;
   /** Recorded, but its message has not reached the group yet. */
   unsentMessage?: boolean;
   /** Passed on by a person, or to a group that carries transfers out. */

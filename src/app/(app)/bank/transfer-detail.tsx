@@ -22,6 +22,7 @@ import {
   Undo2,
   Wallet,
   X,
+  UserCheck,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
@@ -622,6 +623,25 @@ export function TransferDetail({
                       <Copy className="size-3" />
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* --- A remittance paid out by bank: the agent who checked it --- */}
+              {line?.agent && (
+                <div className="flex items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 ring-1 ring-border-subtle">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-subtle text-primary-text">
+                    <UserCheck className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-content">
+                      {t('bankTable.agentChecked', { name: line.agent.name })}
+                    </p>
+                    {line.agent.confirmedBy && (
+                      <p className="truncate text-[11px] text-content-tertiary">
+                        {t('bankTable.agentConfirmedBy', { name: line.agent.confirmedBy })}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
 
