@@ -4357,6 +4357,24 @@ const en = {
     logView: 'Detailed log',
     listView: 'List',
   },
+  imageReader: {
+    title: 'Read photo',
+    read: 'Read photo',
+    select: 'Select',
+    drawHint: 'Drag a box around what you want',
+    reading: 'The AI is reading the photo…',
+    wholeRead: 'Whole photo · tap any line to copy it',
+    partRead: 'Selected part · tap any line to copy it',
+    copyAll: 'Copy all',
+    copyText: 'Copy text',
+    showText: 'Show all text',
+    hideText: 'Hide text',
+    copyPicture: 'Copy part as image',
+    savePicture: 'Save part',
+    nothing: 'No text found in this photo.',
+    failed: 'Could not read it now, try again.',
+    unavailable: 'Photo reading is off: no AI key is set.',
+  },
 } as const;
 
 export default en;

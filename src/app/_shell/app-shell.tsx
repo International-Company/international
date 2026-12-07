@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { PhotoLinks } from './photo-links';
 import { usePathname, useRouter } from 'next/navigation';
 import {
     ChevronsLeft,
@@ -156,6 +157,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen bg-canvas">
+      <PhotoLinks />
       {/*
         Above everything, including the sidebar. Its height is fixed at 2rem and
         the three things beneath it are offset by exactly that — the sidebar

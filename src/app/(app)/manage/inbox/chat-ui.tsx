@@ -15,6 +15,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { ReaderButtons, ReaderPanel, SelectLayer, useImageReader } from '@/ui/image-reader';
 
 /** Colours a name is drawn in, the same name always the same, as WhatsApp does for group members. */
 const PALETTE = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774', '#06cf9c', '#d64c8b'];
@@ -187,10 +188,13 @@ export function Lightbox({ src, onClose, label }: { src: string | null; onClose:
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [src, onClose]);
+  const picture = useRef<HTMLImageElement>(null);
+  const reader = useImageReader(picture, src ?? '');
   if (!src) return null;
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label={label}>
       <div className="flex shrink-0 items-center justify-end gap-1 p-2">
+        <ReaderButtons reader={reader} className="inline-flex h-11 min-w-11 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white" />
         <a
           href={src}
           download
@@ -210,8 +214,10 @@ export function Lightbox({ src, onClose, label }: { src: string | null; onClose:
       </div>
       <button type="button" className="flex min-h-0 flex-1 items-center justify-center p-3" onClick={onClose} aria-label="close">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={label} className="max-h-full max-w-full rounded object-contain" onClick={(event) => event.stopPropagation()} />
+        <img ref={picture} src={src} alt={label} className="max-h-full max-w-full rounded object-contain" onClick={(event) => event.stopPropagation()} />
       </button>
+      <SelectLayer reader={reader} img={picture} />
+      <ReaderPanel reader={reader} />
     </div>
   );
 }
@@ -277,6 +283,14 @@ export function PhotoViewer({
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number }; moved: boolean } | null>(null);
   const swipe = useRef<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const reader = useImageReader(picture, photo?.src ?? '');
+  // A box is drawn over the photo as it is: whole, unturned.
+  useEffect(() => {
+    if (!reader.selecting) return;
+    setZoom(1);
+    setTurn(0);
+  }, [reader.selecting]);
   const rtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
 
   // Each photo opens whole and unturned, its thumbnail brought into view.
@@ -390,6 +404,7 @@ export function PhotoViewer({
         >
           <RotateCw className="size-5" />
         </button>
+        <ReaderButtons reader={reader} className={iconButton} />
         <a href={photo.src} download aria-label={words.save} title={words.save} className={iconButton}>
           <Download className="size-5" />
         </a>
@@ -421,6 +436,7 @@ export function PhotoViewer({
         )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          ref={picture}
           key={photo.src}
           src={photo.src}
           alt={photo.caption || words.photo}
@@ -486,6 +502,9 @@ export function PhotoViewer({
           </>
         )}
       </div>
+
+      <SelectLayer reader={reader} img={picture} />
+      <ReaderPanel reader={reader} />
 
       {/* Its words, and every photo of the conversation in a strip. */}
       <div className="shrink-0 bg-gradient-to-t from-black/80 to-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]">
