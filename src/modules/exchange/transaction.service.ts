@@ -479,6 +479,23 @@ export async function record(
  * roles differ on a transaction, and too important to rest on a single caller
  * remembering to guard it.
  */
+/**
+ * Whose drawer a reversed deal's cash comes back through.
+ *
+ * Only the shift it was recorded on still holds that cash. A deal from an
+ * earlier shift — yesterday's, reversed today — was handed over when that
+ * shift closed, so it comes back through the treasury, not the new shift's
+ * drawer, which never held it.
+ */
+export async function reversalCashOwner(tellerId: string | null, recordedAt: Date, db: DbClient = prisma) {
+  if (!tellerId) return drawers.TREASURY;
+  const sameShift = await db.shift.findFirst({
+    where: { tellerId, status: 'OPEN', openedAt: { lte: recordedAt } },
+    select: { id: true },
+  });
+  return sameShift ? drawers.tellerOwner(tellerId) : drawers.TREASURY;
+}
+
 export async function reverse(
   id: string,
   reason: string,
@@ -633,7 +650,7 @@ export async function reverse(
       select: { drawer: { select: { ownerKey: true } } },
     });
     const tellerId = movedCash ? drawers.ownerTellerId(movedCash.drawer.ownerKey) : null;
-    const cashOwner = tellerId ? await cashOwnerFor(tellerId, tx) : drawers.TREASURY;
+    const cashOwner = await reversalCashOwner(tellerId, original.createdAt, tx);
 
     /*
      * Every leg goes back to the balance it came from.
@@ -1208,9 +1225,8 @@ export async function changeIntake(
       select: { drawer: { select: { ownerKey: true } } },
     });
     const tellerId = movedCash ? drawers.ownerTellerId(movedCash.drawer.ownerKey) : null;
-    const cashOwner = tellerId
-      ? await cashOwnerFor(tellerId, tx)
-      : await cashOwnerFor(original.createdById, tx);
+    // Only the shift it was recorded on: an earlier shift's cash is in the treasury now.
+    const cashOwner = await reversalCashOwner(tellerId ?? original.createdById, original.createdAt, tx);
 
     const common = {
       currency: original.fromCurrency,
