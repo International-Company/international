@@ -53,11 +53,11 @@ export interface ImageReading {
   text: string;
 }
 
-async function ask(model: string, photo: string, area: boolean) {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 45_000, maxRetries: 1 });
+async function ask(model: string, photo: string, area: boolean, timeout: number) {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout, maxRetries: 1 });
   return client.beta.messages.parse({
     model,
-    max_tokens: 4000,
+    max_tokens: 8000,
     system: area ? AREA : WHOLE,
     output_config: { format: betaZodOutputFormat(Reading) },
     messages: [
@@ -78,13 +78,19 @@ export async function readImage(photo: string, area: boolean): Promise<ImageRead
   try {
     let response;
     try {
-      response = await ask(QUICK, photo, area);
+      response = await ask(QUICK, photo, area, 40_000);
+      // Nothing usable from the quick one (an answer cut short, or none): the careful one reads it.
+      if (!response.parsed_output && response.stop_reason !== 'refusal') throw new Error(`quick reader gave nothing (${response.stop_reason})`);
     } catch (error) {
-      // A model this account cannot use yet: the careful one reads it instead.
-      if (error instanceof Anthropic.APIError && (error.status === 400 || error.status === 404)) {
-        log.warn('The quick reader was refused; reading with the careful one', { status: error.status });
-        response = await ask(CAREFUL, photo, area);
-      } else throw error;
+      // Whatever stopped the quick one — refused, busy, slow, cut short — the
+      // careful one reads it instead. Not when the account itself is the
+      // trouble (no credit, a bad key): the careful one would fail the same.
+      if (noteIfCreditOut(error) || (error instanceof Anthropic.APIError && (error.status === 401 || error.status === 403))) throw error;
+      log.warn('The quick reader failed; reading with the careful one', {
+        status: error instanceof Anthropic.APIError ? error.status : undefined,
+        reason: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
+      });
+      response = await ask(CAREFUL, photo, area, 90_000);
     }
     creditIsBack();
     void recordUsage('photo', response.usage).catch(() => undefined);
