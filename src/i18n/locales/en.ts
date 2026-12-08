@@ -894,7 +894,7 @@ const en = {
   },
   bankTable: {
     inWallets: 'In wallets',
-    inWalletsHint: 'Transfers handed to Jawwal Pay wallets and not sent yet',
+    inWalletsHint: 'Transfers of the Jawwal Pay wallets and their groups: waiting there, and sent from them',
     inWallet: '{name}’s wallet',
     agent: 'Agent: {name}',
     agentChecked: 'Checked by the agent {name}',

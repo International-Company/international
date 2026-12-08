@@ -64,6 +64,8 @@ type Show = 'all' | 'open' | 'waiting' | 'forwarded' | 'wallet' | 'done' | 'mess
 
 /** Handed to a teller's wallet and not sent yet: it waits on that teller, not on the desk. */
 const inWallet = (line: Line) => line.wallet?.status === 'ASSIGNED' && (stateOf(line) === 'waiting' || stateOf(line) === 'forwarded');
+/** Sent from a wallet: handed to it, or carried out in its group. */
+const fromWallet = (line: Line) => Boolean(line.wallet) && stateOf(line) === 'done';
 
 /**
  * A message of the bank group that looks like a transfer — it carries an
@@ -78,7 +80,7 @@ const SHOWN: Record<Show, LineState[]> = {
   open: ['waiting', 'forwarded'],
   waiting: ['waiting'],
   forwarded: ['forwarded'],
-  wallet: ['waiting', 'forwarded'],
+  wallet: ['waiting', 'forwarded', 'done'],
   done: ['done', 'reversed'],
   messages: ['message'],
   unsorted: ['message'],
@@ -262,7 +264,17 @@ export function BankTable({
     return {
       waiting: of(['waiting'], false),
       forwarded: of(['forwarded'], false),
-      wallet: of(['waiting', 'forwarded'], true),
+      // In the wallets, and sent from them: what waits there and what was carried out there.
+      wallet: (() => {
+        const waiting = of(['waiting', 'forwarded'], true);
+        const sent = everything.filter(fromWallet);
+        const sums = new Map<string, bigint>();
+        for (const line of [...everything.filter(inWallet), ...sent]) {
+          if (line.currency) sums.set(line.currency, (sums.get(line.currency) ?? 0n) + BigInt(line.amount || '0'));
+        }
+        const top = [...sums.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
+        return { count: waiting.count + sent.length, late: waiting.late, sum: top ? { currency: top[0], amount: top[1].toString() } : null };
+      })(),
       done: of(['done']),
       all: of(['waiting', 'forwarded', 'done']),
       messages: everything.filter((line) => stateOf(line) === 'message').length,
@@ -351,7 +363,7 @@ export function BankTable({
     .filter((line) => show === 'remain' || SHOWN[show].includes(stateOf(line)) && (show !== 'partial' || Boolean(line.paid)) && (show !== 'short' || remainingOf(line.amount, line.paid) > 0n && Boolean(line.paid)))
     .filter((line) => show !== 'unsorted' || unsorted(line))
     // In a wallet: its own card, not the desk's waiting ones.
-    .filter((line) => (show === 'wallet' ? inWallet(line) : show === 'waiting' || show === 'forwarded' ? !inWallet(line) : true))
+    .filter((line) => (show === 'wallet' ? inWallet(line) || fromWallet(line) : show === 'waiting' || show === 'forwarded' ? !inWallet(line) : true))
     .filter((line) => !channel || (line.channel ?? '—') === channel)
     .filter((line) => !group || (line.forwardedTo ?? []).some((entry) => entry.group === group))
     // Matched as the search box matches: any name or number, however it is spelt.

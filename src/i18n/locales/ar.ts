@@ -896,7 +896,7 @@ const ar: Dictionary = {
   },
   bankTable: {
     inWallets: 'المحافظ',
-    inWalletsHint: 'حوالات أُسندت لمحافظ جوال باي ولم تُنفَّذ بعد',
+    inWalletsHint: 'حوالات محافظ جوال باي وقروباتها: ما ينتظر فيها وما نُفّذ منها',
     inWallet: 'محفظة {name}',
     agent: 'المندوب: {name}',
     agentChecked: 'شيّكها المندوب {name}',

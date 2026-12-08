@@ -446,17 +446,45 @@ export async function desk(
         select: { id: true, fullNameAr: true },
       })
     : [];
-  const walletOf = (kind: string, id: string) => {
+  /*
+   * Passed on to a wallet's own group: that wallet's, as one handed to it is —
+   * waiting there, or sent from it once it is sent. The group is the wallet.
+   */
+  const { walletLinks } = await import('@/modules/treasury/ewallet-statement.service');
+  const links = Object.entries(await walletLinks().catch(() => ({}))).filter(([, link]) => link.chat);
+  const linkedWallets = links.length
+    ? await db.drawer.findMany({
+        where: { id: { in: links.map(([drawerId]) => drawerId) }, kind: 'EWALLET', isActive: true },
+        select: { id: true, nameAr: true, teller: { select: { fullNameAr: true } } },
+      })
+    : [];
+  const walletByChat = new Map(
+    links.flatMap(([drawerId, link]) => {
+      const wallet = linkedWallets.find((entry) => entry.id === drawerId);
+      return wallet ? [[link.chat, wallet.teller?.fullNameAr || wallet.nameAr] as const] : [];
+    }),
+  );
+  const walletOf = (kind: string, id: string, ref: { chat: string; waId: string } | null, sent: boolean) => {
     const row = assigned.find((entry) => entry.kind === kind && entry.refId === id);
-    return row
-      ? { status: row.status as 'ASSIGNED' | 'DONE', teller: walletTellers.find((teller) => teller.id === row.tellerId)?.fullNameAr ?? '' }
-      : null;
+    if (row) {
+      return { status: row.status as 'ASSIGNED' | 'DONE', teller: walletTellers.find((teller) => teller.id === row.tellerId)?.fullNameAr ?? '' };
+    }
+    if (!ref || walletByChat.size === 0) return null;
+    const passed = forwards.find(
+      (entry) => entry.sourceChat === ref.chat && entry.sourceWaId === ref.waId && walletByChat.has(entry.targetChat),
+    );
+    return passed ? { status: sent ? ('DONE' as const) : ('ASSIGNED' as const), teller: walletByChat.get(passed.targetChat)! } : null;
   };
   const withMessage = <T extends { id: string; status: string; messageRef: { chat: string; waId: string } | null }>(line: T) => {
     const { messageRef, ...rest } = line;
     return {
       ...rest,
-      wallet: walletOf(kindOf((line as { source?: string }).source), line.id),
+      wallet: walletOf(
+        kindOf((line as { source?: string }).source),
+        line.id,
+        messageRef,
+        line.status !== 'PENDING_TRANSFER' || Boolean((line as { sentAt?: Date | string | null }).sentAt),
+      ),
       /** A remittance paid out by bank: the agent who checked it. */
       agent: kindOf((line as { source?: string }).source) === 'deal' ? agentOf(line.id) : null,
       /** Sent so far, as its receipts read: of one paid in parts, or one closed short of its sum. */
