@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale } from '@/i18n/provider';
 
 /**
@@ -23,6 +23,8 @@ const KEY = 'ifms.autoPrintReceipt';
 const FRAME_LIFETIME_MS = 5 * 60_000;
 
 export function autoPrintEnabled(): boolean {
+  // Drawn on the server first: there is no device there to ask.
+  if (typeof window === 'undefined') return false;
   try {
     const stored = window.localStorage.getItem(KEY);
     if (stored !== null) return stored === '1';
@@ -63,7 +65,9 @@ export function printAfterRecording(
 /** The switch for it, beside the receipt it just printed. */
 export function AutoPrintToggle() {
   const { t } = useLocale();
-  const [enabled, setEnabled] = useState(autoPrintEnabled);
+  // Read from this device once on it, not while the server draws the page.
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => setEnabled(autoPrintEnabled()), []);
 
   return (
     <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-content-secondary">
