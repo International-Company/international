@@ -15,8 +15,9 @@ const log = createLogger('bank:payments');
 /**
  * A transfer paid in parts: each receipt it carries is read for the sum it
  * shows, so the desk sees what was sent and what is left — and the group the
- * transfer was asked in is told, part by part. The transfer still closes only
- * when a person presses "sent".
+ * transfer was asked in is told, part by part. Its receipts adding up to the
+ * whole close it; a 👍 on it while some is left is held; and one marked sent
+ * before its receipts were read short goes back to waiting.
  */
 
 const DESK = ['bank.execute', 'exchange.transfer.confirm'];
@@ -208,6 +209,7 @@ async function writeRead(
     if (existing) await prisma.transferPayment.update({ where: { id: existing.id }, data });
     else await prisma.transferPayment.create({ data: { kind, refId: id, receiptId, ...data } });
     await announce(kind, id);
+    await reopenIfShort(kind, id);
   } catch (error) {
     log.warn('Could not keep the sum a receipt was read for', { error });
   }
@@ -231,7 +233,10 @@ async function readPayment(paymentId: string) {
         name: reading?.name ?? null,
       },
     });
-    if (amount) await announce(row.kind as ReceiptKind, row.refId);
+    if (amount) {
+      await announce(row.kind as ReceiptKind, row.refId);
+      if (Date.now() - row.createdAt.getTime() < LATE_READ_MS) await reopenIfShort(row.kind as ReceiptKind, row.refId);
+    }
   } catch (error) {
     log.warn('Could not read a transfer receipt', { error });
     await prisma.transferPayment.updateMany({ where: { id: paymentId, status: 'READING' }, data: { status: 'UNREAD' } }).catch(() => undefined);
@@ -427,6 +432,108 @@ export async function coverOf(kind: ReceiptKind, id: string, receiptId: string, 
   if (!row?.amount || !target) return 'unknown' as const;
   if (row.currency && row.currency !== target.currency) return 'unknown' as const;
   return leftOf(target.total, row.amount) === 0n ? ('whole' as const) : ('short' as const);
+}
+
+/**
+ * The receipts together, once this one is read: 'whole' when what they add up
+ * to covers the transfer — the rest of a transfer paid in two has come —
+ * 'short' when some is still to send, 'unknown' when this one could not be read.
+ */
+export async function coverAll(kind: ReceiptKind, id: string, receiptId: string, waitMs = 45_000) {
+  if ((await coverOf(kind, id, receiptId, waitMs)) === 'unknown') return 'unknown' as const;
+  const target = await targetOf(kind, id);
+  if (!target) return 'unknown' as const;
+  const rows = await prisma.transferPayment.findMany({ where: { kind, refId: id } });
+  return leftOf(target.total, paidOf(rows, target.currency)) === 0n ? ('whole' as const) : ('short' as const);
+}
+
+/**
+ * Paid in part, as the receipts read so far say: what was sent and what is
+ * left — or null when nothing was read, or it is all sent. A 👍 on such a
+ * transfer is held.
+ */
+export async function partHeld(kind: ReceiptKind, id: string): Promise<{ paid: bigint; left: bigint } | null> {
+  const target = await targetOf(kind, id);
+  if (!target) return null;
+  const rows = await prisma.transferPayment.findMany({ where: { kind, refId: id } });
+  const paid = paidOf(rows, target.currency);
+  if (paid <= 0n) return null;
+  const left = leftOf(target.total, paid);
+  if (left === 0n) return null;
+  return { paid, left };
+}
+
+/** A receipt read this long after it came is an old one read again, not news about a transfer just closed. */
+const LATE_READ_MS = 2 * 60 * 60_000;
+/** Closed this long ago, a transfer is the office's to look at, not the bot's to open again. */
+const REOPEN_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * Marked sent, then its receipts read short of the sum: the reading came after
+ * the mark. A group's request or a TikTok withdrawal goes back to waiting —
+ * «جزئي», the rest's receipt still to come; a deal is left as it is, its
+ * confirmation being money's. The office is told; nothing is written in the
+ * group. Once a transfer: put back to sent by hand, it stays sent.
+ */
+async function reopenIfShort(kind: ReceiptKind, id: string): Promise<void> {
+  try {
+    const target = await targetOf(kind, id);
+    if (!target || target.pending) return;
+    const rows = await prisma.transferPayment.findMany({ where: { kind, refId: id } });
+    const paid = paidOf(rows, target.currency);
+    if (paid <= 0n) return;
+    const left = leftOf(target.total, paid);
+    if (left === 0n) return;
+    const sentAt =
+      kind === 'request'
+        ? (await prisma.bankRequest.findUnique({ where: { id }, select: { sentAt: true, status: true } }))
+        : kind === 'tiktok'
+          ? (await prisma.tiktokWithdrawal.findUnique({ where: { id }, select: { sentAt: true, deletedAt: true } }))
+          : null;
+    const dealSent =
+      kind === 'deal' ? (await prisma.transaction.findUnique({ where: { id }, select: { transferConfirmedAt: true } }))?.transferConfirmedAt : null;
+    const marked = kind === 'deal' ? dealSent : sentAt?.sentAt;
+    if (!marked || Date.now() - marked.getTime() > REOPEN_WINDOW_MS) return;
+    if (kind === 'request' && (sentAt as { status?: string } | null)?.status !== 'SENT') return;
+    if (kind === 'tiktok' && (sentAt as { deletedAt?: Date | null } | null)?.deletedAt) return;
+
+    const reopen = kind !== 'deal';
+    const { transferName } = await import('./bank-receipts.service');
+    const name = await transferName(kind, id);
+    const { alertManager } = await import('./alerts.service');
+    // Said once — and only the first time is it opened again.
+    const first = await alertManager({
+      key: `part-reopen:${kind}:${id}`,
+      titleAr: reopen ? 'حركة عادت «جزئي» — لم يكتمل التحويل' : 'حركة منفّذة بمبلغ أقل من المطلوب',
+      bodyAr: reopen
+        ? `${name}: عُلّمت منفّذة، ثم قُرئ من إشعاراتها ${figure(paid)} من ${figure(target.total)} ${target.currency}. المتبقي ${figure(left)} ${target.currency}. أُعيدت إلى الانتظار حتى يصل إشعار الباقي، أو تُسوّى من «بنك».`
+        : `${name}: عُلّمت منفّذة، ثم قُرئ من إشعاراتها ${figure(paid)} من ${figure(target.total)} ${target.currency}. المتبقي ${figure(left)} ${target.currency}. لم تُغيَّر حالتها.`,
+    });
+    if (!first || !reopen) return;
+
+    if (kind === 'request') {
+      const done = await prisma.bankRequest.updateMany({ where: { id, status: 'SENT' }, data: { status: 'PENDING', sentAt: null, sentByName: null } });
+      if (done.count === 0) return;
+    } else {
+      const done = await prisma.tiktokWithdrawal.updateMany({ where: { id, sentAt: { not: null }, deletedAt: null }, data: { sentAt: null, sentByName: null } });
+      if (done.count === 0) return;
+    }
+    const { record } = await import('@/modules/audit/audit.service');
+    await record({
+      action: 'UPDATE',
+      module: 'bank',
+      entityType: kind === 'request' ? 'BankRequest' : 'TiktokWithdrawal',
+      entityId: id,
+      summaryEn: 'Put back to waiting by the bot: its receipts, read after it was marked sent, fall short of the sum',
+      summaryAr: 'أعادها البوت إلى الانتظار: إشعاراتها، المقروءة بعد تعليمها منفّذة، أقل من المبلغ',
+      actor: { name: 'البوت' },
+    });
+    log.info('A transfer marked sent was put back to waiting: its receipts fall short', { kind });
+    // Its parts read while it was marked sent are not told in the group now: nothing is written there.
+    await prisma.transferPayment.updateMany({ where: { kind, refId: id, announcedAt: null }, data: { announcedAt: new Date() } });
+  } catch (error) {
+    log.warn('Could not look at a transfer read short after it was marked sent', { error });
+  }
 }
 
 /** Sent in part already: a sum read or written on one of its other receipts. */

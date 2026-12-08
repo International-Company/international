@@ -24,7 +24,7 @@ import {
   usedElsewhere,
 } from './bank-receipts.service';
 import { alertManager } from './alerts.service';
-import { coverOf, hasPartBefore, notePaymentRead, transferTarget } from './transfer-payments.service';
+import { coverAll, coverOf, hasPartBefore, notePaymentRead, partHeld, transferTarget } from './transfer-payments.service';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { sentToLinkedAccount } from './account-match';
 import { parseMoney } from '@/core/money/money';
@@ -380,11 +380,26 @@ async function onReaction(reaction: GroupReaction): Promise<void> {
   // On a message of several transfers, every one of them still waiting.
   if (found.parts) {
     for (const part of found.parts.filter((entry) => entry.waiting)) {
-      await markDone({ ...found, id: part.id, waiting: true }, who, '👍', reaction.chat);
+      const one = { ...found, id: part.id, waiting: true };
+      if (await heldShort(one)) continue;
+      await markDone(one, who, '👍', reaction.chat);
     }
     return;
   }
+  if (await heldShort(found)) return;
   await markDone(found, who, '👍', reaction.chat);
+}
+
+/**
+ * A 👍 on a transfer paid only in part, as its receipts read: not taken as
+ * sent. It stays «جزئي» until the rest's receipt comes, or the desk settles
+ * the rest by hand. Nothing is written in the group.
+ */
+async function heldShort(found: Found): Promise<boolean> {
+  const held = await partHeld(found.kind, found.id).catch(() => null);
+  if (!held) return false;
+  log.info('A 👍 on a transfer paid only in part was held', { kind: found.kind });
+  return true;
 }
 
 /**
@@ -1172,7 +1187,20 @@ async function takeAccepted(
    */
   const elsewhere = sighting.chat !== found.ref.chat;
   if (await hasPartBefore(found.kind, found.id, added)) {
-    log.info('A part of a transfer came from a group; the desk closes it');
+    // The rest of a transfer paid in parts: read, then all its receipts together — the whole sum come, it is sent.
+    const all = found.waiting ? await coverAll(found.kind, found.id, added) : 'unknown';
+    if (all === 'whole') {
+      log.info('The last part of a transfer came from a group; all its receipts cover it');
+      const who =
+        by?.who ||
+        sighting.name?.trim() ||
+        (sighting.phone ? `+${sighting.phone.split('@')[0]}` : null) ||
+        (sighting.fromMe ? 'المكتب' : 'واتساب');
+      // Sent, as a whole receipt makes it: the transfer's own group answered by the mark itself.
+      await markDone(found, who, '📎', sighting.chat);
+      return true;
+    }
+    log.info('A part of a transfer came from a group; some is still to send, or it was not read', { cover: all });
     if (elsewhere) await relayReceipt(found.kind, found.id, file, true);
     return true;
   }
