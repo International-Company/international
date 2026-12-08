@@ -55,6 +55,8 @@ type Found = {
   waiting: boolean;
   /** Its message as the desk's list knows it: where a "passed on" is written. */
   ref: Place;
+  /** Sent, with a receipt, yet paid only in part: still open to a receipt for the rest. */
+  partly?: boolean;
   /** A deal reversed and not corrected into another: what answers it is kept on it, and the manager told. */
   reversed?: string;
   /**
@@ -165,6 +167,51 @@ export async function transferOf(place: Place): Promise<Found | null> {
     }
   }
   return null;
+}
+
+/**
+ * The transfer a photo in a group was already taken as the receipt of: a
+ * second receipt quoting the first — the rest of a transfer paid in two — is
+ * for the same transfer. Only a photo the bot took; one it refused, or never
+ * tied to a transfer, leads nowhere.
+ */
+async function transferOfReceipt(place: Place): Promise<Found | null> {
+  const sourceKey = `${place.chat}|${place.waId}`;
+  const receipt = await prisma.transferReceipt.findUnique({ where: { sourceKey }, select: { kind: true, refId: true } });
+  if (receipt?.kind === 'request') {
+    const row = await prisma.bankRequest.findUnique({ where: { id: receipt.refId }, select: { id: true, chat: true, waId: true, status: true } });
+    if (!row || row.status === 'DISMISSED') return null;
+    return { kind: 'request', id: row.id, waiting: row.status === 'PENDING', ref: { chat: row.chat, waId: messageIdOf(row.waId) } };
+  }
+  if (receipt?.kind === 'tiktok') {
+    const row = await prisma.tiktokWithdrawal.findUnique({
+      where: { id: receipt.refId },
+      select: { id: true, deletedAt: true, sentAt: true, bankChat: true, bankMessageId: true, announcedChat: true, announcedMessageId: true },
+    });
+    if (!row || row.deletedAt) return null;
+    const ref =
+      row.bankChat && row.bankMessageId
+        ? { chat: row.bankChat, waId: row.bankMessageId }
+        : row.announcedChat && row.announcedMessageId
+          ? { chat: row.announcedChat, waId: row.announcedMessageId }
+          : null;
+    return ref ? { kind: 'tiktok', id: row.id, waiting: !row.sentAt, ref } : null;
+  }
+  const proof = await prisma.transactionProof.findFirst({ where: { sourceKey, kind: 'TRANSFER' }, select: { transactionId: true } });
+  if (!proof) return null;
+  const deal = await prisma.transaction.findUnique({
+    where: { id: proof.transactionId },
+    select: { id: true, status: true, copyChat: true, copyMessageId: true, announcedChat: true, announcedMessageId: true },
+  });
+  // A deal undone since: its receipts are not followed to whatever it became.
+  if (!deal || deal.status === 'REVERSED') return null;
+  const ref =
+    deal.copyChat && deal.copyMessageId
+      ? { chat: deal.copyChat, waId: deal.copyMessageId }
+      : deal.announcedChat && deal.announcedMessageId
+        ? { chat: deal.announcedChat, waId: deal.announcedMessageId }
+        : null;
+  return ref ? { kind: 'deal', id: deal.id, waiting: deal.status === 'PENDING_TRANSFER', ref } : null;
 }
 
 /**
@@ -578,7 +625,10 @@ const OPEN_HELD_MS = 15_000;
 async function openTargets(): Promise<OpenTarget[]> {
   if (openHeld && Date.now() - openHeld.at < OPEN_HELD_MS) return openHeld.rows;
   const open = await openTransfers();
-  const rows = await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })));
+  const rows = (await Promise.all(open.map(async (found) => ({ found, target: await transferTarget(found.kind, found.id) })))).filter(
+    // Taken in only for a part still to send: kept while there is one.
+    (row) => !row.found.partly || Boolean(row.target?.left),
+  );
   openHeld = { at: Date.now(), rows };
   return rows;
 }
@@ -594,10 +644,22 @@ function forgetOpenTargets(): void {
  */
 async function openTransfers(): Promise<Found[]> {
   const since = new Date(Date.now() - OPEN_WINDOW_MS);
+  // Those with a part read: marked sent with a receipt, they may still have the rest to come.
+  const paidRows = await prisma.transferPayment.findMany({
+    where: { createdAt: { gte: since }, amount: { not: null } },
+    select: { kind: true, refId: true },
+    distinct: ['kind', 'refId'],
+    take: 500,
+  });
+  const partly = (kind: string) => paidRows.filter((row) => row.kind === kind).map((row) => row.refId);
+  const partlySet = new Set(paidRows.map((row) => `${row.kind}:${row.refId}`));
   const [requests, deals, tiktoks] = await Promise.all([
     prisma.bankRequest.findMany({
-      where: { createdAt: { gte: since }, OR: [{ status: 'PENDING' }, { status: 'SENT', receiptId: null }] },
-      select: { id: true, chat: true, waId: true, status: true },
+      where: {
+        createdAt: { gte: since },
+        OR: [{ status: 'PENDING' }, { status: 'SENT', receiptId: null }, { status: 'SENT', id: { in: partly('request') } }],
+      },
+      select: { id: true, chat: true, waId: true, status: true, receiptId: true },
       take: 300,
     }),
     prisma.transaction.findMany({
@@ -612,35 +674,60 @@ async function openTransfers(): Promise<Found[]> {
       take: 300,
     }),
     prisma.tiktokWithdrawal.findMany({
-      where: { createdAt: { gte: since }, deletedAt: null, receiptId: null, bankChat: { not: null }, bankMessageId: { not: null } },
-      select: { id: true, sentAt: true, bankChat: true, bankMessageId: true },
+      where: {
+        createdAt: { gte: since },
+        deletedAt: null,
+        OR: [{ receiptId: null }, { id: { in: partly('tiktok') } }],
+        bankChat: { not: null },
+        bankMessageId: { not: null },
+      },
+      select: { id: true, sentAt: true, receiptId: true, bankChat: true, bankMessageId: true },
       take: 300,
     }),
   ]);
   return [
     // Its message, whichever of the transfers written in it this is.
-    ...requests.map((row) => ({ kind: 'request' as const, id: row.id, waiting: row.status === 'PENDING', ref: { chat: row.chat, waId: messageIdOf(row.waId) } })),
+    ...requests.map((row) => ({
+      kind: 'request' as const,
+      id: row.id,
+      waiting: row.status === 'PENDING',
+      ref: { chat: row.chat, waId: messageIdOf(row.waId) },
+      ...(row.status === 'SENT' && row.receiptId ? { partly: true } : {}),
+    })),
     ...deals
-      .filter((row) => row.status === 'PENDING_TRANSFER' || row.proofs.length === 0)
+      .filter((row) => row.status === 'PENDING_TRANSFER' || row.proofs.length === 0 || partlySet.has(`deal:${row.id}`))
       .map((row) => ({
         kind: 'deal' as const,
         id: row.id,
         waiting: row.status === 'PENDING_TRANSFER',
         ref: { chat: row.copyChat!, waId: row.copyMessageId! },
+        ...(row.status !== 'PENDING_TRANSFER' && row.proofs.length > 0 ? { partly: true } : {}),
       })),
-    ...tiktoks.map((row) => ({ kind: 'tiktok' as const, id: row.id, waiting: !row.sentAt, ref: { chat: row.bankChat!, waId: row.bankMessageId! } })),
+    ...tiktoks.map((row) => ({
+      kind: 'tiktok' as const,
+      id: row.id,
+      waiting: !row.sentAt,
+      ref: { chat: row.bankChat!, waId: row.bankMessageId! },
+      ...(row.sentAt && row.receiptId ? { partly: true } : {}),
+    })),
   ];
 }
 
 /** The one candidate a receipt reads as: by its account, told apart by the sum when two share it; else, where allowed, by the sum alone. */
-export function pickOne<T extends { target: { account: string | null; total: bigint; currency: string } | null }>(
+export function pickOne<T extends { target: { account: string | null; total: bigint; currency: string; left?: bigint | null } | null }>(
   candidates: T[],
   reading: { account: string | null; amount: string | null; currency: string | null },
   bySumAlone: boolean,
 ): T | undefined {
   const sum = reading.amount ? parseMoney(reading.amount) : null;
   const sumFits = (entry: T) =>
-    Boolean(sum && sum > 0n && entry.target?.total === sum && (!reading.currency || entry.target.currency === reading.currency.toUpperCase()));
+    Boolean(
+      sum &&
+        sum > 0n &&
+        // The whole sum, or — paid in part — what is left of it.
+        (entry.target?.total === sum || entry.target?.left === sum) &&
+        (!reading.currency || entry.target!.currency === reading.currency.toUpperCase()),
+    );
   const byAccount = reading.account ? candidates.filter((entry) => sameAccount(entry.target?.account, reading.account)) : [];
   if (byAccount.length === 1) return byAccount[0];
   if (byAccount.length > 1) {
@@ -676,7 +763,9 @@ async function onLoosePhoto(sighting: GroupSighting): Promise<void> {
   for (const copy of copies) {
     const found = await transferOf({ chat: sighting.chat, waId: copy.targetWaId! });
     const key = found ? `${found.kind}:${found.id}` : null;
-    if (found?.waiting && key && !here.has(key)) here.set(key, { found, waId: copy.targetWaId! });
+    if (!found || !key || here.has(key)) continue;
+    // Waiting — or marked sent with part of it still to send, the rest's receipt still to come.
+    if (found.waiting || (await transferTarget(found.kind, found.id))?.left) here.set(key, { found, waId: copy.targetWaId! });
   }
   const open = (await openTargets()).filter(({ found }) => !here.has(`${found.kind}:${found.id}`));
   if (here.size === 0 && open.length === 0) return;
@@ -884,6 +973,21 @@ async function takeReceipt(
 ): Promise<void> {
   // Quoted here, it is found by the message; matched from elsewhere, it is given.
   let found = known ?? (await transferOf({ chat: sighting.chat, waId: quoted }));
+  if (!found) {
+    // Quoting an earlier receipt: the same transfer — unless it is that very photo sent again.
+    found = await transferOfReceipt({ chat: sighting.chat, waId: quoted });
+    if (found) {
+      const again = await prisma.receiptFingerprint.findFirst({
+        where: { kind: found.kind, refId: found.id, hash: photoHash(file.bytes) },
+        select: { id: true },
+      });
+      if (again) {
+        log.info('A receipt sent again under itself was left alone', { kind: found.kind });
+        return;
+      }
+      log.info('A receipt quoting an earlier receipt was taken for the same transfer', { kind: found.kind, waiting: found.waiting });
+    }
+  }
   // A photo nobody tied to the transfer is not the desk's to hear about when it is turned away.
   const alert: typeof alertManager = (input) => (loose ? Promise.resolve(false) : alertManager(input));
   const refuse: typeof keepRejected = (...args) => (loose ? Promise.resolve() : keepRejected(...args));

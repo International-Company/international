@@ -89,7 +89,21 @@ async function targetOf(kind: ReceiptKind, id: string): Promise<Target | null> {
 /** What a transfer is to send — sum, money, account — and whether it still waits. */
 export async function transferTarget(kind: ReceiptKind, id: string) {
   const target = await targetOf(kind, id);
-  return target ? { total: target.total, currency: target.currency, account: target.account, pending: target.pending } : null;
+  if (!target) return null;
+  return { total: target.total, currency: target.currency, account: target.account, pending: target.pending, left: await partLeft(kind, id, target) };
+}
+
+/**
+ * What is still to send of a transfer paid in part: the receipts read so far
+ * against its sum. Null when nothing was read of it yet, or it is all sent —
+ * a receipt for the rest is then known by this sum as well as by the whole.
+ */
+async function partLeft(kind: ReceiptKind, id: string, target: { total: bigint; currency: string }): Promise<bigint | null> {
+  const rows = await prisma.transferPayment.findMany({ where: { kind, refId: id }, select: { amount: true, currency: true, receiptId: true } });
+  const paid = paidOf(rows, target.currency);
+  if (paid <= 0n) return null;
+  const left = leftOf(target.total, paid);
+  return left > 0n ? left : null;
 }
 
 /** The photo a receipt is, wherever it is kept. */

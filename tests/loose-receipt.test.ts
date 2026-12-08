@@ -32,3 +32,32 @@ describe('a receipt sent without quoting its transfer', () => {
     assert.equal(pickOne(transfers, { account: null, amount: '10000', currency: null }, true)?.id, 'a');
   });
 });
+
+/**
+ * A transfer paid in two: 3,000 of 3,843 sent and read, the rest's receipt —
+ * a wallet's notice with a name but no account — sent on its own. Known by
+ * what is left, as by the whole; never by a sum that fits two.
+ */
+describe('a receipt for the rest of a transfer paid in part', () => {
+  const part = (id: string, account: string, total: number, left: number | null) => ({
+    id,
+    target: { account, total: BigInt(total) * E8, currency: 'ILS', left: left === null ? null : BigInt(left) * E8 },
+  });
+
+  it('is matched by what is left, where the sum alone is allowed', () => {
+    const transfers = [part('a', '0592106620', 3843, 843), part('b', '0599111222', 500, null)];
+    assert.equal(pickOne(transfers, { account: null, amount: '843', currency: 'ILS' }, true)?.id, 'a');
+    // The whole sum still fits it too.
+    assert.equal(pickOne(transfers, { account: null, amount: '3843', currency: null }, true)?.id, 'a');
+  });
+
+  it('is not matched by the sum alone where that is not allowed', () => {
+    const transfers = [part('a', '0592106620', 3843, 843)];
+    assert.equal(pickOne(transfers, { account: null, amount: '843', currency: null }, false), undefined);
+  });
+
+  it('is left alone when what is left of one is the whole of another', () => {
+    const transfers = [part('a', '0592106620', 3843, 843), part('b', '0599111222', 843, null)];
+    assert.equal(pickOne(transfers, { account: null, amount: '843', currency: null }, true), undefined);
+  });
+});
