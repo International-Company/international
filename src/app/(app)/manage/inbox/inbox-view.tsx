@@ -2037,7 +2037,8 @@ function Conversations({
                   <InfoDialog
                     open={infoOpen}
                     onClose={() => setInfoOpen(false)}
-                    onUse={(text) => {
+                    onUse={(text, image) => {
+                      if (image) setPhoto({ data: image, preview: `data:image/jpeg;base64,${image}` });
                       setDraft((current) => (current.trim() ? `${current.trimEnd()}
 
 ${text}` : text));

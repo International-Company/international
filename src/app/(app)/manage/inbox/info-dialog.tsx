@@ -13,6 +13,8 @@ import { cn } from '@/ui/utils';
 import { foldSearch, searchRank } from '@/modules/remit-info/world';
 import { BASES, BASE_NAMES, figure, methodServes, quote, quoteText, type Base, type Direction, type Method, type Rates } from '@/modules/remit-info/remit-info';
 import { Flag } from '../../counter/remit-info/flag';
+import { QrCode } from '@/core/qr/qr-code';
+import { encodeQr, QR_QUIET_ZONE } from '@/core/qr/encoder';
 import { accountsInfoText, countryInfoText, usdtInfoText, type OfficeAccount, type OfficeAddress } from '@/modules/whatsapp/customer-info-text';
 
 interface Country {
@@ -53,7 +55,7 @@ const WAYS: { key: 'BOTH' | Direction; label: string }[] = [
  * prices, or where to pay. Read fresh from the system each time it opens; the
  * words land in the box to read over, never sent on their own.
  */
-export function InfoDialog({ open, onClose, onUse }: { open: boolean; onClose: () => void; onUse: (text: string) => void }) {
+export function InfoDialog({ open, onClose, onUse }: { open: boolean; onClose: () => void; onUse: (text: string, image?: string) => void }) {
   const toast = useToast();
   const [info, setInfo] = useState<Info | null>(null);
   const [tab, setTab] = useState<Tab>('country');
@@ -124,9 +126,10 @@ function WhatsAppText({ text }: { text: string }) {
 }
 
 /** The words as they will go, and the button that puts them in the box. */
-function Preview({ text, onUse, disabled }: { text: string; onUse: (text: string) => void; disabled?: boolean }) {
+function Preview({ text, onUse, disabled, picture }: { text: string; onUse: (text: string) => void; disabled?: boolean; picture?: React.ReactNode }) {
   return (
     <div className="space-y-3">
+      {picture && <div className="flex justify-center rounded-2xl bg-white p-3 ring-1 ring-border-subtle">{picture}</div>}
       <div className="max-h-[38vh] overflow-y-auto whitespace-pre-wrap rounded-2xl bg-[#e7fbe0] px-4 py-3 text-sm leading-relaxed text-[#111b21] ring-1 ring-black/5 dark:bg-[#144d37] dark:text-[#e9edef]">
         <WhatsAppText text={text} />
       </div>
@@ -266,10 +269,12 @@ function CountryTab({ countries, onUse }: { countries: Country[]; onUse: (text: 
   );
 }
 
-function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accounts: OfficeAccount[]) => void; onUse: (text: string) => void }) {
+function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accounts: OfficeAccount[]) => void; onUse: (text: string, image?: string) => void }) {
   const toast = useToast();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(info.accounts.map((entry) => entry.id)));
   const [editing, setEditing] = useState(false);
+  // One picture goes with a WhatsApp message, so one address's code at most.
+  const [qrFor, setQrFor] = useState<string | null>(null);
 
   const toggle = (id: string) =>
     setChosen((current) => {
@@ -280,6 +285,8 @@ function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accou
     });
   const accounts = info.accounts.filter((entry) => chosen.has(entry.id));
   const addresses = info.addresses.filter((entry) => chosen.has(entry.id));
+  // An address taken off the list takes its code with it.
+  const qrAddress = addresses.find((entry) => entry.id === qrFor) ?? null;
 
   if (editing) {
     return (
@@ -322,7 +329,40 @@ function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accou
           تعديل الحسابات
         </button>
       )}
-      {!nothing && <Preview text={accountsInfoText(accounts, addresses)} onUse={onUse} disabled={accounts.length + addresses.length === 0} />}
+      {info.addresses.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-content-secondary">إرفاق رمز QR</p>
+          <div className="flex flex-wrap gap-1.5">
+            {[{ id: null, label: 'بدون' }, ...info.addresses.map((entry) => ({ id: entry.id as string | null, label: entry.network }))].map((option) => (
+              <button
+                key={option.id ?? 'none'}
+                type="button"
+                onClick={() => {
+                  setQrFor(option.id);
+                  // Its code goes with its address: choosing one ticks it.
+                  if (option.id) setChosen((current) => new Set(current).add(option.id!));
+                }}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition-colors',
+                  (qrAddress?.id ?? null) === option.id
+                    ? 'bg-primary text-white ring-primary'
+                    : 'bg-surface text-content-secondary ring-border-subtle hover:text-content',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!nothing && (
+        <Preview
+          text={accountsInfoText(accounts, addresses)}
+          picture={qrAddress ? <QrCode value={qrAddress.address} size={168} title={qrAddress.address} className="rounded-lg" /> : undefined}
+          onUse={(text) => onUse(text, qrAddress ? qrJpeg(qrAddress.address) : undefined)}
+          disabled={accounts.length + addresses.length === 0}
+        />
+      )}
     </div>
   );
 }
@@ -403,4 +443,27 @@ function AccountsEditor({ accounts, onSave, onCancel }: { accounts: OfficeAccoun
       </div>
     </div>
   );
+}
+
+/**
+ * An address's QR as the photo that goes with the message: black on white, a
+ * wide quiet margin, nothing else on it, as the USDT counter draws it. Base64
+ * JPEG, the form every photo in the reply box takes.
+ */
+function qrJpeg(value: string): string {
+  const matrix = encodeQr(value, { level: 'Q' });
+  const extent = matrix.size + QR_QUIET_ZONE * 2;
+  const scale = Math.max(8, Math.ceil(720 / extent));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = extent * scale;
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#000000';
+  matrix.modules.forEach((row, y) =>
+    row.forEach((dark, x) => {
+      if (dark) context.fillRect((x + QR_QUIET_ZONE) * scale, (y + QR_QUIET_ZONE) * scale, scale, scale);
+    }),
+  );
+  return canvas.toDataURL('image/jpeg', 0.95).split(',')[1]!;
 }

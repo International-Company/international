@@ -112,7 +112,7 @@ export interface OfficeAddress {
 
 /** Where the customer pays: the accounts chosen, then the USDT addresses chosen, each easy to copy. */
 export function accountsInfoText(accounts: OfficeAccount[], addresses: OfficeAddress[]): string {
-  const lines = ['🏦 *حساباتنا للتحويل*'];
+  const lines = ['*حساباتنا للتحويل*'];
   for (const account of accounts) {
     lines.push('', `*${account.title.trim()}*`);
     for (const line of account.details.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean)) lines.push(line);
@@ -122,7 +122,7 @@ export function accountsInfoText(accounts: OfficeAccount[], addresses: OfficeAdd
     // Its own line in monospace: one long press copies it whole.
     lines.push(`\`\`\`${address.address}\`\`\``);
   }
-  if (addresses.length > 0) lines.push('', '⚠️ أرسل على نفس الشبكة المكتوبة فقط، وأرسل لنا صورة التحويل بعد الإرسال.');
+  if (addresses.length > 0) lines.push('', 'أرسل على نفس الشبكة المكتوبة فقط، وأرسل لنا صورة التحويل بعد الإرسال.');
   else lines.push('', 'أرسل لنا صورة التحويل بعد الإرسال.');
   return lines.join('\n');
 }
