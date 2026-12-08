@@ -155,6 +155,9 @@ export function BankTable({
   const [channel, setChannel] = useState<string | null>(null);
   /** Only the transfers passed on to this group. */
   const [group, setGroup] = useState<string | null>(null);
+  /** On the wallets card: only this teller's wallet. */
+  const [walletId, setWalletId] = useState<string | null>(null);
+  const [wallets, setWallets] = useState<{ id: string; name: string; teller: string; balance: string; currency: string }[] | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -216,6 +219,18 @@ export function BankTable({
     }, 15_000);
     return () => clearInterval(timer);
   }, [load]);
+
+  // The tellers' wallets and what each holds, read with the list while the wallets card is open.
+  useEffect(() => {
+    if (show !== 'wallet') {
+      setWalletId(null);
+      return;
+    }
+    api
+      .get<{ wallets: { id: string; name: string; teller: string; balance: string; currency: string }[] }>('/api/ewallets/choices')
+      .then((read) => setWallets(read.wallets))
+      .catch(() => undefined);
+  }, [show, desk]);
 
   const onToday = days.from === today().from && days.to === today().to;
   /** Still waiting from an earlier day, on today's list: it moves on with the days until it is sent. */
@@ -364,6 +379,7 @@ export function BankTable({
     .filter((line) => show !== 'unsorted' || unsorted(line))
     // In a wallet: its own card, not the desk's waiting ones.
     .filter((line) => (show === 'wallet' ? inWallet(line) || fromWallet(line) : show === 'waiting' || show === 'forwarded' ? !inWallet(line) : true))
+    .filter((line) => show !== 'wallet' || !walletId || line.wallet?.drawerId === walletId)
     .filter((line) => !channel || (line.channel ?? '—') === channel)
     .filter((line) => !group || (line.forwardedTo ?? []).some((entry) => entry.group === group))
     // Matched as the search box matches: any name or number, however it is spelt.
@@ -802,6 +818,43 @@ export function BankTable({
           );
         })}
       </div>
+
+      {/* --- On the wallets card: each teller's wallet, what it holds or is owed, and a filter --- */}
+      {show === 'wallet' && wallets && wallets.length > 0 && (
+        <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+          {[{ id: null as string | null }, ...wallets].map((entry) => {
+            const picked = walletId === entry.id;
+            const wallet = 'teller' in entry ? entry : null;
+            const count = everything.filter(
+              (line) => (inWallet(line) || fromWallet(line)) && (!wallet || line.wallet?.drawerId === wallet.id),
+            ).length;
+            const balance = wallet ? BigInt(wallet.balance || '0') : 0n;
+            return (
+              <button
+                key={entry.id ?? 'all'}
+                type="button"
+                onClick={() => setWalletId(picked ? null : entry.id)}
+                aria-pressed={picked}
+                className={cn(
+                  'flex min-w-[9rem] shrink-0 snap-start flex-col rounded-xl bg-surface px-3 py-2 text-start ring-1 transition-colors',
+                  picked ? 'ring-2 ring-primary' : 'ring-border-subtle hover:bg-surface-sunken',
+                )}
+              >
+                <span className={cn('truncate text-[13px] font-semibold', picked ? 'text-primary-text' : 'text-content')}>
+                  {wallet ? wallet.teller || wallet.name : t('bankTable.allWallets')}
+                </span>
+                {wallet && (
+                  <span className={cn('mt-1 flex items-center gap-1 text-[12px] tabular-nums', balance < 0n ? 'text-danger-text' : 'text-content-secondary')}>
+                    {t(balance < 0n ? 'bankTable.walletOwed' : 'bankTable.walletHolds')}
+                    <Money value={(balance < 0n ? -balance : balance).toString()} currency={wallet.currency} />
+                  </span>
+                )}
+                <span className="mt-0.5 text-[11px] text-content-tertiary">{t('bankTable.walletLines', { count })}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <Card className="overflow-clip p-0">
         {/* --- Finding: the search, the days, the bank, the rest of the group's talk --- */}

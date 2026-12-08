@@ -373,7 +373,7 @@ export async function desk(
     countedLines.length
       ? db.ewalletAssignment.findMany({
           where: { refId: { in: countedLines.map((line) => line.id) }, status: { in: ['ASSIGNED', 'DONE'] } },
-          select: { kind: true, refId: true, status: true, tellerId: true },
+          select: { kind: true, refId: true, status: true, tellerId: true, drawerId: true },
         })
       : Promise.resolve([]),
     dealIds.length
@@ -461,19 +461,24 @@ export async function desk(
   const walletByChat = new Map(
     links.flatMap(([drawerId, link]) => {
       const wallet = linkedWallets.find((entry) => entry.id === drawerId);
-      return wallet ? [[link.chat, wallet.teller?.fullNameAr || wallet.nameAr] as const] : [];
+      return wallet ? [[link.chat, { drawerId, name: wallet.teller?.fullNameAr || wallet.nameAr }] as const] : [];
     }),
   );
   const walletOf = (kind: string, id: string, ref: { chat: string; waId: string } | null, sent: boolean) => {
     const row = assigned.find((entry) => entry.kind === kind && entry.refId === id);
     if (row) {
-      return { status: row.status as 'ASSIGNED' | 'DONE', teller: walletTellers.find((teller) => teller.id === row.tellerId)?.fullNameAr ?? '' };
+      return {
+        status: row.status as 'ASSIGNED' | 'DONE',
+        teller: walletTellers.find((teller) => teller.id === row.tellerId)?.fullNameAr ?? '',
+        drawerId: row.drawerId,
+      };
     }
     if (!ref || walletByChat.size === 0) return null;
     const passed = forwards.find(
       (entry) => entry.sourceChat === ref.chat && entry.sourceWaId === ref.waId && walletByChat.has(entry.targetChat),
     );
-    return passed ? { status: sent ? ('DONE' as const) : ('ASSIGNED' as const), teller: walletByChat.get(passed.targetChat)! } : null;
+    const wallet = passed ? walletByChat.get(passed.targetChat)! : null;
+    return wallet ? { status: sent ? ('DONE' as const) : ('ASSIGNED' as const), teller: wallet.name, drawerId: wallet.drawerId } : null;
   };
   const withMessage = <T extends { id: string; status: string; messageRef: { chat: string; waId: string } | null }>(line: T) => {
     const { messageRef, ...rest } = line;
