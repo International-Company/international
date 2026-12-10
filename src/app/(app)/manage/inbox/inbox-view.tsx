@@ -557,8 +557,7 @@ function Conversations({
       if (on && result.id) {
         setNumberGroups(null);
         setListView('groups');
-        setThread(null);
-        setSelected(result.id);
+        openChat(result.id);
         toast.success(t('inbox.groupFollowed'));
       } else {
         setNumberGroups((current) =>
@@ -604,16 +603,61 @@ function Conversations({
     }
   }, [failure, base]);
 
+  /*
+   * Conversations already read, kept on the screen: one opened again shows at
+   * once and is brought up to date behind it, as WhatsApp itself does. Each is
+   * as it was last read, and is never shown for longer than that reading takes.
+   */
+  const threads = useRef(new Map<string, { thread: Thread; at: number }>());
+  const asking = useRef(new Set<string>());
+  /** The conversation open now — a reading that comes back for another is kept, not shown. */
+  const openNow = useRef<string | null>(null);
+  useEffect(() => {
+    threads.current.clear();
+  }, [base]);
+
   const read = useCallback(
     async (id: string) => {
       try {
-        setThread(await api.get<Thread>(`${base}/${id}`));
+        const fresh = await api.get<Thread>(`${base}/${id}`);
+        threads.current.set(id, { thread: fresh, at: Date.now() });
+        if (openNow.current !== id) return;
+        // Asked every few seconds: unchanged, the conversation is not drawn again.
+        setThread((current) =>
+          current && current.id === fresh.id && JSON.stringify(current) === JSON.stringify(fresh) ? current : fresh,
+        );
       } catch (cause) {
-        failure(cause);
+        if (openNow.current === id) failure(cause);
       }
     },
     [failure, base],
   );
+
+  /** Read ahead — the mouse over it, a finger on it — without marking it read. */
+  const readAhead = useCallback(
+    (id: string) => {
+      const kept = threads.current.get(id);
+      if ((kept && Date.now() - kept.at < 20_000) || asking.current.has(id) || openNow.current === id) return;
+      asking.current.add(id);
+      const started = Date.now();
+      void api
+        .get<Thread>(`${base}/${id}?peek=1`)
+        .then((fresh) => {
+          // Not over a reading that came back meanwhile, which is newer.
+          if ((threads.current.get(id)?.at ?? 0) < started) threads.current.set(id, { thread: fresh, at: Date.now() });
+        })
+        .catch(() => undefined)
+        .finally(() => asking.current.delete(id));
+    },
+    [base],
+  );
+
+  /** A conversation opened: at once from what was read before, then read afresh. */
+  const openChat = useCallback((id: string) => {
+    openNow.current = id;
+    setSelected(id);
+    setThread(threads.current.get(id)?.thread ?? null);
+  }, []);
 
   const readBusy = useCallback((list: { phone: string; name: string; typing: boolean }[]) => {
     const map = new Map<string, { name: string; typing: boolean }>();
@@ -688,6 +732,7 @@ function Conversations({
   }, [load]);
 
   useEffect(() => {
+    openNow.current = selected;
     if (!selected) return;
     void read(selected);
     const timer = setInterval(() => {
@@ -695,6 +740,20 @@ function Conversations({
     }, 5_000);
     return () => clearInterval(timer);
   }, [selected, read]);
+
+  // The top of the list read ahead once it is first shown, a few at a time, so the first opened is already here.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (warmed.current || !rows || rows.length === 0) return;
+    warmed.current = true;
+    const first = rows.slice(0, 8).map((row) => row.id);
+    first.forEach((id, index) => setTimeout(() => readAhead(id), 300 + index * 250));
+  }, [rows, readAhead]);
+
+  // What the screen shows — an answer just sent, a message changed — is the copy kept.
+  useEffect(() => {
+    if (thread) threads.current.set(thread.id, { thread, at: Date.now() });
+  }, [thread]);
 
   /** A photo opened over everything. */
   const [viewing, setViewing] = useState<string | null>(null);
@@ -1043,8 +1102,7 @@ function Conversations({
         text: fresh.text,
       });
       setFresh({ open: false, phone: '', text: '' });
-      setThread(null);
-      setSelected(id);
+      openChat(id);
       void load();
     } catch (cause) {
       failure(cause);
@@ -1293,9 +1351,10 @@ function Conversations({
                       key={row.id}
                       type="button"
                       aria-pressed={activeNotice === row.id}
+                      onPointerEnter={() => readAhead(row.chatId)}
+                      onTouchStart={() => readAhead(row.chatId)}
                       onClick={() => {
-                        setSelected(row.chatId);
-                        setThread(null);
+                        openChat(row.chatId);
                         setActiveNotice(row.id);
                       }}
                       className={`flex w-full items-center gap-3 border-b border-s-4 border-border-subtle px-3 py-2.5 text-start last:border-b-0 ${
@@ -1419,9 +1478,11 @@ function Conversations({
                 <button
                   type="button"
                   aria-pressed={selected === row.id}
+                  onPointerEnter={() => readAhead(row.id)}
+                  onTouchStart={() => readAhead(row.id)}
+                  onFocus={() => readAhead(row.id)}
                   onClick={() => {
-                    setSelected(row.id);
-                    setThread(null);
+                    openChat(row.id);
                     setDraft('');
                     setPhoto(null);
                     setQuote(null);
@@ -2180,8 +2241,7 @@ ${text}` : text));
                 onDraft={(chatId, text) => {
                   // The customer's conversation, open, with the words in its box to read over.
                   if (selected !== chatId) {
-                    setThread(null);
-                    setSelected(chatId);
+                    openChat(chatId);
                   }
                   setDraft(text);
                   setActiveNotice(null);

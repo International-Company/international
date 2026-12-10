@@ -4,10 +4,14 @@ import { answer, answerVoice, changeMine, reactMine, readChat } from '@/modules/
 
 const paramsSchema = z.object({ id: z.string().min(1) });
 
-export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
+/** Read ahead of being opened — the mouse over it — and so not yet read. */
+const querySchema = z.object({ peek: z.literal('1').optional() });
+
+export const GET = route<unknown, z.infer<typeof querySchema>, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
   paramsSchema,
-  handler: async ({ params, actor }) => readChat(actor.id, params.id),
+  querySchema,
+  handler: async ({ params, query, actor }) => readChat(actor.id, params.id, { watching: Boolean(query.peek) }),
 });
 
 // Words, a photo the screen has already shrunk (base64), or both.

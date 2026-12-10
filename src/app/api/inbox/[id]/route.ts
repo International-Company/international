@@ -4,14 +4,17 @@ import { markSeen, readConversation } from '@/modules/whatsapp/bot-store';
 import { answerCustomer, changeAnswer, MAX_ANSWER_LENGTH, reactAnswer } from '@/modules/whatsapp/inbox.service';
 
 const paramsSchema = z.object({ id: z.string().min(1) });
+/** Read ahead of being opened — the mouse over it — and so not yet read. */
+const querySchema = z.object({ peek: z.literal('1').optional() });
 
-export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
+export const GET = route<unknown, z.infer<typeof querySchema>, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
   paramsSchema,
+  querySchema,
   // Opening it is reading it: what came in is no longer unread.
-  handler: async ({ params }) => {
+  handler: async ({ params, query }) => {
     const thread = await readConversation(params.id);
-    await markSeen(params.id);
+    if (!query.peek) await markSeen(params.id);
     return thread;
   },
 });
