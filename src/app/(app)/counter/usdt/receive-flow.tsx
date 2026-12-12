@@ -877,6 +877,8 @@ export function ReceiveFlow({
         {/* ============ The log of what actually landed ===================== */}
         <Card>
           <CardHeader
+            // The buttons under the words, not beside them squeezing them a word a line: the column is narrow on a laptop too.
+            className="flex-col gap-2"
             title={t('receive.logTitle')}
             description={t('receive.logBody')}
             actions={
@@ -1055,7 +1057,7 @@ export function ReceiveFlow({
                     </div>
 
                     {arrival.fromAddress && (
-                      <p className="text-xs text-content-tertiary">
+                      <p className="break-all text-xs text-content-tertiary">
                         {t('receive.from')}{' '}
                         <span className="font-mono ltr-content">{arrival.fromAddress}</span>
                       </p>
@@ -1111,8 +1113,10 @@ export function ReceiveFlow({
                         {t('receive.details')}
                       </Button>
 
+                      {/* On a phone: the merge tick and the record button on a line of their own, the button wide under the thumb. */}
+                      <div className="flex w-full items-center gap-3 sm:ms-auto sm:w-auto">
                       {arrival.ready && !otherCoin(arrival) && (!mergeToken || mergeToken === arrival.wallet.tokenSymbol) && (
-                        <label className="ms-auto inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm text-content-secondary">
+                        <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm text-content-secondary">
                           <input
                             type="checkbox"
                             className="size-4 accent-[var(--primary)]"
@@ -1130,10 +1134,11 @@ export function ReceiveFlow({
                       )}
 
                       {arrival.ready && (
-                        <Button size="sm" onClick={() => open(arrival)}>
+                        <Button size="sm" className="flex-1 sm:flex-none" onClick={() => open(arrival)}>
                           {t('receive.record')}
                         </Button>
                       )}
+                      </div>
                     </div>
                   </li>
                 ))}

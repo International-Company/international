@@ -178,15 +178,16 @@ function Tab({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5',
-        'text-sm font-semibold transition-colors',
+        // Three on a phone's width: each keeps its words on one line.
+        'flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2.5 sm:gap-2 sm:px-3',
+        'text-[13px] font-semibold transition-colors sm:text-sm',
         active
           ? 'bg-surface text-content shadow-[var(--shadow-sm)]'
           : 'text-content-tertiary hover:text-content',
       )}
     >
-      {icon}
-      {label}
+      <span className="shrink-0 [&>svg]:size-4">{icon}</span>
+      <span className="truncate">{label}</span>
     </button>
   );
 }
