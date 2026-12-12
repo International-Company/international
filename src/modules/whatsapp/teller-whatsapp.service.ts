@@ -14,6 +14,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import { prisma } from '@/core/db/prisma';
+import { wordsIn } from '@/core/db/search';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
@@ -27,6 +28,7 @@ import { customerNames, shownName } from './chat-names';
 import { quoteOf, quotedStanzaId } from './wa-quote';
 import { changeRefusal, changesAllowed } from './message-change';
 import { candidateNumbers } from './inbox-numbers';
+import { afterMessage, snippetAround, waitingSinceOf, type ChatStatus } from './chat-status';
 import { installSignalFilter, isOwnDecryptFailure, countHidden } from './signal-noise';
 
 /**
@@ -146,7 +148,7 @@ async function keep(
   const found = await prisma.tellerChat.findFirst({
     where: { ownerId, OR: [{ chat }, ...(phone ? [{ phone }] : [])] },
     orderBy: { lastMessageAt: 'desc' },
-    select: { id: true, phone: true },
+    select: { id: true, phone: true, status: true, waitingSince: true },
   });
   // Its number newly known: a second conversation kept for the same person is merged into one now, not at the next link.
   let learned = Boolean(phone && found && found.phone !== phone);
@@ -163,14 +165,15 @@ async function keep(
       ? { name: extra.name.trim().slice(0, 80) }
       : {};
   const counted = fromMe ? {} : { unread: { increment: 1 } };
+  const standing = afterMessage(found ?? { status: 'OPEN', waitingSince: null }, { fromMe, group, at: now });
   const row = found
     ? await prisma.tellerChat.update({
         where: { id: found.id },
-        data: { lastMessageAt: now, ...(phone ? { phone } : {}), ...named, ...counted },
+        data: { lastMessageAt: now, ...(phone ? { phone } : {}), ...named, ...counted, ...standing },
         select: { id: true },
       })
     : await prisma.tellerChat.create({
-        data: { ownerId, chat, phone, lastMessageAt: now, ...named, unread: fromMe ? 0 : 1 },
+        data: { ownerId, chat, phone, lastMessageAt: now, ...named, unread: fromMe ? 0 : 1, ...standing },
         select: { id: true },
       });
   const quoted = extra.quotedWaId
@@ -783,7 +786,10 @@ export async function listChats(ownerId: string) {
     },
   });
   const records = await customerNames(rows.map((row) => row.phone));
-  return rows.map((row) => ({
+  return rows.map((row) => {
+    // A group's talk is not a customer waiting on an answer.
+    const awaiting = row.messages[0] && !row.chat.endsWith('@g.us') ? !row.messages[0].fromMe : false;
+    return {
     id: row.id,
     /** WhatsApp's address for it: a person's, to send a notice to for checking. */
     chat: row.chat,
@@ -798,8 +804,54 @@ export async function listChats(ownerId: string) {
     /** The last message was ours, and how far it got: the list shows its ticks. */
     lastFromMe: Boolean(row.messages[0]?.fromMe),
     lastAck: row.messages[0]?.fromMe ? (row.messages[0].ack ?? null) : null,
-    // A group's talk is not a customer waiting on an answer.
-    awaiting: row.messages[0] && !row.chat.endsWith('@g.us') ? !row.messages[0].fromMe : false,
+    awaiting,
+    status: row.status as ChatStatus,
+    /** Since when the customer has waited for an answer, when they have. */
+    waitingSince: waitingSinceOf({ waitingSince: row.waitingSince, awaiting, lastMessageAt: row.lastMessageAt }),
+    };
+  });
+}
+
+/** Where the teller puts one of their conversations: open, waiting on the customer, done. */
+export async function setChatStatus(ownerId: string, id: string, status: ChatStatus) {
+  const row = await prisma.tellerChat.findFirst({ where: { id, ownerId }, select: { id: true } });
+  if (!row) throw errors.notFound('TellerChat', id);
+  // Put aside by the teller: the wait so far is no longer counted; the customer's next word starts it again.
+  await prisma.tellerChat.update({ where: { id: row.id }, data: { status, ...(status !== 'OPEN' ? { waitingSince: null } : {}) } });
+  return { id: row.id, status };
+}
+
+const SEARCH_HITS = 40;
+
+/**
+ * Words looked for in every message of the teller's own conversations, the
+ * newest first: an amount, a name, a remittance number said weeks ago.
+ */
+export async function searchMessages(ownerId: string, typed: string) {
+  const term = typed.trim().slice(0, 80);
+  if (term.length < 2) return [];
+  const rows = await prisma.tellerChatMessage.findMany({
+    where: { chat: { ownerId }, deletedAt: null, ...wordsIn(term, [(filter) => ({ text: filter })]) },
+    orderBy: { createdAt: 'desc' },
+    take: SEARCH_HITS,
+    select: {
+      id: true,
+      text: true,
+      fromMe: true,
+      createdAt: true,
+      chat: { select: { id: true, phone: true, name: true, chat: true } },
+    },
+  });
+  const records = await customerNames(rows.map((row) => row.chat.phone));
+  return rows.map((row) => ({
+    messageId: row.id,
+    chatId: row.chat.id,
+    phone: row.chat.phone,
+    name: shownName(row.chat.phone, row.chat.name, records),
+    group: row.chat.chat.endsWith('@g.us'),
+    fromMe: row.fromMe,
+    text: snippetAround(row.text, term),
+    createdAt: row.createdAt,
   }));
 }
 

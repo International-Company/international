@@ -2653,6 +2653,10 @@ model TellerChat {
   name          String?
   /// Their messages since the teller last opened it.
   unread        Int                 @default(0)
+  /// OPEN | PENDING (waiting on the customer) | DONE; a customer writing opens it again.
+  status        String              @default("OPEN")
+  /// Since when the customer has waited for an answer; cleared by anything sent from the number.
+  waitingSince  DateTime?
   lastMessageAt DateTime            @default(now())
   createdAt     DateTime            @default(now())
   messages      TellerChatMessage[]

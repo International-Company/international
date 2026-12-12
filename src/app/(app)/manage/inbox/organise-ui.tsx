@@ -315,6 +315,8 @@ export function ChatMenu({
   onChange,
   onNewLabel,
   onClose,
+  status,
+  onStatus,
 }: {
   /** The button it opened from, where it is on the screen. */
   at: { top: number; bottom: number; left: number; right: number };
@@ -323,6 +325,9 @@ export function ChatMenu({
   onChange: (change: Partial<Pick<ChatMark, 'pinned' | 'archived' | 'markedUnread' | 'labels'>>) => void;
   onNewLabel: () => void;
   onClose: () => void;
+  /** Where the conversation stands, on the teller's own number: offered only there. */
+  status?: 'OPEN' | 'PENDING' | 'DONE';
+  onStatus?: (status: 'OPEN' | 'PENDING' | 'DONE') => void;
 }) {
   const { t } = useLocale();
   useEffect(() => {
@@ -359,6 +364,30 @@ export function ChatMenu({
           {mark?.markedUnread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
           {mark?.markedUnread ? t('inbox.menu.markRead') : t('inbox.menu.markUnread')}
         </button>
+        {onStatus && (
+          <>
+            <div className="my-1 border-t border-border-subtle" />
+            <p className="px-3 pb-1 pt-0.5 text-[11px] font-semibold text-content-tertiary">{t('inbox.status.title')}</p>
+            {(['OPEN', 'PENDING', 'DONE'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="menuitemradio"
+                aria-checked={status === option}
+                className={item}
+                onClick={() => onStatus(option)}
+              >
+                <span
+                  className={`size-2.5 shrink-0 rounded-full ${
+                    option === 'OPEN' ? 'bg-warning' : option === 'PENDING' ? 'bg-primary' : 'bg-success'
+                  }`}
+                />
+                <span className="flex-1">{t(`inbox.status.${option}`)}</span>
+                {status === option && <Check className="size-4 text-primary-text" />}
+              </button>
+            ))}
+          </>
+        )}
         <div className="my-1 border-t border-border-subtle" />
         <p className="px-3 pb-1 pt-0.5 text-[11px] font-semibold text-content-tertiary">{t('inbox.labels.title')}</p>
         {labels.map((label) => {

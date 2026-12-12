@@ -46,8 +46,12 @@ import {
   MapPin,
   Paperclip,
   UserRound,
+  CheckCircle2,
+  Clock,
+  RotateCcw,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import type { TranslateFn } from '@/i18n/translate';
 import { wordsMatch } from '@/lib/arabic-search';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
@@ -101,6 +105,31 @@ interface ChatRow {
   /** The last message was ours, and how far it got. */
   lastFromMe?: boolean;
   lastAck?: number | null;
+  /** On the teller's own number: where it stands, and since when the customer has waited. */
+  status?: ChatStatus;
+  waitingSince?: string | null;
+}
+
+type ChatStatus = 'OPEN' | 'PENDING' | 'DONE';
+
+/** A word of an old message found by the search, and the conversation it is in. */
+interface MessageHit {
+  messageId: string;
+  chatId: string;
+  phone: string | null;
+  name: string | null;
+  group: boolean;
+  fromMe: boolean;
+  text: string;
+  createdAt: string;
+}
+
+/** How long a customer has waited, short enough for the list: 5 د, 2 س, 3 ي. */
+function waitedFor(since: string, now: number, t: TranslateFn) {
+  const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  if (minutes < 60) return { minutes, short: t('inbox.wait.min', { count: minutes }) };
+  if (minutes < 24 * 60) return { minutes, short: t('inbox.wait.hour', { count: Math.floor(minutes / 60) }) };
+  return { minutes, short: t('inbox.wait.day', { count: Math.floor(minutes / (24 * 60)) }) };
 }
 
 interface Message {
@@ -787,7 +816,7 @@ function Conversations({
    * another's number — that is theirs to keep.
    */
   const scope = readOnly ? null : base === '/api/inbox/mine' ? 'teller' : base === '/api/inbox' ? 'bot' : null;
-  const [org, setOrg] = useState<Organisation>({ labels: [], marks: {} });
+  const [org, setOrg] = useState<Organisation & { waitAlertMinutes?: number }>({ labels: [], marks: {} });
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [repliesOpen, setRepliesOpen] = useState(false);
   /** The office's information — a country, the USDT prices, our accounts — put in the box. */
@@ -812,6 +841,51 @@ function Conversations({
       failure(cause);
     }
   };
+  /** The teller's own conversations only: open, waiting on the customer, done. */
+  const canStatus = scope === 'teller';
+  const setStatus = async (chatId: string, status: ChatStatus) => {
+    setMenuFor(null);
+    if (!canStatus) return;
+    setRows((current) => current?.map((row) => (row.id === chatId ? { ...row, status } : row)) ?? current);
+    try {
+      await api.put(`/api/inbox/mine/${chatId}/status`, { status });
+      if (status === 'DONE') toast.success(t('inbox.status.doneToast'));
+    } catch (cause) {
+      failure(cause);
+    }
+    void load();
+  };
+  const [showDone, setShowDone] = useState(false);
+  /** The clock the waits are counted by, moved on every half minute. */
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const waitAlert = org.waitAlertMinutes ?? 10;
+  /** Words found in old messages of the teller's own number, for what is typed in the search. */
+  const [messageHits, setMessageHits] = useState<MessageHit[] | null>(null);
+  /** A message found by the search, to be brought into view once its conversation opens. */
+  const pendingJump = useRef<{ chatId: string; messageId: string } | null>(null);
+  const lookedFor = query.trim();
+  useEffect(() => {
+    if (!canStatus || lookedFor.length < 2 || listView === 'notices') {
+      setMessageHits(null);
+      return;
+    }
+    let live = true;
+    // Asked once the typing stops, not at every letter.
+    const timer = setTimeout(() => {
+      void api
+        .get<MessageHit[]>(`/api/inbox/mine/search?q=${encodeURIComponent(lookedFor)}`)
+        .then((hits) => live && setMessageHits(hits))
+        .catch(() => live && setMessageHits([]));
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [canStatus, lookedFor, listView]);
   const saveReply = async (reply: { id?: string; shortcut: string; text: string; shared: boolean }) => {
     try {
       setReplies(await api.post<QuickReply[]>('/api/inbox/replies', reply));
@@ -1041,6 +1115,29 @@ function Conversations({
   const openId = thread?.id;
   useEffect(() => {
     if (!openId) return;
+    // Opened from a message the search found: that message, not the end.
+    const jump = pendingJump.current?.chatId === openId ? pendingJump.current : null;
+    if (jump) {
+      const show = () => {
+        const found = document.getElementById(`m-${jump.messageId}`);
+        if (!found) return false;
+        atEnd.current = false;
+        setNearEnd(false);
+        found.scrollIntoView({ block: 'center' });
+        return true;
+      };
+      if (!show()) {
+        // Older than what is kept here: the conversation opens at its end as usual.
+        pendingJump.current = null;
+        toEnd();
+        return;
+      }
+      setFlash(jump.messageId);
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setFlash(null), 2500);
+      const later = [setTimeout(show, 400), setTimeout(() => (show(), (pendingJump.current = null)), 1200)];
+      return () => later.forEach(clearTimeout);
+    }
     toEnd();
     // Photos load after it is drawn and push the end down, so it is followed once more.
     const later = [setTimeout(() => toEnd(), 400), setTimeout(() => toEnd(), 1500)];
@@ -1088,7 +1185,7 @@ function Conversations({
     field.style.height = `${Math.min(field.scrollHeight, 140)}px`;
   }, [draft]);
 
-  const waitingCount = rows?.filter((row) => row.awaiting).length ?? 0;
+  const waitingCount = rows?.filter((row) => row.awaiting && row.status !== 'DONE').length ?? 0;
   useEffect(() => {
     const base = t('inbox.title');
     document.title = waitingCount > 0 ? `(${waitingCount}) ${base}` : base;
@@ -1255,17 +1352,33 @@ function Conversations({
   const inView = rows.filter(
     (row) =>
       (listView === 'groups' ? Boolean(row.group) : !row.group) &&
-      (listView !== 'waiting' || row.awaiting) &&
+      (listView !== 'waiting' || (row.awaiting && row.status !== 'DONE')) &&
       (!digits || (row.phone ?? '').includes(digits)) &&
       (digits || !words || wordsMatch(`${row.name ?? ''} ${row.lastText}`, words)) &&
       (!labelFilter || (org.marks[row.id]?.labels ?? []).includes(labelFilter)),
   );
   // Archived: out of the list, one row away — unless what is looked for is there.
   const archivedRows = inView.filter((row) => org.marks[row.id]?.archived);
+  // Done: out of the list like the archived, until the customer writes again.
+  const doneRows = inView.filter((row) => row.status === 'DONE' && !org.marks[row.id]?.archived);
   const searching = Boolean(digits || words);
-  const shown = (showArchived ? archivedRows : searching ? inView : inView.filter((row) => !org.marks[row.id]?.archived))
+  const shown = (
+    showArchived
+      ? archivedRows
+      : showDone
+        ? doneRows
+        : searching
+          ? inView
+          : inView.filter((row) => !org.marks[row.id]?.archived && row.status !== 'DONE')
+  )
     .map((row, index) => ({ row, index }))
     .sort((a, b) => {
+      // Waiting: whoever has waited longest first.
+      if (listView === 'waiting') {
+        const wa = a.row.waitingSince ? new Date(a.row.waitingSince).getTime() : Infinity;
+        const wb = b.row.waitingSince ? new Date(b.row.waitingSince).getTime() : Infinity;
+        if (wa !== wb) return wa - wb;
+      }
       const pa = org.marks[a.row.id]?.pinned ? new Date(org.marks[a.row.id]!.pinnedAt ?? 0).getTime() : -1;
       const pb = org.marks[b.row.id]?.pinned ? new Date(org.marks[b.row.id]!.pinnedAt ?? 0).getTime() : -1;
       if ((pa >= 0) !== (pb >= 0)) return pa >= 0 ? -1 : 1;
@@ -1469,10 +1582,40 @@ function Conversations({
                   </button>
                 )
               )}
+              {canStatus && !showArchived && showDone ? (
+                <button
+                  type="button"
+                  onClick={() => setShowDone(false)}
+                  className="flex w-full items-center gap-3 border-b border-border-subtle px-4 py-3 text-start text-sm font-semibold text-content hover:bg-surface-sunken/60"
+                >
+                  <ArrowLeft className="size-4 rtl:-scale-x-100" />
+                  {t('inbox.status.doneList')}
+                </button>
+              ) : (
+                canStatus &&
+                !showArchived &&
+                !searching &&
+                doneRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDone(true)}
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-surface-sunken/60"
+                  >
+                    <span className="inline-flex size-11 shrink-0 items-center justify-center">
+                      <CheckCircle2 className="size-5 text-success-text" />
+                    </span>
+                    <span className="flex-1 text-[15px] font-semibold text-content">{t('inbox.status.doneList')}</span>
+                    <span className="text-xs font-semibold tabular-nums text-content-tertiary">{doneRows.length}</span>
+                  </button>
+                )
+              )}
               {shown.length === 0 ? (
+              // Found only in the messages: those are shown below, not "nothing".
+              searching && messageHits?.length ? null : (
               <p className="px-4 py-10 text-center text-sm text-content-tertiary">
                 {t('inbox.empty')}
               </p>
+              )
             ) : (
               shown.map((row) => (
                 <div key={row.id} className="group/row relative">
@@ -1533,23 +1676,47 @@ function Conversations({
                             : busy.get(row.phone ?? '')!.name}
                         </span>
                       </span>
-                    ) : row.unread > 0 || markOf(row.id)?.markedUnread ? (
+                    ) : (
                       <span className="flex shrink-0 items-center gap-1">
+                        {(() => {
+                          // Answered or put aside by the teller: no wait to count.
+                          if (!row.awaiting || row.group || (row.status && row.status !== 'OPEN')) {
+                            return row.status === 'PENDING' ? (
+                              <span className="rounded-full bg-primary-subtle px-1.5 py-px text-[10px] font-semibold text-primary-text">
+                                {t('inbox.status.PENDING')}
+                              </span>
+                            ) : null;
+                          }
+                          if (!row.waitingSince) {
+                            return (
+                              <span className="rounded-full bg-warning-subtle px-1.5 py-px text-[10px] font-semibold text-warning-text">
+                                {t('inbox.awaiting')}
+                              </span>
+                            );
+                          }
+                          const waited = waitedFor(row.waitingSince, tick, t);
+                          const late = waited.minutes >= waitAlert;
+                          return (
+                            <span
+                              title={t('inbox.wait.title', { time: waited.short })}
+                              className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums ${
+                                late ? 'bg-danger-subtle text-danger-text' : 'bg-warning-subtle text-warning-text'
+                              }`}
+                            >
+                              <Clock className="size-3" />
+                              {waited.short}
+                            </span>
+                          );
+                        })()}
                         {markOf(row.id)?.pinned && (
                           <Pin className="size-3.5 rotate-45 text-content-tertiary" aria-label={t('inbox.menu.pin')} />
                         )}
-                        <span className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 text-white tabular-nums wa-accent-bg">
-                          {row.unread > 99 ? '99+' : row.unread > 0 ? row.unread : ''}
-                        </span>
+                        {(row.unread > 0 || markOf(row.id)?.markedUnread) && (
+                          <span className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 text-white tabular-nums wa-accent-bg">
+                            {row.unread > 99 ? '99+' : row.unread > 0 ? row.unread : ''}
+                          </span>
+                        )}
                       </span>
-                    ) : markOf(row.id)?.pinned ? (
-                      <Pin className="size-3.5 shrink-0 rotate-45 text-content-tertiary" aria-label={t('inbox.menu.pin')} />
-                    ) : (
-                      row.awaiting && (
-                        <span className="shrink-0 rounded-full bg-warning-subtle px-1.5 py-px text-[10px] font-semibold text-warning-text">
-                          {t('inbox.awaiting')}
-                        </span>
-                      )
                     )}
                   </span>
                   {(markOf(row.id)?.labels.length ?? 0) > 0 && (
@@ -1595,6 +1762,7 @@ function Conversations({
                     mark={markOf(row.id)}
                     labels={org.labels}
                     onChange={(change) => void markChat(row.id, change)}
+                    {...(canStatus && !row.group ? { status: row.status ?? 'OPEN', onStatus: (status: ChatStatus) => void setStatus(row.id, status) } : {})}
                     onNewLabel={() => {
                       setMenuFor(null);
                       setLabelsOpen(true);
@@ -1605,6 +1773,48 @@ function Conversations({
                 </div>
               ))
             )}
+              {searching && messageHits && messageHits.length > 0 && !showArchived && !showDone && (
+                <div>
+                  <p className="sticky top-0 z-10 border-y border-border-subtle bg-surface-sunken px-4 py-1.5 text-xs font-semibold text-content-secondary">
+                    {t('inbox.inMessages', { count: messageHits.length })}
+                  </p>
+                  {messageHits
+                    .filter((hit) => (listView === 'groups' ? hit.group : !hit.group))
+                    .map((hit) => (
+                      <button
+                        key={hit.messageId}
+                        type="button"
+                        onPointerEnter={() => readAhead(hit.chatId)}
+                        onClick={() => {
+                          pendingJump.current = { chatId: hit.chatId, messageId: hit.messageId };
+                          openChat(hit.chatId);
+                          setDraft('');
+                          setPhoto(null);
+                          setQuote(null);
+                        }}
+                        className={`flex w-full items-start gap-3 border-b border-border-subtle px-3 py-2.5 text-start ${
+                          selected === hit.chatId ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'
+                        }`}
+                      >
+                        <Avatar name={hit.name} phone={hit.phone} group={hit.group} size="sm" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-semibold text-content">
+                              {hit.name ?? <span className="ltr-content tabular-nums">{phoneOf(hit.phone) ?? t('inbox.phoneHidden')}</span>}
+                            </span>
+                            <span className="shrink-0 text-[11px] tabular-nums text-content-tertiary" title={when(hit.createdAt)}>
+                              {listTime(hit.createdAt, t('inbox.yesterday'))}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 text-[13px] text-content-secondary">
+                            {hit.fromMe && <span className="font-semibold text-content-tertiary">{t('inbox.you')}: </span>}
+                            <Highlight text={hit.text} term={words} />
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
               </>
             )}
           </div>
@@ -1683,6 +1893,30 @@ function Conversations({
                     <span className="hidden sm:inline">{t('inbox.out.open')}</span>
                   </button>
                 )}
+                {canStatus && !thread.group && (() => {
+                  const status = rows.find((row) => row.id === thread.id)?.status ?? 'OPEN';
+                  return status === 'DONE' ? (
+                    <button
+                      type="button"
+                      title={t('inbox.status.reopen')}
+                      onClick={() => void setStatus(thread.id, 'OPEN')}
+                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-success-subtle px-2.5 text-xs font-bold text-success-text hover:opacity-90"
+                    >
+                      <RotateCcw className="size-4" />
+                      <span className="hidden sm:inline">{t('inbox.status.reopen')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      title={t('inbox.status.finish')}
+                      onClick={() => void setStatus(thread.id, 'DONE')}
+                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-content-secondary ring-1 ring-border-subtle hover:bg-surface-sunken hover:text-content"
+                    >
+                      <CheckCircle2 className="size-4" />
+                      <span className="hidden sm:inline">{t('inbox.status.finish')}</span>
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   aria-label={t('inbox.searchChat')}
@@ -2759,5 +2993,19 @@ function MyNumber() {
       )}
       {toggle}
     </div>
+  );
+}
+
+/** The words looked for, marked where they are in what was found. */
+function Highlight({ text, term }: { text: string; term: string }) {
+  const word = term.trim().split(/\s+/)[0] ?? '';
+  const at = word ? text.toLowerCase().indexOf(word.toLowerCase()) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded bg-warning-subtle px-0.5 text-content">{text.slice(at, at + word.length)}</mark>
+      {text.slice(at + word.length)}
+    </>
   );
 }

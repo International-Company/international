@@ -1,6 +1,7 @@
 import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
+import * as settings from '@/modules/settings/settings.service';
 
 /**
  * How each person keeps their inbox: replies they type often, the labels they
@@ -90,11 +91,14 @@ const readLabels = (raw: string | null): string[] => {
 };
 
 export async function organisation(ownerId: string, scope: Scope) {
-  const [labels, marks] = await Promise.all([
+  const [labels, marks, waitAlertMinutes] = await Promise.all([
     prisma.inboxLabel.findMany({ where: { ownerId }, orderBy: { createdAt: 'asc' } }),
     prisma.inboxChatMark.findMany({ where: { ownerId, chatKey: { startsWith: `${scope}:` } } }),
+    settings.getNumber('inbox.waitAlertMinutes'),
   ]);
   return {
+    /** Past this, a customer's wait shows red in the list. */
+    waitAlertMinutes,
     labels: labels.map((label) => ({ id: label.id, name: label.name, color: label.color })),
     marks: Object.fromEntries(
       marks.map((mark) => [

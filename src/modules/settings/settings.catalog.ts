@@ -822,6 +822,15 @@ export const SETTINGS: SettingDefinition[] = [
     descriptionAr:
       'كم رقماً يمكن للموظفين مراسلته أولاً خلال يوم، من الأرقام التي لم ترد بعد. واتساب يحظر الرقم الذي يراسل أشخاصاً كثيرين أولاً.',
   },
+  {
+    // The list counts how long each customer has waited; past this it turns red.
+    key: 'inbox.waitAlertMinutes', category: 'whatsapp', type: 'number', defaultValue: 10, min: 1, max: 240,
+    labelEn: 'Customer WhatsApp: minutes before a wait turns red', labelAr: 'واتساب العملاء: دقائق الانتظار قبل التنبيه بالأحمر',
+    descriptionEn:
+      'Beside each conversation whose customer has not been answered, the list shows how long they have waited. Past this many minutes it turns red.',
+    descriptionAr:
+      'بجانب كل محادثة لم يُرد على الزبون فيها تظهر مدة انتظاره. بعد هذا العدد من الدقائق يتحوّل العدّاد إلى الأحمر.',
+  },
 
   {
     key: 'whatsapp.privateBotProfile', category: 'whatsapp', type: 'string', defaultValue: '', hidden: true,
