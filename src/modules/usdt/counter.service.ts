@@ -19,6 +19,7 @@ import {
   tellerPriceAllowed,
   withinEditLimit,
 } from './payout-edit';
+import { checkCoinPrice } from './coin-price';
 import { providerFor } from './providers';
 import * as recognition from './recognition.service';
 
@@ -1364,8 +1365,11 @@ export async function settleArrival(
   const totalCoins = foreign
     ? inWalletCoin(remaining, input.coinPrice, splitCoins !== null || others.length > 0)
     : (splitCoins ?? others.reduce((sum, row) => sum + row.amount, remaining));
+  // Held to the world's price: never above it, below it only by the margin allowed.
+  const market = foreign ? await checkCoinPrice(coin, transfer.wallet.tokenSymbol, input.coinPrice!) : null;
   const coinNote = foreign
-    ? `وصل ${coinText(remaining)} ${coin} بسعر ${coinText(input.coinPrice!)} = ${toDecimalString(totalCoins, 2)} ${transfer.wallet.tokenSymbol}`
+    ? `وصل ${coinText(remaining)} ${coin} بسعر ${coinText(input.coinPrice!)} = ${toDecimalString(totalCoins, 2)} ${transfer.wallet.tokenSymbol}` +
+      (market ? ` · السعر العالمي ${coinText(market.price)} (Binance)` : ' · بلا سعر عالمي وقتها')
     : '';
   // Said on the deal: which part of the transfer it is.
   const splitNote =

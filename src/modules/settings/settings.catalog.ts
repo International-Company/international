@@ -515,6 +515,16 @@ export const SETTINGS: SettingDefinition[] = [
       'عند استلام USDT من عميل له ملف، يُرسل له إيصال على واتساب من الرقم الخاص: ما وصل، وما يستحقه وكيف يُدفع، والتاريخ. بدون السعر أو رقم المعاملة. يستطيع التلر إلغاءه لمعاملة بعينها من شاشة الاستلام.',
   },
   {
+    // Another coin on the Binance account is priced at the world's price; the
+    // teller may take off a margin of their own, up to this.
+    key: 'usdt.coinMarginMax', category: 'usdt', type: 'number', defaultValue: 5, min: 0, max: 50,
+    labelEn: 'Largest teller margin on other coins (%)', labelAr: 'أقصى هامش للتلر على العملات الأخرى (%)',
+    descriptionEn:
+      'A coin other than USDT on the Binance account is priced at the world market price. The teller may lower it by a margin of their own, up to this percentage; never above the market. 0 allows no margin.',
+    descriptionAr:
+      'العملة غير USDT على حساب Binance تُسعَّر بالسعر العالمي. يستطيع التلر خفضه بهامش منه حتى هذه النسبة، ولا يرفعه فوق السعر العالمي أبداً. 0 يمنع الهامش.',
+  },
+  {
     // The customer's USDT receipt, in the office's own words. {coins} is what
     // arrived, {total} what they get; both are written left to right.
     key: 'usdt.receiptCaption', category: 'usdt', type: 'string', multiline: true,

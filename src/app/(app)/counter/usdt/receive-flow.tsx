@@ -34,6 +34,7 @@ import { convert, normalizeDigits } from '@/core/money/money';
 import { payoutAtPercent, validPercent } from '@/modules/usdt/percent-payout';
 import { tellerPriceAllowed, withinEditLimit } from '@/modules/usdt/payout-edit';
 import { TxDetailDialog } from './tx-detail';
+import { CoinConverterButton } from './coin-converter';
 
 /**
  * Taking USDT at the window: the address, then the log of what actually landed.
@@ -228,6 +229,51 @@ export function ReceiveFlow({
   const chosenCoin = chosen ? otherCoin(chosen) : null;
   /** The teller's price for one coin, when there is one to use. */
   const coinPriceValue = chosenCoin && scaleCoins(coinPrice) > 0n ? coinPrice.trim() : null;
+
+  /*
+   * Another coin at the world's price: read from the market while it is open,
+   * every few seconds, and the price to pay is that, less the teller's own
+   * margin. Without a market price the teller types one, as before.
+   */
+  const [market, setMarket] = useState<{ price: string | null; at: string | null; marginMax: number } | null>(null);
+  const [coinMargin, setCoinMargin] = useState('');
+  const [clock, setClock] = useState(() => Date.now());
+  const marketToken = chosen?.wallet.tokenSymbol;
+  useEffect(() => {
+    setMarket(null);
+    setCoinMargin('');
+    if (!chosenCoin || !marketToken) return;
+    let live = true;
+    const ask = () =>
+      void api
+        .get<{ price: string | null; at: string | null; marginMax: number }>(
+          `/api/usdt/coin-price?coin=${encodeURIComponent(chosenCoin)}&token=${encodeURIComponent(marketToken)}`,
+        )
+        .then((read) => {
+          if (live) setMarket(read);
+        })
+        .catch(() => {
+          if (live) setMarket((current) => current ?? { price: null, at: null, marginMax: 0 });
+        });
+    ask();
+    const timer = setInterval(() => {
+      if (!document.hidden) ask();
+    }, 10_000);
+    const tick = setInterval(() => setClock(Date.now()), 1_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      clearInterval(tick);
+    };
+  }, [chosenCoin, marketToken]);
+  const marginValue = Math.min(Number(coinMargin) || 0, market?.marginMax ?? 0);
+  const marketPrice = market?.price ? scaleCoins(market.price) : 0n;
+  // The world's price less the margin, as the field the deal reads.
+  useEffect(() => {
+    if (marketPrice <= 0n) return;
+    const less = (marketPrice * BigInt(Math.round((100 - marginValue) * 100))) / 10_000n;
+    setCoinPrice(toPlainAmount(less, 8));
+  }, [marketPrice, marginValue]);
 
   /** The ticked transfers as one to settle, oldest first in what it says. */
   const openMerged = () => {
@@ -835,6 +881,7 @@ export function ReceiveFlow({
             description={t('receive.logBody')}
             actions={
               <div className="flex flex-wrap items-center gap-2">
+                <CoinConverterButton />
                 {permissions.includes('exchange.receipt.print') && (
                   <PendingTransfersButton variant="ghost" kind="usdt" />
                 )}
@@ -1262,16 +1309,57 @@ export function ReceiveFlow({
             {/* Another coin: the teller says what one of it is worth, and it is paid as that much. */}
             {chosenCoin && (
               <div className="rounded-xl bg-surface-sunken p-3 ring-1 ring-border-subtle">
+                {/* The world's price, where it came from and how fresh. */}
+                {market === null ? (
+                  <p className="mb-2 flex items-center gap-2 text-xs text-content-tertiary">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    {t('receive.marketReading')}
+                  </p>
+                ) : market.price ? (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface px-3 py-2 ring-1 ring-border-subtle">
+                    <span className="text-xs text-content-secondary">{t('receive.marketPrice')}</span>
+                    <span dir="ltr" className="text-sm font-bold tabular-nums text-content">
+                      1 {chosenCoin} = {toPlainAmount(marketPrice, 6)} {chosen.wallet.tokenSymbol}
+                    </span>
+                    <span className="w-full text-[11px] text-content-tertiary">
+                      {t('receive.marketSource', {
+                        seconds: Math.max(0, Math.round((clock - new Date(market.at!).getTime()) / 1000)),
+                      })}
+                    </span>
+                  </div>
+                ) : (
+                  <p className="mb-2 text-xs font-medium text-warning-text">{t('receive.marketNone', { coin: chosenCoin })}</p>
+                )}
+                {market?.price && market.marginMax > 0 && (
+                  <label className="mb-3 flex items-center justify-between gap-3">
+                    <span className="text-sm text-content-secondary">
+                      {t('receive.coinMargin', { max: market.marginMax })}
+                    </span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="0"
+                      value={coinMargin}
+                      onChange={(event) => setCoinMargin(cleanAmount(event.target.value, 2))}
+                      className={cn(
+                        'h-10 w-24 rounded-xl bg-surface px-3 text-end font-bold tabular-nums text-content outline-none ring-1 focus:ring-primary',
+                        Number(coinMargin) > market.marginMax ? 'ring-danger' : 'ring-border-subtle',
+                      )}
+                    />
+                  </label>
+                )}
                 <label className="block">
                   <span className="text-sm font-semibold text-content">
                     {t('receive.coinPrice', { coin: chosenCoin, token: chosen.wallet.tokenSymbol })}
                   </span>
                   <input
+                    readOnly={Boolean(market?.price)}
                     type="text"
                     dir="ltr"
                     inputMode="decimal"
                     autoComplete="off"
-                    autoFocus
                     value={coinPrice}
                     onChange={(event) => setCoinPrice(cleanAmount(event.target.value, 8))}
                     className={cn(
