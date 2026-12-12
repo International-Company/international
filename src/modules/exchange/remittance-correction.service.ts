@@ -36,6 +36,12 @@ export interface RemittanceCorrection {
   toAmount: bigint | null;
   /** Received only: the part sent by transfer, the bank or wallet, and the account. */
   payout?: { bank: bigint; channel: string | null; account: string | null };
+  /**
+   * Sent only: the currency the customer really paid in, when it was written in
+   * another. A sent remittance is one currency on both sides — what the customer
+   * paid and what the correspondent is owed — so both move to it together.
+   */
+  currency?: string | null;
 }
 
 function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null }): string | null {
@@ -75,6 +81,16 @@ export async function remittanceFacts(id: string, db: DbClient = prisma) {
       account: deal.payoutAccount,
     },
     channels: await transferChannels(db),
+    // What a sent one may be put into: the cash currencies a remittance is sent in. PayPal holds dollars only.
+    currencies: isReceivedRemittance(deal.type)
+      ? []
+      : deal.type === 'PAYPAL_OUT'
+        ? [{ code: 'USD', nameAr: 'دولار أمريكي', nameEn: 'US Dollar' }]
+        : await db.currency.findMany({
+            where: { isActive: true, kind: 'FIAT' },
+            orderBy: { sortOrder: 'asc' },
+            select: { code: true, nameAr: true, nameEn: true },
+          }),
     refusal: refusalOf(deal) ?? (paid ? 'errors.correctPartlyPaid' : null),
   };
 }
@@ -99,6 +115,19 @@ export async function correctRemittance(
     if (await partlyPaid(id, tx)) throw errors.precondition('Part of its transfer was already sent', 'errors.correctPartlyPaid');
 
     const received = isReceivedRemittance(original.type);
+    /*
+     * The currency, put right on a sent one: both sides move to it. Checked as the
+     * counter checks it when one is sent — a cash currency in use, dollars for PayPal.
+     */
+    const currency = (!received && input.currency?.trim().toUpperCase()) || original.fromCurrency;
+    const currencyChanged = currency !== original.fromCurrency;
+    if (currencyChanged) {
+      if (original.type === 'PAYPAL_OUT' && currency !== 'USD') {
+        throw errors.precondition('PayPal remittances are in dollars', 'errors.paypalDollarsOnly');
+      }
+      const known = await tx.currency.findFirst({ where: { code: currency, isActive: true, kind: 'FIAT' }, select: { code: true } });
+      if (!known) throw errors.precondition(`${currency} is not a currency the counter takes`, 'errors.currencyNotAllowed', { currency });
+    }
     const from = input.fromAmount;
     if (from <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
     const converted = original.toCurrency !== original.fromCurrency;
@@ -114,6 +143,10 @@ export async function correctRemittance(
 
     if (!received) {
       // Sent: the price may still be unknown; the correspondent is then held at the whole sum, as when it was sent.
+      // A price written in the old money is no figure in the new one: it is written again, or left pending.
+      if (currencyChanged && input.toAmount === null && !original.pricePending) {
+        throw errors.precondition('Write the correspondent’s price in the new currency', 'errors.correctCurrencyNeedsPrice');
+      }
       pricePending = input.toAmount === null && original.pricePending;
       to = input.toAmount ?? (original.pricePending ? from : original.toAmount);
       if (to <= 0n) throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
@@ -125,7 +158,10 @@ export async function correctRemittance(
       const wasBroker = original.intakeBrokerAmount;
       const wasCash = original.intakeCashAmount;
       if (wasBroker > 0n && wasCash === 0n) intake = { cash: 0n, broker: from };
-      else if (wasBroker > 0n) {
+      else if (wasBroker > 0n && currencyChanged) {
+        // A part by transfer was a figure in the old money: it has no meaning in the new one.
+        throw errors.precondition('A remittance paid partly by transfer keeps its currency', 'errors.correctSplitCurrency');
+      } else if (wasBroker > 0n) {
         if (wasBroker >= from) {
           throw errors.precondition('The part paid by transfer must be below the whole sum', 'errors.intakeSplitInvalid');
         }
@@ -168,14 +204,15 @@ export async function correctRemittance(
       }
     }
 
-    const sameFigures = from === original.fromAmount && to === original.toAmount && pricePending === original.pricePending;
+    const sameFigures =
+      !currencyChanged && from === original.fromAmount && to === original.toAmount && pricePending === original.pricePending;
     const samePayout =
       !received ||
       (payout!.bank === original.payoutBankAmount && payoutChannel === original.payoutBankChannel && payoutAccount === original.payoutAccount);
     if (sameFigures && samePayout) throw errors.precondition('Nothing to correct', 'errors.correctNothing');
 
     const before = `${money(original.fromAmount, original.fromCurrency)} ← ${money(original.toAmount, original.toCurrency)}`;
-    const after = `${money(from, original.fromCurrency)} ← ${money(to, original.toCurrency)}`;
+    const after = `${money(from, currencyChanged ? currency : original.fromCurrency)} ← ${money(to, currencyChanged ? currency : original.toCurrency)}`;
     const how = received && !samePayout
       ? ` — الدفع: ${payout!.bank > 0n ? `${money(payout!.bank, original.toCurrency)} تحويل ${payoutChannel ?? ''}${payoutAccount ? ` ${payoutAccount}` : ''}` : ''}${payout!.bank > 0n && payout!.cash > 0n ? ' + ' : ''}${payout!.cash > 0n ? `${money(payout!.cash, original.toCurrency)} نقداً` : ''}`
       : '';
@@ -186,9 +223,9 @@ export async function correctRemittance(
       {
         type: original.type as TransactionType,
         branchId: original.branchId,
-        fromCurrency: original.fromCurrency,
+        fromCurrency: currencyChanged ? currency : original.fromCurrency,
         fromAmount: from,
-        toCurrency: original.toCurrency,
+        toCurrency: currencyChanged ? currency : original.toCurrency,
         toAmount: to,
         pricePending,
         intake,
@@ -249,6 +286,7 @@ export async function correctRemittance(
         actor,
         before: {
           reference: original.reference,
+          currency: original.fromCurrency,
           fromAmount: original.fromAmount.toString(),
           toAmount: original.toAmount.toString(),
           pricePending: original.pricePending,
@@ -259,6 +297,7 @@ export async function correctRemittance(
         },
         after: {
           reference: posted.reference,
+          currency: currencyChanged ? currency : original.fromCurrency,
           fromAmount: from.toString(),
           toAmount: to.toString(),
           pricePending,

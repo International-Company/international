@@ -15,6 +15,8 @@ export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
 const bodySchema = z.object({
   fromAmount: z.string().min(1).max(40),
   toAmount: z.string().max(40).nullish(),
+  /** Sent only: the currency the customer really paid in. */
+  currency: z.string().min(3).max(8).nullish(),
   payout: z
     .object({
       bank: z.string().max(40),
@@ -35,6 +37,7 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
       {
         fromAmount: parseMoney(body.fromAmount),
         toAmount: body.toAmount ? parseMoney(body.toAmount) : null,
+        currency: body.currency ?? null,
         payout: body.payout
           ? {
               bank: body.payout.bank.trim() ? parseMoney(body.payout.bank) : 0n,

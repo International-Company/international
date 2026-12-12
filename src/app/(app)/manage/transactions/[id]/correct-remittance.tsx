@@ -23,6 +23,8 @@ interface Facts {
   pricePending: boolean;
   payout: { cash: string; bank: string; channel: string | null; account: string | null };
   channels: string[];
+  /** Sent only: the currencies it may be put into. */
+  currencies: { code: string; nameAr: string; nameEn: string }[];
   refusal: string | null;
 }
 
@@ -51,6 +53,8 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
   const toast = useToast();
   const [facts, setFacts] = useState<Facts | null>(null);
   const [from, setFrom] = useState('');
+  /** Sent only: the currency the customer paid in — both sides of a sent one are in it. */
+  const [currency, setCurrency] = useState('');
   const [to, setTo] = useState('');
   const [way, setWay] = useState<Way>('CASH');
   const [bank, setBank] = useState('');
@@ -69,6 +73,7 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
       .then((read) => {
         setFacts(read);
         setFrom(shown(read.fromAmount));
+        setCurrency(read.fromCurrency);
         setTo(read.pricePending ? '' : shown(read.toAmount));
         const cash = BigInt(read.payout.cash);
         const sent = BigInt(read.payout.bank);
@@ -103,6 +108,7 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
       const posted = await api.post<{ id: string; reference: string }>(`/api/manage/transactions/${id}/correct-remittance`, {
         fromAmount: from.replace(/,/g, '').trim(),
         toAmount: to.replace(/,/g, '').trim() || null,
+        currency: facts.received || currency === facts.fromCurrency ? null : currency,
         payout: facts.received
           ? {
               bank: way === 'CASH' ? '0' : way === 'TRANSFER' ? to.replace(/,/g, '').trim() : bank.replace(/,/g, '').trim(),
@@ -150,12 +156,27 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
         <Alert tone="warning">{say(t, facts.refusal) || facts.refusal}</Alert>
       ) : (
         <div className="space-y-4">
+          {sent && facts.currencies.length > 1 && (
+            <Field
+              label="العملة المستلمة من الزبون"
+              hint={currency !== facts.fromCurrency ? `كانت ${facts.fromCurrency} — سعر الوكيل يصير بالعملة نفسها` : undefined}
+            >
+              {(props) => (
+                <Select
+                  {...props}
+                  value={currency}
+                  onChange={(event) => setCurrency(event.target.value)}
+                  options={facts.currencies.map((entry) => ({ value: entry.code, label: `${entry.nameAr} (${entry.code})` }))}
+                />
+              )}
+            </Field>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={sent ? `ما دفعه الزبون (${facts.fromCurrency})` : `ما قيّده الوكيل لنا (${facts.fromCurrency})`}>
+            <Field label={sent ? `ما دفعه الزبون (${currency || facts.fromCurrency})` : `ما قيّده الوكيل لنا (${facts.fromCurrency})`}>
               {(props) => <Input {...props} dir="ltr" inputMode="decimal" value={from} onChange={(event) => setFrom(event.target.value)} />}
             </Field>
             <Field
-              label={sent ? `سعر الوكيل — المستحق له (${facts.toCurrency})` : `ما يُدفع للزبون (${facts.toCurrency})`}
+              label={sent ? `سعر الوكيل — المستحق له (${currency || facts.toCurrency})` : `ما يُدفع للزبون (${facts.toCurrency})`}
               hint={sent && facts.pricePending ? 'اتركه فارغاً إن لم يُعرف السعر بعد' : undefined}
             >
               {(props) => <Input {...props} dir="ltr" inputMode="decimal" value={to} onChange={(event) => setTo(event.target.value)} />}
@@ -164,7 +185,7 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
 
           {margin !== null && (
             <p className={cn('text-sm', margin < 0n ? 'text-danger-text' : 'text-content-secondary')}>
-              العمولة: <span dir="ltr" className="font-bold tabular-nums">{shown(margin)} {facts.fromCurrency}</span>
+              العمولة: <span dir="ltr" className="font-bold tabular-nums">{shown(margin)} {sent ? currency : facts.fromCurrency}</span>
             </p>
           )}
 
@@ -219,7 +240,7 @@ export function CorrectRemittance({ id, open, onClose }: { id: string; open: boo
             </span>
             <ArrowLeft className="size-4 rotate-180 text-content-tertiary" />
             <span className="font-bold text-content">
-              {fromValue ? shown(fromValue) : '—'} {facts.fromCurrency} → {toValue ? shown(toValue) : '?'} {facts.toCurrency}
+              {fromValue ? shown(fromValue) : '—'} {sent ? currency : facts.fromCurrency} → {toValue ? shown(toValue) : '?'} {sent ? currency : facts.toCurrency}
             </span>
           </div>
 
