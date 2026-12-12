@@ -52,6 +52,7 @@ import { wordsMatch } from '@/lib/arabic-search';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
+import { PhoneWithCountry } from '@/ui/phone-country';
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/ui/primitives';
 import { Field, Input, Textarea } from '@/ui/form';
 import { shrinkPhoto } from '@/ui/proof-photo';
@@ -2418,19 +2419,15 @@ ${text}` : text));
       >
         <div className="space-y-3">
           <Field label={t('inbox.newChatPhone')} hint={t('inbox.newChatPhoneHint')} required>
-            {(field) => (
-              <Input
-                {...field}
-                dir="ltr"
-                inputMode="tel"
-                autoComplete="off"
-                value={fresh.phone}
-                onChange={(event) =>
-                  setFresh((current) => ({ ...current, phone: event.target.value }))
-                }
-                className="text-start"
-              />
-            )}
+            {(field) =>
+              fresh.open ? (
+                <PhoneWithCountry
+                  id={field.id}
+                  autoFocus
+                  onChange={(phone) => setFresh((current) => ({ ...current, phone }))}
+                />
+              ) : null
+            }
           </Field>
           <Field label={t('inbox.newChatText')} required>
             {(field) => (

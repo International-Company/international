@@ -1463,7 +1463,7 @@ const ar: Dictionary = {
     newChatTitle: 'مراسلة رقم جديد',
     newChatHint: 'تُرسل الرسالة من الرقم الخاص. راسل فقط من يعرفكم وينتظر رسالتكم، لأن مراسلة الغرباء تعرّض الرقم للحظر.',
     newChatPhone: 'رقم الواتساب',
-    newChatPhoneHint: 'مثل 0599123456 أو ⁦+970599123456⁩',
+    newChatPhoneHint: 'اختر الدولة ثم اكتب الرقم، أو الصق الرقم كاملاً برمز دولته',
     newChatText: 'الرسالة',
     newChatSend: 'إرسال',
   },
@@ -3212,6 +3212,12 @@ const ar: Dictionary = {
     refresh: 'تحديث',
     total: '{count} حركة',
   },
+  phoneCountry: {
+    pick: 'اختيار الدولة',
+    search: 'ابحث باسم الدولة أو رمزها',
+    none: 'لا توجد دولة بهذا الاسم',
+  },
+
   converter: {
     open: 'محوّل العملات',
     title: 'تحويل أي عملة إلى USDT',

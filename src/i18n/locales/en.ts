@@ -1461,7 +1461,7 @@ const en = {
     newChatTitle: 'Write to a new number',
     newChatHint: 'Sent from the private number. Write only to people who know you and expect it: writing to strangers gets the number banned.',
     newChatPhone: 'WhatsApp number',
-    newChatPhoneHint: 'Like 0599123456 or +970599123456',
+    newChatPhoneHint: 'Pick the country and type the number, or paste the whole number with its code',
     newChatText: 'Message',
     newChatSend: 'Send',
   },
@@ -3210,6 +3210,12 @@ const en = {
     refresh: 'Refresh',
     total: '{count} transfers',
   },
+  phoneCountry: {
+    pick: 'Pick the country',
+    search: 'Search by country name or code',
+    none: 'No country by that name',
+  },
+
   converter: {
     open: 'Coin converter',
     title: 'Any coin into USDT',
