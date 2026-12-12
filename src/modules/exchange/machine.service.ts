@@ -16,6 +16,7 @@ import {
 import * as transactions from './transaction.service';
 import type { Actor } from './transaction.service';
 import { intakeShares } from './intake-split';
+import { readProofImage } from './proof-image';
 
 /**
  * The exchange machine.
@@ -375,6 +376,12 @@ export interface MachineRecordInput {
   counterpartyName?: string | null;
   counterpartyPhone?: string | null;
   notes?: string | null;
+  /**
+   * The customer drew the money from the withdrawal machine: the photo of the
+   * withdrawal (base64). The deal is then a machine withdrawal exchanged — what
+   * they hand over goes to the machine's account, never the teller's till.
+   */
+  atmPhoto?: string | null;
 }
 
 /**
@@ -404,6 +411,23 @@ export async function record(input: MachineRecordInput, actor: Actor, db: DbClie
 }
 
 async function post(input: MachineRecordInput, actor: Actor, db: DbClient) {
+  /*
+   * Drawn from the withdrawal machine: the money came out of the machine, not
+   * across the counter and not into one of the office's accounts. So it is not
+   * also "paid by transfer", and the photo of the withdrawal is what the group
+   * checks it by — without it there is nothing to settle the machine against.
+   */
+  const atmPhoto = input.atmPhoto ? readProofImage(input.atmPhoto) : null;
+  if (input.atmPhoto !== undefined && input.atmPhoto !== null) {
+    if (typeof atmPhoto === 'string') throw errors.precondition('The withdrawal photo cannot be read', atmPhoto);
+    if (input.intakeChannel?.trim() || input.intakeTransfer !== undefined) {
+      throw errors.precondition(
+        'A machine withdrawal is not also paid by transfer',
+        'errors.atmNotTransfer',
+      );
+    }
+  }
+  const fromMachine = atmPhoto !== null && typeof atmPhoto !== 'string';
   /*
    * Paid by transfer: the money came in through one of the office's accounts.
    *
@@ -569,9 +593,11 @@ async function post(input: MachineRecordInput, actor: Actor, db: DbClient) {
   const rate = blendedRate(fromTotal, total);
   const single = legs.cash.to === 0n ? legs.broker.quote : legs.broker.to === 0n ? legs.cash.quote : null;
 
+  if (fromMachine) await ensureMachineAccount(input.fromCurrency, db);
+
   const posted = await transactions.record(
     {
-      type: 'EXCHANGE',
+      type: fromMachine ? 'ATM_EXCHANGE' : 'EXCHANGE',
       branchId: input.branchId,
       customerId: input.customerId ?? null,
       fromCurrency: input.fromCurrency,
@@ -593,6 +619,20 @@ async function post(input: MachineRecordInput, actor: Actor, db: DbClient) {
     actor,
     db,
   );
+
+  // The withdrawal's photo, written with the deal: it goes to the group as the deal's own picture.
+  if (fromMachine) {
+    await db.transactionProof.create({
+      data: {
+        transactionId: posted.id,
+        kind: 'PAYMENT',
+        mimeType: atmPhoto.mimeType,
+        size: atmPhoto.bytes.length,
+        data: new Uint8Array(atmPhoto.bytes),
+        createdById: actor.id,
+      },
+    });
+  }
 
   // Stamped on the deal, which is the fourth leash: the concession is read
   // where the transaction is read, not only in a list somebody must think to
@@ -939,4 +979,34 @@ function handedOver(whole: Leg, input: MachineRecordInput): { cash: Leg; broker:
 function blendedRate(fromTotal: bigint, toTotal: bigint): bigint {
   if (fromTotal === 0n) return 0n;
   return divideRounded(toTotal * MONEY_FACTOR, fromTotal);
+}
+
+/**
+ * The withdrawal machine's account in this currency, opened the first time a
+ * customer's withdrawal is exchanged in it. The office's, never a teller's: it
+ * grows by what customers drew and is emptied when the manager settles it with
+ * the bank or the treasury, by a transfer between balances. Allowed to go short
+ * so a deal undone after a settlement is never refused for it.
+ */
+async function ensureMachineAccount(currency: string, db: DbClient) {
+  const existing = await db.drawer.findUnique({
+    where: { ownerKey_currencyCode_kind: { ownerKey: drawers.TREASURY, currencyCode: currency, kind: 'ATM' } },
+    select: { id: true },
+  });
+  if (existing) return;
+  const row = await db.currency.findUniqueOrThrow({ where: { code: currency } });
+  await db.drawer
+    .create({
+      data: {
+        ownerKey: drawers.TREASURY,
+        currencyCode: currency,
+        kind: 'ATM',
+        nameAr: `ماكينة السحب — ${row.nameAr}`,
+        nameEn: `${row.nameEn} — withdrawal machine`,
+        allowNegative: true,
+        sortOrder: row.sortOrder * 10 + 8,
+      },
+    })
+    // Opened at the same moment by another teller: theirs is the one.
+    .catch(() => undefined);
 }

@@ -180,8 +180,11 @@ export async function tellerDay(teller: TellerCandidate): Promise<TellerDay> {
         count: group.count,
         // A correspondent's price or credit is owed between offices: it never
         // crossed the counter, so the totals leave it out. The lists still say it.
+        // Drawn from the machine likewise: it went to the machine's account, not the till.
         received:
-          group.kind === 'REMITTANCE_IN' || group.kind === 'PAYPAL_IN' ? [] : group.received,
+          group.kind === 'REMITTANCE_IN' || group.kind === 'PAYPAL_IN' || group.kind === 'ATM_EXCHANGE'
+            ? []
+            : group.received,
         // Credited to the gold section, not counted out: the till never paid it.
         paid:
           group.kind === 'REMITTANCE_OUT' || group.kind === 'PAYPAL_OUT' || group.kind === 'USDT_GOLD'
@@ -219,6 +222,7 @@ export async function tellerDay(teller: TellerCandidate): Promise<TellerDay> {
 const REPORT_ORDER = [
   'BUY',
   'SELL',
+  'ATM_EXCHANGE',
   'USDT_RECEIVE',
   'USDT_GOLD',
   'USDT_SEND',

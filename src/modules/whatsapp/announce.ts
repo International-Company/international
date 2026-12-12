@@ -78,7 +78,7 @@ const figure = (amount: bigint) => toDecimalString(amount, 2).replace(/\.00$/, '
 
 /** What the deal is called in the group: buying and selling said plainly. */
 export function titleOf(deal: Pick<AnnouncedDeal, 'type' | 'fromCurrency' | 'toCurrency'>): string {
-  if (deal.type === 'EXCHANGE') {
+  if (deal.type === 'EXCHANGE' || deal.type === 'ATM_EXCHANGE') {
     return deal.fromCurrency === HOME_CURRENCY
       ? `بيع ${deal.toCurrency}`
       : deal.toCurrency === HOME_CURRENCY
@@ -185,6 +185,7 @@ async function copyTarget(type: string): Promise<string | null> {
 /** The word the office uses for each kind of deal, said in the reply. */
 const KIND_LABEL: Record<string, string> = {
   EXCHANGE: 'صرافة',
+  ATM_EXCHANGE: 'سحب ماكينة — صرافة',
   WALLET_CASHOUT: 'صرافة',
   WALLET_TOPUP: 'إيداع في محفظة',
   USDT_RECEIVE: 'استلام يواس',
@@ -465,7 +466,7 @@ export function composeCopyCancelled(deal: {
   deliveredUnit: string | null;
 }): string | null {
   // A transfer copied on its own: cancelled as the transfer, and only if there was one.
-  if (deal.type === 'EXCHANGE' || deal.type === 'WALLET_CASHOUT' || deal.type === 'USDT_RECEIVE') {
+  if (deal.type === 'EXCHANGE' || deal.type === 'ATM_EXCHANGE' || deal.type === 'WALLET_CASHOUT' || deal.type === 'USDT_RECEIVE') {
     if (!deal.payoutBankAmount) return null;
     return [
       '🔴 *تحويل ملغى*',

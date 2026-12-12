@@ -102,6 +102,8 @@ const bodySchema = z.object({
   counterpartyName: z.string().max(200).nullish(),
   counterpartyPhone: z.string().max(40).nullish(),
   notes: z.string().max(1000).nullish(),
+  /** Drawn from the withdrawal machine: the photo of the withdrawal, already shrunk (base64). */
+  atmPhoto: z.string().min(1).max(6_000_000).nullish(),
   /** They handed over more than the deal takes, and the rest goes to their wallet. */
   changeToWallet: z
     .object({
@@ -137,7 +139,12 @@ export const POST = route<z.infer<typeof bodySchema>>({
       counterpartyName: body.counterpartyName ?? null,
       counterpartyPhone: body.counterpartyPhone ?? null,
       notes: body.notes ?? null,
+      atmPhoto: body.atmPhoto ?? null,
     };
+    // The change to a wallet is for notes handed over; a machine withdrawal is exchanged whole.
+    if (body.atmPhoto && body.changeToWallet) {
+      throw errors.precondition('A machine withdrawal is exchanged whole', 'errors.atmNoChange');
+    }
 
     return body.changeToWallet
       ? recordExchangeWithChange(

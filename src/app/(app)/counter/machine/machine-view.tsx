@@ -26,6 +26,7 @@ import {
   Trash2,
   TriangleAlert,
   X,
+  Camera,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { convert, normalizeDigits } from '@/core/money/money';
@@ -40,6 +41,7 @@ import { Field, Input, MoneyInput, Textarea } from '@/ui/form';
 import { Money } from '@/ui/display';
 import { CustomerPicker, type CustomerHit } from '@/ui/customer-picker';
 import { cn } from '@/ui/utils';
+import { shrinkPhoto } from '@/ui/proof-photo';
 import Link from 'next/link';
 import { estimate } from './estimate';
 import { TodaySummary } from './today-summary';
@@ -236,7 +238,15 @@ export function MachineView({
    * part is held, in the money the customer hands over; the notes are the
    * remainder, so the two always add up to what was paid.
    */
-  const [intakeVia, setIntakeVia] = useState<'CASH' | 'TRANSFER' | 'SPLIT'>('CASH');
+  const [intakeVia, setIntakeVia] = useState<'CASH' | 'ATM' | 'TRANSFER' | 'SPLIT'>('CASH');
+  /*
+   * Drawn from the withdrawal machine: the customer hands over what came out of
+   * it, priced as notes, and the photo of the withdrawal is required. The money
+   * goes to the machine's account, never this till.
+   */
+  const fromMachine = intakeVia === 'ATM';
+  const [atmPhoto, setAtmPhoto] = useState<{ data: string; preview: string } | null>(null);
+  const [atmPhotoBusy, setAtmPhotoBusy] = useState(false);
   const [intakeChannel, setIntakeChannel] = useState(config.transferChannels[0] ?? '');
   const [intakeShare, setIntakeShare] = useState('');
   /** Paid both ways: the one rate the teller sets for the whole deal, as it is read — "1 USD = 3.18 ILS". */
@@ -245,7 +255,7 @@ export function MachineView({
   const paidByTransfer = intakeVia === 'TRANSFER';
   const bothWays = intakeVia === 'SPLIT';
   /** Some of the customer's money came through the bank; they take cash. */
-  const viaBank = intakeVia !== 'CASH';
+  const viaBank = intakeVia === 'TRANSFER' || intakeVia === 'SPLIT';
 
   /*
    * What the customer actually handed over, when it is more than the deal takes.
@@ -907,6 +917,7 @@ export function MachineView({
     needsContact ||
     handedOverShort ||
     (changeToWallet && change <= 0n) ||
+    (fromMachine && !atmPhoto) ||
     (walletChange && (!changeChannel || !changeAccount.trim()));
 
   const submit = async () => {
@@ -952,7 +963,8 @@ export function MachineView({
           customerId: customer?.id ?? null,
           counterpartyName: counterpartyName.trim() || null,
           counterpartyPhone: counterpartyPhone.trim() || null,
-          changeToWallet: walletChange
+          atmPhoto: fromMachine ? atmPhoto?.data ?? null : null,
+          changeToWallet: walletChange && !fromMachine
             ? {
                 handedOver: unscale(scaleAmount(handedOver)),
                 channel: changeChannel,
@@ -978,6 +990,9 @@ export function MachineView({
       setHandedOver('');
       setChangeToWallet(false);
       setChangeAccount('');
+      // The next customer pays in notes unless said otherwise: the photo was this one's.
+      setAtmPhoto(null);
+      if (fromMachine) setIntakeVia('CASH');
       setCounterpartyName('');
       setCounterpartyPhone('');
       setCustomer(null);
@@ -1325,15 +1340,17 @@ export function MachineView({
                 <span className="text-xs font-medium text-content-secondary">
                   {t('machine.intakeTitle')}
                 </span>
-                <div dir="ltr" className="flex gap-1 rounded-full bg-surface-sunken p-1">
-                  {(['CASH', 'TRANSFER', 'SPLIT'] as const).map((option) => (
+                <div dir="ltr" className="flex flex-wrap justify-end gap-1 rounded-3xl bg-surface-sunken p-1">
+                  {(['CASH', 'ATM', 'TRANSFER', 'SPLIT'] as const).map((option) => (
                     <button
                       key={option}
                       type="button"
                       onClick={() => {
                         setIntakeVia(option);
                         setDone(null);
-                        if (option !== 'CASH') {
+                        // Exchanged whole: no change handed back to a wallet.
+                        if (option === 'ATM') setChangeToWallet(false);
+                        if (option === 'TRANSFER' || option === 'SPLIT') {
                           setChannel('CASH');
                           setBrokerShare('');
                         }
@@ -1351,9 +1368,9 @@ export function MachineView({
                         }
                       }}
                       aria-pressed={intakeVia === option}
-                      disabled={option !== 'CASH' && config.transferChannels.length === 0}
+                      disabled={(option === 'TRANSFER' || option === 'SPLIT') && config.transferChannels.length === 0}
                       className={cn(
-                        'h-9 rounded-full px-4 text-sm font-medium transition-colors disabled:opacity-40',
+                        'h-9 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors disabled:opacity-40 sm:px-4',
                         intakeVia === option
                           ? 'bg-surface text-content shadow-[var(--shadow-sm)]'
                           : 'text-content-tertiary hover:text-content-secondary',
@@ -1361,13 +1378,74 @@ export function MachineView({
                     >
                       {option === 'CASH'
                         ? t('machine.intakeCash')
-                        : option === 'TRANSFER'
+                        : option === 'ATM'
+                          ? t('machine.intakeAtm')
+                          : option === 'TRANSFER'
                           ? t('machine.intakeTransfer')
                           : t('machine.intakeSplit')}
                     </button>
                   ))}
                 </div>
               </div>
+
+              {fromMachine && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-content-tertiary">{t('machine.atmHint')}</p>
+                  {atmPhoto ? (
+                    <div className="flex items-center gap-3 rounded-xl bg-surface-sunken p-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={atmPhoto.preview}
+                        alt={t('machine.atmPhoto')}
+                        className="size-16 shrink-0 rounded-lg object-cover ring-1 ring-border-subtle"
+                      />
+                      <span className="min-w-0 flex-1 text-sm font-medium text-success-text">
+                        <Check className="me-1 inline size-4" />
+                        {t('machine.atmPhotoReady')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAtmPhoto(null)}
+                        aria-label={t('machine.atmPhotoRemove')}
+                        title={t('machine.atmPhotoRemove')}
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface hover:text-danger-text"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label
+                      className={cn(
+                        'flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed px-3 text-sm font-semibold transition-colors',
+                        'border-warning/60 bg-warning-subtle/40 text-warning-text hover:bg-warning-subtle',
+                      )}
+                    >
+                      {atmPhotoBusy ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+                      {t('machine.atmPhotoAdd')}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={async (event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!file) return;
+                          setAtmPhotoBusy(true);
+                          try {
+                            const data = await shrinkPhoto(file);
+                            setAtmPhoto({ data, preview: `data:image/jpeg;base64,${data}` });
+                            setDone(null);
+                          } catch {
+                            toast.error(t('errors.title'), t('errors.proofImageInvalid'));
+                          } finally {
+                            setAtmPhotoBusy(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
 
               {viaBank && (
                 <>
@@ -1688,7 +1766,7 @@ export function MachineView({
             )}
 
             {/* --- What they handed over, and what is left ------------------ */}
-            {!viaBank && legs.from > 0n && (
+            {!viaBank && !fromMachine && legs.from > 0n && (
               <div className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">
                 <div className="flex items-center justify-between gap-3">
                   <span className="min-w-0 text-xs font-medium text-content-secondary">

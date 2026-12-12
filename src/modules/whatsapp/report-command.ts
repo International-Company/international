@@ -162,7 +162,8 @@ export type CountKind =
   | 'REMITTANCE_IN'
   | 'PAYPAL_OUT'
   | 'PAYPAL_IN'
-  | 'USDT_GOLD';
+  | 'USDT_GOLD'
+  | 'ATM_EXCHANGE';
 
 export const KIND_WORDS: Record<CountKind, string> = {
   BUY: 'شراء (صرافة)',
@@ -175,6 +176,7 @@ export const KIND_WORDS: Record<CountKind, string> = {
   PAYPAL_OUT: 'باي بال صادرة',
   PAYPAL_IN: 'باي بال واردة',
   USDT_GOLD: 'استلام يواس لقسم الذهب',
+  ATM_EXCHANGE: 'سحب ماكينة (صرافة)',
 };
 
 /** The heading of each kind's own list of deals. */
@@ -189,6 +191,7 @@ export const MOVE_WORDS: Record<CountKind, string> = {
   PAYPAL_OUT: 'حوالات باي بال الصادرة',
   PAYPAL_IN: 'حوالات باي بال الواردة',
   USDT_GOLD: 'استلام يواس لقسم الذهب (اعتماد)',
+  ATM_EXCHANGE: 'سحوبات الماكينة المصرّفة',
 };
 
 /** Said in place of a correspondent's price still to be written. */

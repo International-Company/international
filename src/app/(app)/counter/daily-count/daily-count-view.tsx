@@ -52,7 +52,8 @@ type Kind =
   | 'REMITTANCE_IN'
   | 'PAYPAL_OUT'
   | 'PAYPAL_IN'
-  | 'USDT_GOLD';
+  | 'USDT_GOLD'
+  | 'ATM_EXCHANGE';
 type Tab = 'USDT' | 'EXCHANGE' | 'REMITTANCE' | 'PAYPAL' | 'WALLET' | 'TIKTOK';
 
 interface Entry {
@@ -101,7 +102,7 @@ interface TiktokDay {
 
 const TABS: { tab: Tab; icon: LucideIcon; kinds: Kind[] }[] = [
   { tab: 'USDT', icon: Coins, kinds: ['USDT_RECEIVE', 'USDT_SEND', 'USDT_GOLD'] },
-  { tab: 'EXCHANGE', icon: ArrowLeftRight, kinds: ['BUY', 'SELL'] },
+  { tab: 'EXCHANGE', icon: ArrowLeftRight, kinds: ['BUY', 'SELL', 'ATM_EXCHANGE'] },
   { tab: 'REMITTANCE', icon: Send, kinds: ['REMITTANCE_OUT', 'REMITTANCE_IN'] },
   { tab: 'PAYPAL', icon: Send, kinds: ['PAYPAL_OUT', 'PAYPAL_IN'] },
   { tab: 'WALLET', icon: Wallet, kinds: ['WALLET_TOPUP'] },
@@ -170,6 +171,13 @@ const LOOK: Record<
     icon: ArrowDownToLine,
     tone: 'text-warning-text bg-warning-subtle',
     active: 'ring-2 ring-warning',
+    goodsOn: 'from',
+  },
+  // Drawn from the machine: what was withdrawn, and what it was exchanged for.
+  ATM_EXCHANGE: {
+    icon: ArrowLeftRight,
+    tone: 'text-success-text bg-success-subtle',
+    active: 'ring-2 ring-success',
     goodsOn: 'from',
   },
 };

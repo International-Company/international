@@ -175,7 +175,7 @@ export async function record(
    */
   const balances = balancesFor(input.type);
   const split = (side: BalanceSide, total: bigint, given: { cash: bigint; broker: bigint } | undefined) => {
-    if (side === 'CORRESPONDENT' || side === 'PAYPAL' || side === 'GOLD' || side === 'NONE') {
+    if (side === 'CORRESPONDENT' || side === 'PAYPAL' || side === 'GOLD' || side === 'ATM' || side === 'NONE') {
       return { cash: 0n, broker: 0n };
     }
     if (side === 'CASH') return { cash: total, broker: 0n };
@@ -590,11 +590,11 @@ export async function reverse(
     const divided = (cash: bigint, broker: bigint, total: bigint) =>
       cash + broker === total ? { cash, broker } : { cash: total, broker: 0n };
 
-    const wasIntake = divided(
-      original.intakeCashAmount,
-      original.intakeBrokerAmount,
-      original.fromAmount,
-    );
+    // Taken into the withdrawal machine's account: neither notes nor the broker, so no leg on the row.
+    const wasIntake =
+      mirrored.intake === 'ATM'
+        ? { cash: 0n, broker: 0n }
+        : divided(original.intakeCashAmount, original.intakeBrokerAmount, original.fromAmount);
     const wasPayout =
       mirrored.payout === 'NONE' || mirrored.payout === 'GOLD'
         ? { cash: 0n, broker: 0n }
@@ -1424,7 +1424,12 @@ export async function recentFor(
     where: {
       createdById: actor.id,
       reversalOfId: null,
-      ...(options.type ? { type: options.type } : {}),
+      // The machine's exchanges include those paid with a withdrawal from the machine.
+      ...(options.type === 'EXCHANGE'
+        ? { type: { in: ['EXCHANGE', 'ATM_EXCHANGE'] } }
+        : options.type
+          ? { type: options.type }
+          : {}),
     },
     orderBy: { createdAt: 'desc' },
     take: Math.min(options.limit ?? 8, 50),

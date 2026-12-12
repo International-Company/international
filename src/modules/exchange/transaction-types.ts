@@ -31,6 +31,7 @@ export const TRANSACTION_TYPES = [
   'PAYPAL_OUT',
   'PAYPAL_IN',
   'USDT_GOLD',
+  'ATM_EXCHANGE',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
@@ -62,7 +63,7 @@ export function isPaypalType(type: string): boolean {
  * currency services beside it — cash out of a customer's wallet, and cash into
  * it. One account, one set of totals, one list of the teller's work.
  */
-export const MACHINE_TYPES = ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP'] as const;
+export const MACHINE_TYPES = ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP', 'ATM_EXCHANGE'] as const;
 
 /** The same-currency services: the office's income on them is the fee, not a spread. */
 export function isWalletType(type: string): boolean {
@@ -98,6 +99,7 @@ export const TRANSACTION_TYPE_META: Record<TransactionType, TransactionTypeMeta>
   USDT_SEND: { type: 'USDT_SEND', nameEn: 'USDT Sent', nameAr: 'سحب USDT' },
   USDT_SALE: { type: 'USDT_SALE', nameEn: 'USDT Sold', nameAr: 'بيع USDT' },
   USDT_GOLD: { type: 'USDT_GOLD', nameEn: 'USDT for the gold section', nameAr: 'استلام USDT لقسم الذهب' },
+  ATM_EXCHANGE: { type: 'ATM_EXCHANGE', nameEn: 'Machine withdrawal exchanged', nameAr: 'سحب ماكينة وتصريف' },
 };
 
 /**
@@ -117,7 +119,7 @@ export const TRANSACTION_TYPE_META: Record<TransactionType, TransactionTypeMeta>
  * the broker — the branch pays out that way on the machine, and takes money in
  * that way when a customer buys USDT.
  */
-export type BalanceSide = 'CASH' | 'CORRESPONDENT' | 'PAYPAL' | 'GOLD' | 'NONE' | null;
+export type BalanceSide = 'CASH' | 'CORRESPONDENT' | 'PAYPAL' | 'GOLD' | 'ATM' | 'NONE' | null;
 
 export function balancesFor(type: TransactionType): {
   intake: BalanceSide;
@@ -152,6 +154,13 @@ export function balancesFor(type: TransactionType): {
    * the row say which; an old row with none recorded was all cash, and the
    * posting and the reversal both read it that way.
    */
+  /*
+   * Drawn from the withdrawal machine and exchanged at the counter: the money
+   * the customer hands over never was the till's, so it goes to the machine's
+   * account, owed to the office until settled. They take the exchanged sum as
+   * any exchange is taken: in notes, to their account, or both.
+   */
+  if (type === 'ATM_EXCHANGE') return { intake: 'ATM', payout: null };
   if (type === 'EXCHANGE' || isWalletType(type)) return { intake: null, payout: null };
   return { intake: 'CASH', payout: null };
 }
@@ -162,7 +171,7 @@ export function balancesFor(type: TransactionType): {
  * screens that answer him group by them.
  */
 export const CATEGORIES = {
-  EXCHANGE: ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP'],
+  EXCHANGE: ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP', 'ATM_EXCHANGE'],
   REMITTANCE: ['REMITTANCE_OUT', 'REMITTANCE_IN', 'PAYPAL_OUT', 'PAYPAL_IN'],
   USDT: ['USDT_RECEIVE', 'USDT_SEND', 'USDT_SALE', 'USDT_GOLD'],
 } as const satisfies Record<string, readonly TransactionType[]>;

@@ -32,10 +32,10 @@ export default async function MachineControlPage() {
     rateBoard(),
     listDrawers(),
     prisma.transaction.count({
-      where: { type: 'EXCHANGE', status: 'POSTED', createdAt: { gte: start } },
+      where: { type: { in: ['EXCHANGE', 'ATM_EXCHANGE'] }, status: 'POSTED', createdAt: { gte: start } },
     }),
     prisma.transaction.aggregate({
-      where: { type: 'EXCHANGE', status: 'POSTED', createdAt: { gte: start } },
+      where: { type: { in: ['EXCHANGE', 'ATM_EXCHANGE'] }, status: 'POSTED', createdAt: { gte: start } },
       _sum: { profitAmount: true },
     }),
   ]);

@@ -78,10 +78,12 @@ function kindLabel(
   | 'drawers.receivable'
   | 'drawers.ewallet'
   | 'drawers.walletDue'
-  | 'drawers.gold' {
+  | 'drawers.gold'
+  | 'drawers.atm' {
   if (kind === 'EWALLET') return 'drawers.ewallet';
   if (kind === 'WALLET_DUE') return 'drawers.walletDue';
   if (kind === 'GOLD') return 'drawers.gold';
+  if (kind === 'ATM') return 'drawers.atm';
   if (kind === 'BROKER') return 'drawers.broker';
   if (kind === 'CORRESPONDENT') return 'drawers.correspondent';
   if (kind === 'PAYPAL') return 'drawers.paypal';

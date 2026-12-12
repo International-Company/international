@@ -31,6 +31,8 @@ export type GroupRoutes = Partial<Record<RouteCategory, { id: string; name: stri
 
 const CATEGORY_OF: Record<string, RouteCategory> = {
   EXCHANGE: 'EXCHANGE',
+  // Drawn from the withdrawal machine and exchanged: the same group as every exchange.
+  ATM_EXCHANGE: 'EXCHANGE',
   WALLET_CASHOUT: 'WALLET_CASHOUT',
   WALLET_TOPUP: 'EXCHANGE',
   USDT_RECEIVE: 'USDT',
@@ -77,6 +79,7 @@ export function copyGroupFor(type: string, routes: GroupRoutes, main: string): s
 const COPY_OF: Record<string, RouteCategory> = {
   // What is paid by transfer, and nothing of what was counted out in notes.
   EXCHANGE: 'BANK_COPY',
+  ATM_EXCHANGE: 'BANK_COPY',
   WALLET_CASHOUT: 'BANK_COPY',
   // A wallet top-up is sent to the customer's wallet: a transfer like the rest.
   WALLET_TOPUP: 'BANK_COPY',

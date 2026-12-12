@@ -287,6 +287,25 @@ function composeLines(
     ].filter((line): line is string => Boolean(line?.trim()));
   }
 
+  /*
+   * Drawn from the withdrawal machine and exchanged: the group reads what came
+   * out of the machine, what it was exchanged for, and how the customer took it.
+   * The photo of the withdrawal goes with these words.
+   */
+  if (transaction.type === 'ATM_EXCHANGE' && !bankOnly) {
+    const ar = locale === 'ar';
+    const sum = (value: bigint, of: string | undefined) => `${toDecimalString(value, 2).replace(/\.00$/, '')} ${of ?? ''}`.trim();
+    return [
+      ar ? '🏧 سحب من الماكينة' : '🏧 Machine withdrawal',
+      phone,
+      who,
+      `${ar ? 'المسحوب' : 'Withdrawn'}: ${sum(transaction.fromAmount, payUnit)}`,
+      `${ar ? 'المصرّف' : 'Exchanged'}: ${sum(transaction.toAmount, unit)}`,
+      // How the customer took it: «التسليم», as an exchange says it, not what they paid.
+      paidAs(transaction, ar, unit).replace(/^الدفع/, 'التسليم').replace(/^Paid/, 'Handed over'),
+    ].filter((line): line is string => Boolean(line?.trim()));
+  }
+
   if (isSentRemittance(transaction.type)) {
     const sum = transaction.deliveredAmount
       ? `${toDecimalString(transaction.deliveredAmount, 2).replace(/\.00$/, '')} ${transaction.deliveredUnit ?? ''}`
@@ -394,7 +413,7 @@ export async function shareable(
     settings.getString(locale === 'ar' ? 'company.name.ar' : 'company.name.en', db),
     unitsFor(
       // What the customer paid in is named too when it is said: a sale's, and an exchange paid in by transfer.
-      transaction.type === 'USDT_SALE' || transaction.intakeBrokerAmount > 0n
+      transaction.type === 'USDT_SALE' || transaction.type === 'ATM_EXCHANGE' || transaction.intakeBrokerAmount > 0n
         ? [transaction.toCurrency, transaction.fromCurrency]
         : [transaction.toCurrency],
       locale,
@@ -464,6 +483,7 @@ export async function shareable(
 /** The kinds the group is sent in full, and the name each is given at the top. */
 const DETAILED_KIND: Record<string, { ar: string; en: string }> = {
   EXCHANGE: { ar: 'تصريف عملة', en: 'Currency Exchange' },
+  ATM_EXCHANGE: { ar: 'سحب ماكينة وتصريف', en: 'Machine withdrawal exchanged' },
   WALLET_CASHOUT: { ar: 'سحب من محفظة', en: 'Wallet Cash-out' },
   USDT_RECEIVE: { ar: 'استلام USDT', en: 'USDT Received' },
   USDT_GOLD: { ar: 'اعتماد لقسم الذهب — استلام USDT مقابل شراء ذهب', en: 'USDT for gold — credited to the gold section' },
@@ -531,6 +551,7 @@ function detailedDeal(transaction: ShareRow, locale: Locale, company: string): s
     ),
     block(
       line('المستلم', 'Received', money(transaction.fromAmount, transaction.fromCurrency)),
+      transaction.type === 'ATM_EXCHANGE' ? line('مصدره', 'From', ar ? 'سحب من الماكينة' : 'Machine withdrawal') : null,
       transaction.intakeBrokerAmount > 0n
         ? line(
             'استلام بنكي',
@@ -607,7 +628,7 @@ function intakeCopy(transaction: ShareRow, locale: Locale, unit: string): string
 }
 
 /** The kinds whose transfer alone also goes to the group the office keeps for transfers. */
-const BANK_COPIED = ['EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP', 'USDT_RECEIVE', 'REMITTANCE_IN', 'PAYPAL_IN'];
+const BANK_COPIED = ['EXCHANGE', 'ATM_EXCHANGE', 'WALLET_CASHOUT', 'WALLET_TOPUP', 'USDT_RECEIVE', 'REMITTANCE_IN', 'PAYPAL_IN'];
 
 /** Between two transfers in one message: a line WhatsApp shows as a divider. */
 const DIVIDER = '\n\n———\n\n';
