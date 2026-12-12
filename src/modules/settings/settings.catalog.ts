@@ -24,6 +24,8 @@ export interface SettingDefinition {
   hidden?: boolean;
   min?: number;
   max?: number;
+  /** A string of several lines — a message — written in a box rather than a line. */
+  multiline?: boolean;
 }
 
 export const SETTING_CATEGORIES = ['company', 'operations', 'machine', 'usdt', 'whatsapp', 'security', 'notifications', 'backup'] as const;
@@ -511,6 +513,29 @@ export const SETTINGS: SettingDefinition[] = [
       'When USDT is taken in from a customer on file, send them a receipt on WhatsApp from the private number: what arrived, what they get and how, and when. Never the price or the reference. The teller can leave one out on the receiving screen.',
     descriptionAr:
       'عند استلام USDT من عميل له ملف، يُرسل له إيصال على واتساب من الرقم الخاص: ما وصل، وما يستحقه وكيف يُدفع، والتاريخ. بدون السعر أو رقم المعاملة. يستطيع التلر إلغاءه لمعاملة بعينها من شاشة الاستلام.',
+  },
+  {
+    // The customer's USDT receipt, in the office's own words. {coins} is what
+    // arrived, {total} what they get; both are written left to right.
+    key: 'usdt.receiptCaption', category: 'usdt', type: 'string', multiline: true,
+    defaultValue: '✅ تم استلام {coins} بنجاح\nالمبلغ المستحق لك: {total}\nشكراً لتعاملك معنا 🤝',
+    labelEn: 'USDT receipt message', labelAr: 'نص رسالة إيصال USDT',
+    descriptionEn:
+      'Sent under the receipt image. {coins} is what arrived and {total} what the customer gets; {customer} is their name. Empty sends the image alone.',
+    descriptionAr:
+      'يُرسل تحت صورة الإيصال. {coins} ما وصل، و{total} ما يستحقه العميل، و{customer} اسمه. اتركه فارغاً لإرسال الصورة وحدها.',
+  },
+  {
+    key: 'usdt.receiptTitle', category: 'usdt', type: 'string', defaultValue: 'تم استلام المبلغ بنجاح',
+    labelEn: 'Heading on the USDT receipt image', labelAr: 'العنوان على صورة إيصال USDT',
+    descriptionEn: 'The green line at the top of the receipt image.',
+    descriptionAr: 'السطر الأخضر أعلى صورة الإيصال.',
+  },
+  {
+    key: 'usdt.receiptFooter', category: 'usdt', type: 'string', defaultValue: 'شكراً لتعاملك معنا',
+    labelEn: 'Foot of the USDT receipt image', labelAr: 'السطر الأخير على صورة إيصال USDT',
+    descriptionEn: 'The line at the foot of the receipt image; the office name follows it. Empty leaves the office name alone.',
+    descriptionAr: 'السطر في أسفل صورة الإيصال، ويتبعه اسم المكتب. اتركه فارغاً ليبقى اسم المكتب وحده.',
   },
   {
     key: 'usdt.autoSendEnabled', category: 'usdt', type: 'boolean', defaultValue: false,

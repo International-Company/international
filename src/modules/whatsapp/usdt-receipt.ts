@@ -12,6 +12,8 @@ import { ltr } from './customer-transfer';
 
 const log = createLogger('whatsapp:usdt-receipt');
 
+const DEFAULT_CAPTION = '✅ تم استلام {coins} بنجاح\nالمبلغ المستحق لك: {total}\nشكراً لتعاملك معنا 🤝';
+
 /** The office's own time, whatever the server's. */
 const OFFICE_ZONE = 'Asia/Hebron';
 
@@ -46,7 +48,27 @@ async function networkOf(transactionId: string): Promise<string | null> {
  * goes out, nothing the customer could mistake for a promise of more.
  * Returns whether it was sent; a customer with no WhatsApp is not an error.
  */
-export async function tellUsdtReceipt(transactionId: string, actor: { name: string }): Promise<boolean> {
+/**
+ * The office's message under the receipt, its marks filled in. The amounts are
+ * kept left to right inside the Arabic around them.
+ */
+export function receiptCaption(
+  template: string,
+  values: { coins: string; total: string; customer: string | null },
+): string {
+  return template
+    .replaceAll('{coins}', ltr(values.coins))
+    .replaceAll('{total}', ltr(values.total))
+    .replaceAll('{customer}', values.customer ?? '')
+    .trim();
+}
+
+export async function tellUsdtReceipt(
+  transactionId: string,
+  actor: { name: string },
+  /** A passer-by, not on file: written to on the number on the deal only when the teller asked. */
+  options: { walkIn?: boolean } = {},
+): Promise<boolean> {
   if (!(await settings.getBoolean('whatsapp.enabled'))) return false;
   if (!(await settings.getBoolean('usdt.customerReceipt'))) return false;
 
@@ -70,8 +92,12 @@ export async function tellUsdtReceipt(transactionId: string, actor: { name: stri
     },
   });
   if (!deal || deal.type !== 'USDT_RECEIVE' || deal.status === 'REVERSED') return false;
-  // Only for a customer on file: a passer-by's number is not one to write to unasked.
-  const phone = deal.customer?.phone?.trim();
+  // A customer on file; a passer-by's number only when the teller asked for it.
+  const phone = deal.customer
+    ? deal.customer.phone?.trim()
+    : options.walkIn
+      ? deal.counterpartyPhone?.trim()
+      : null;
   if (!phone) return false;
 
   // The private number down: said plainly, not taken for a customer without WhatsApp.
@@ -98,11 +124,17 @@ export async function tellUsdtReceipt(transactionId: string, actor: { name: stri
   }
 
   const office = (await settings.getString('company.name.ar').catch(() => '')).trim();
+  const [template, title, footer] = await Promise.all([
+    settings.getString('usdt.receiptCaption').catch(() => null),
+    settings.getString('usdt.receiptTitle').catch(() => ''),
+    settings.getString('usdt.receiptFooter').catch(() => undefined),
+  ]);
+  const customerName = deal.customer?.fullNameAr ?? deal.counterpartyName ?? null;
   const bank = deal.payoutBankAmount > 0n;
   const cash = deal.payoutCashAmount > 0n;
   const png = usdtReceiptImage({
     office,
-    customer: deal.customer?.fullNameAr ?? deal.counterpartyName ?? null,
+    customer: customerName,
     coins: formatFigure(deal.fromAmount),
     token: deal.fromCurrency,
     network: await networkOf(transactionId),
@@ -118,13 +150,16 @@ export async function tellUsdtReceipt(transactionId: string, actor: { name: stri
         }
       : null,
     when: whenOf(deal.createdAt),
+    title,
+    footer,
   });
 
-  const caption = [
-    `✅ تم استلام ${ltr(`${formatFigure(deal.fromAmount)} ${deal.fromCurrency}`)} بنجاح`,
-    `المبلغ المستحق لك: ${ltr(`${formatFigure(deal.toAmount)} ${deal.toCurrency}`)}`,
-    'شكراً لتعاملك معنا 🤝',
-  ].join('\n');
+  // The office's words; never read, the usual ones. Empty is the image alone.
+  const caption = receiptCaption(template ?? DEFAULT_CAPTION, {
+    coins: `${formatFigure(deal.fromAmount)} ${deal.fromCurrency}`,
+    total: `${formatFigure(deal.toAmount)} ${deal.toCurrency}`,
+    customer: customerName,
+  });
 
   const waId = await sendPrivateImage(jid, png, 'image/png', caption);
   const kept = await keepMedia({ bytes: png, mimeType: 'image/png' }, null).catch(() => null);

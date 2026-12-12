@@ -44,6 +44,15 @@ export interface UsdtReceipt {
   bank: { amount: string; channel: string | null; account: string | null } | null;
   /** Already in the office's time: 26/11/2026 · 14:20 */
   when: string;
+  /** The office's own heading and foot line; left out, the usual words. */
+  title?: string;
+  footer?: string;
+}
+
+/** The foot: the office's line, then its name — either alone when the other is not there. */
+function footLine(receipt: UsdtReceipt): string {
+  const words = receipt.footer === undefined ? 'شكراً لتعاملك معنا' : receipt.footer.trim();
+  return [words, receipt.office].filter(Boolean).join(' — ');
 }
 
 const W = 760;
@@ -120,7 +129,7 @@ export function usdtReceiptSvg(receipt: UsdtReceipt, logoUri: string | null = lo
     `<path d="M ${W / 2 - 16} ${y + 1} L ${W / 2 - 4} ${y + 13} L ${W / 2 + 18} ${y - 12}" stroke="${C.green}" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
   );
   y += 82;
-  parts.push(t(W / 2, y, 'تم استلام المبلغ بنجاح', 26, C.green, { bold: true, anchor: 'middle' }));
+  parts.push(t(W / 2, y, receipt.title?.trim() || 'تم استلام المبلغ بنجاح', 26, C.green, { bold: true, anchor: 'middle' }));
   y += 76;
   parts.push(t(W / 2, y, `${receipt.coins} ${receipt.token}`, 64, C.ink, { bold: true, anchor: 'middle' }));
   if (receipt.network) {
@@ -178,7 +187,7 @@ export function usdtReceiptSvg(receipt: UsdtReceipt, logoUri: string | null = lo
   parts.push(
     `<rect x="0" y="${y}" width="${W}" height="${FOOT}" fill="${C.stripe}"/>`,
     `<rect x="0" y="${y}" width="${W}" height="2" fill="${C.rule}"/>`,
-    t(W / 2, y + 46, `شكراً لتعاملك معنا${receipt.office ? ` — ${receipt.office}` : ''}`, 22, C.soft, { anchor: 'middle' }),
+    t(W / 2, y + 46, footLine(receipt), 22, C.soft, { anchor: 'middle' }),
   );
   y += FOOT;
 

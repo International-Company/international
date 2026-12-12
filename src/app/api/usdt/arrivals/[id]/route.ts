@@ -139,7 +139,8 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
     const created = await (body.alsoArrivals.length > 0 ? withTransaction((tx) => settle(tx)) : settle());
     // The customer's receipt, after the deal stands: WhatsApp failing never undoes it.
     if (body.tellCustomer) {
-      void tellUsdtReceipt(created.id, actor).catch((error) =>
+      // With no customer on file, the teller ticked it for the number on the deal.
+      void tellUsdtReceipt(created.id, actor, { walkIn: !body.customerId }).catch((error) =>
         log.warn('Could not send a customer their USDT receipt', { error }),
       );
     }

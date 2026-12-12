@@ -213,6 +213,8 @@ export function ReceiveFlow({
   const [saveCustomer, setSaveCustomer] = useState(true);
   /** The customer sent their receipt on WhatsApp: on each time, left out by hand. */
   const [tellCustomer, setTellCustomer] = useState(true);
+  /** A passer-by's receipt, to the number given for them: only when ticked. */
+  const [tellWalkIn, setTellWalkIn] = useState(false);
   const [savedPayouts, setSavedPayouts] = useState<SavedPayout[]>([]);
   const [recording, setRecording] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
@@ -542,6 +544,7 @@ export function ReceiveFlow({
     setSplitOn(false);
     setSplitCoins('');
     setCoinPrice('');
+    setTellWalkIn(false);
 
     const known = arrival.recognised?.status === 'KNOWN' ? arrival.recognised : null;
     setCustomer(
@@ -728,7 +731,8 @@ export function ReceiveFlow({
           counterpartyPhone: customer ? null : counterpartyPhone.trim() || null,
           saveCustomer: !customer && saveCustomer,
           gold: forGold,
-          tellCustomer,
+          // On file, or about to be: as ticked, on by default. A passer-by: only when asked.
+          tellCustomer: customer || saveCustomer ? tellCustomer : tellWalkIn && Boolean(counterpartyPhone.trim()),
         },
       );
       toast.success(t('receive.recorded'), created.reference);
@@ -1778,6 +1782,20 @@ export function ReceiveFlow({
                 <span>
                   <span className="block font-semibold text-content">{t('receive.tellCustomer')}</span>
                   <span className="block text-xs text-content-tertiary">{t('receive.tellCustomerHint')}</span>
+                </span>
+              </label>
+            )}
+            {!customer && !saveCustomer && counterpartyPhone.trim() && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl px-3 py-2 text-sm text-content-secondary ring-1 ring-border-subtle">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--color-success)]"
+                  checked={tellWalkIn}
+                  onChange={(event) => setTellWalkIn(event.target.checked)}
+                />
+                <span>
+                  <span className="block font-semibold text-content">{t('receive.tellWalkIn')}</span>
+                  <span className="block text-xs text-content-tertiary">{t('receive.tellWalkInHint')}</span>
                 </span>
               </label>
             )}

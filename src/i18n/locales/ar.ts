@@ -3256,6 +3256,8 @@ const ar: Dictionary = {
     goldCredited: 'يُعتمد لقسم الذهب',
     tellCustomer: 'إرسال إيصال للعميل على واتساب',
     tellCustomerHint: 'صورة إيصال بما وصل وما يستحقه، من الرقم الخاص',
+    tellWalkIn: 'إرسال إيصال لهذا الرقم على واتساب',
+    tellWalkInHint: 'زبون بلا ملف: يُرسل الإيصال إلى الرقم المكتوب فقط إن اخترت ذلك',
     brokerShare: 'الحصة البنكية ({token})',
     bankPayout: 'المبلغ البنكي ({currency}) — والباقي نقداً',
     shareAddress: 'أرسل العنوان بواتساب',

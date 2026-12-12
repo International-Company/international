@@ -3254,6 +3254,8 @@ const en = {
     goldCredited: 'Credited to the gold section',
     tellCustomer: 'Send the customer a receipt on WhatsApp',
     tellCustomerHint: 'A receipt of what arrived and what they get, from the private number',
+    tellWalkIn: 'Send a receipt to this number on WhatsApp',
+    tellWalkInHint: 'A customer not on file: the receipt goes to the number given only when ticked',
     brokerShare: 'Share sent by bank ({token})',
     bankPayout: 'Paid by bank ({currency}) — the rest in cash',
     shareAddress: 'Send the address on WhatsApp',

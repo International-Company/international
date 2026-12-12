@@ -7,7 +7,7 @@ import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { Alert, Badge, Button, Card, CardBody, CardFooter, CardHeader } from '@/ui/primitives';
-import { Checkbox, Field, Input, MoneyInput, NumberInput, Select } from '@/ui/form';
+import { Checkbox, Field, Input, MoneyInput, NumberInput, Select, Textarea } from '@/ui/form';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { AppearanceSettings } from './appearance-settings';
@@ -131,6 +131,18 @@ export function SettingsView({
         );
 
       default:
+        if (setting.multiline) {
+          return (
+            <Textarea
+              value={String(value ?? '')}
+              disabled={disabled}
+              rows={4}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, [setting.key]: event.target.value }))
+              }
+            />
+          );
+        }
         return (
           <Input
             value={String(value ?? '')}
