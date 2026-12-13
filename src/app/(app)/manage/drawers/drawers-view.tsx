@@ -36,6 +36,8 @@ import { AccessButton } from './access-dialog';
 interface Drawer {
   id: string;
   currencyCode: string;
+  /** Whose it is: the treasury, or a teller. */
+  ownerKey: string;
   nameEn: string;
   nameAr: string;
   balance: string;
@@ -941,6 +943,7 @@ function decimalOf(scaled: string): string {
  * pair. Getting this wrong would show one drawer's history under another's
  * balance, which is the kind of mistake that gets believed.
  */
-function drawerKey(drawer: { currencyCode: string; kind: string }): string {
-  return `${drawer.currencyCode}:${drawer.kind}`;
+function drawerKey(drawer: { ownerKey: string; currencyCode: string; kind: string }): string {
+  // Its holder too: a teller's wallet and till share a currency and a kind with others'.
+  return `${drawer.ownerKey}:${drawer.currencyCode}:${drawer.kind}`;
 }

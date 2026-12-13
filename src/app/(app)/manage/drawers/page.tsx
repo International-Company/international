@@ -32,9 +32,10 @@ export default async function DrawersPage() {
   // because a currency now has a till and a bank balance and they are two
   // different stories.
   const movements = await Promise.all(
+    // Each drawer's own: a teller's wallet or till is read under the teller, not the treasury.
     drawers.map(async (drawer) => ({
-      key: `${drawer.currencyCode}:${drawer.kind}`,
-      rows: await history(drawer.currencyCode, { limit: 12, kind: drawer.kind as DrawerKind }),
+      key: `${drawer.ownerKey}:${drawer.currencyCode}:${drawer.kind}`,
+      rows: await history(drawer.currencyCode, { limit: 12, kind: drawer.kind as DrawerKind, owner: drawer.ownerKey }),
     })),
   );
 
