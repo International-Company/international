@@ -257,8 +257,11 @@ export function NoticePanel({
   onClose,
   onChanged,
   onDraft,
+  canPay = true,
 }: {
   noticeId: string;
+  /** The inquiries desk sends and follows a remittance; its money is recorded at the counter. */
+  canPay?: boolean;
   /** The customer's photos in the conversation, newest first: the payment's is chosen from them. */
   photos?: ChatPhoto[];
   onClose: () => void;
@@ -760,7 +763,12 @@ export function NoticePanel({
             )}
           </section>
         )}
-        {notice.status === 'CONFIRMED' && !notice.transactionId && out && (
+        {notice.status === 'CONFIRMED' && !notice.transactionId && !canPay && (
+          <p className="rounded-lg bg-surface-sunken px-3 py-2 text-xs text-content-secondary">
+            {t('inbox.remit.atCounter')}
+          </p>
+        )}
+        {notice.status === 'CONFIRMED' && !notice.transactionId && out && canPay && (
           <RemitOutForm
             noticeId={notice.id}
             network={notice.network}
@@ -773,7 +781,7 @@ export function NoticePanel({
             }}
           />
         )}
-        {notice.status === 'CONFIRMED' && !notice.transactionId && !out && (
+        {notice.status === 'CONFIRMED' && !notice.transactionId && !out && canPay && (
           <RemitForm
             noticeId={notice.id}
             network={notice.network}

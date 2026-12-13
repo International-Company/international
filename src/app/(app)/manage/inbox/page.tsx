@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { inquiryOnly } from '@/core/security/inquiry';
+import { inquiryOnly, noticesRefused } from '@/core/security/inquiry';
 import { requirePagePermission } from '@/modules/auth/context';
 import { InboxView } from './inbox-view';
 
@@ -12,8 +12,10 @@ export default async function InboxPage() {
   return (
     <InboxView
       canWatch={session.user.permissions.includes('customers.whatsapp.monitor')}
-      // The inquiries desk answers; it takes no remittance from a conversation.
-      canNotice={!inquiryOnly(session.user.permissions)}
+      // The inquiries desk answers; it takes remittances only when the manager allowed it,
+      // and never records their money.
+      canNotice={!noticesRefused(session.user.permissions)}
+      canPay={!inquiryOnly(session.user.permissions)}
     />
   );
 }

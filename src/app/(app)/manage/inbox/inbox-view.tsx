@@ -427,6 +427,7 @@ function Conversations({
   readOnly = false,
   groupsApi,
   notices: withNotices = false,
+  canPay = true,
   canShare = false,
 }: {
   base: string;
@@ -440,6 +441,8 @@ function Conversations({
   groupsApi?: string;
   /** Remittance notices taken from the conversations and checked with agents: one's own number only. */
   notices?: boolean;
+  /** Whether the money of a remittance is recorded from here: not by the inquiries desk. */
+  canPay?: boolean;
   /** May offer a quick reply to the whole office. */
   canShare?: boolean;
 }) {
@@ -2462,6 +2465,7 @@ ${text}` : text));
             <Card className="relative flex h-full w-full flex-col overflow-hidden rounded-none p-0 pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-lg)] sm:max-w-md xl:h-[calc(100dvh-13.5rem)] xl:max-w-none xl:rounded-2xl xl:pb-0 xl:shadow-none animate-in">
               <NoticePanel
                 noticeId={activeNotice}
+                canPay={canPay}
                 photos={
                   thread
                     ? thread.messages
@@ -2747,7 +2751,15 @@ interface Watched {
  * own numbers kept from before and the bot's — chosen at the top, and never
  * answered from here, nor marked read.
  */
-export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: boolean; canNotice?: boolean }) {
+export function InboxView({
+  canWatch = false,
+  canNotice = true,
+  canPay = true,
+}: {
+  canWatch?: boolean;
+  canNotice?: boolean;
+  canPay?: boolean;
+}) {
   const { t, locale } = useLocale();
   const [view, setView] = useState('mine');
   const [watched, setWatched] = useState<Watched | null>(null);
@@ -2801,6 +2813,7 @@ export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: b
         hint={t('inbox.hintMine')}
         groupsApi="/api/inbox/mine/groups"
         notices={canNotice}
+        canPay={canPay}
         canShare={canWatch}
       />
     );

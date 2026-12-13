@@ -1349,6 +1349,7 @@ const en = {
       cashHint: 'The customer collects it at the counter; a message for the customer appears in the box to read over.',
       done: 'Remittance created',
       made: 'Remittance created — open the transaction',
+      atCounter: 'The agent confirmed it. The money is recorded by a teller at the counter.',
       customerFile: 'Customer file:',
       customerNew: 'No file for this number — a new customer file will be made',
       idNumber: 'ID number',

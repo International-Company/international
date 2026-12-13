@@ -3,6 +3,7 @@ import { route } from '@/core/http/route';
 import { parseMoney } from '@/core/money/money';
 import { errors } from '@/core/errors/app-error';
 import { toJsonSafe } from '@/core/http/json';
+import { INQUIRY_REMITTANCES } from '@/core/security/inquiry';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import {
   decideNotice,
@@ -22,7 +23,7 @@ const paramsSchema = z.object({ id: z.string().min(1) });
 /** One notice, with what its agent has said so far. */
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
-  notForInquiry: true,
+  notForInquiry: INQUIRY_REMITTANCES,
   paramsSchema,
   handler: async ({ params }) => noticeDetail(OFFICE_OWNER, params.id),
 });
@@ -47,7 +48,7 @@ const patchSchema = z.object({
 /** What the teller read off the notice. */
 export const PATCH = route<z.infer<typeof patchSchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
-  notForInquiry: true,
+  notForInquiry: INQUIRY_REMITTANCES,
   paramsSchema,
   bodySchema: patchSchema,
   handler: async ({ params, body }) =>
@@ -132,7 +133,7 @@ const actionSchema = z.discriminatedUnion('action', [
 /** Sent to the agent for checking, decided, or opened again. */
 export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
-  notForInquiry: true,
+  notForInquiry: INQUIRY_REMITTANCES,
   paramsSchema,
   bodySchema: actionSchema,
   handler: async ({ params, body, actor, session }) => {

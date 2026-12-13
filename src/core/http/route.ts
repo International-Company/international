@@ -47,8 +47,11 @@ export interface RouteConfig<TBody, TQuery, TParams> {
   anyPermission?: string[];
   /** Skip authentication entirely (login, health). */
   public?: boolean;
-  /** Refused to the inquiries desk, who answers customers and records nothing. */
-  notForInquiry?: boolean;
+  /**
+   * Refused to the inquiries desk, who answers customers and records nothing —
+   * unless, given a permission, they hold it.
+   */
+  notForInquiry?: boolean | string;
   /** Allow sessions that have not yet cleared the second factor. */
   allowPendingTwoFactor?: boolean;
 
@@ -105,7 +108,12 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
         const missing = config.permissions.find((p) => !session!.user.permissions.includes(p));
         if (missing) throw errors.forbidden(missing);
       }
-      if (session && config.notForInquiry && inquiryOnly(session.user.permissions)) {
+      if (
+        session &&
+        config.notForInquiry &&
+        inquiryOnly(session.user.permissions) &&
+        !(typeof config.notForInquiry === 'string' && session.user.permissions.includes(config.notForInquiry))
+      ) {
         throw errors.forbidden('exchange.remittance.use');
       }
       if (session && config.anyPermission?.length) {

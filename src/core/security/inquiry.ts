@@ -11,3 +11,14 @@ export const INQUIRY_DESK = 'inquiry.desk';
 export function inquiryOnly(permissions: readonly string[]): boolean {
   return permissions.includes(INQUIRY_DESK) && !permissions.includes('exchange.remittance.use');
 }
+
+/**
+ * Given by the manager to an inquiries person: remittances taken from WhatsApp
+ * and sent to their agent. Recording the money stays the counter's.
+ */
+export const INQUIRY_REMITTANCES = 'inquiry.whatsappRemittance';
+
+/** Whether the remittances taken from WhatsApp are kept from this person. */
+export function noticesRefused(permissions: readonly string[]): boolean {
+  return inquiryOnly(permissions) && !permissions.includes(INQUIRY_REMITTANCES);
+}
