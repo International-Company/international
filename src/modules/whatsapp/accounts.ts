@@ -19,6 +19,12 @@ export const isPrivateChat = (jid: string): boolean =>
 export const TELLER_SESSION_PREFIX = 'teller:';
 export const tellerSessionPrefix = (userId: string) => `${TELLER_SESSION_PREFIX}${userId}:`;
 
+/**
+ * The company's number, answered from the inbox by everyone with it. Kept as
+ * a teller's number is, under this owner in place of a person.
+ */
+export const OFFICE_OWNER = 'office';
+
 export const SESSION_PREFIX: Record<Account, string> = {
   main: '',
   second: 'second:',

@@ -2735,19 +2735,17 @@ interface Link {
   error: string | null;
 }
 
-/**
- * Each person's own number, answered from here. The office's private number is
- * the bot's now: its conversations are not offered here.
- */
+/** Each person's own number kept from before, and the bot's conversations: read only. */
 interface Watched {
   numbers: { id: string; nameAr: string; nameEn: string; chats: number; unread: number }[];
   private: { chats: number; unread: number };
 }
 
 /**
- * The customer inbox: one's own number, answered from here. Whoever watches the
- * office's conversations also reads each person's number and the private one —
- * chosen at the top, and never answered from here, nor marked read for them.
+ * The customer inbox: the company's number, answered from here by everyone with
+ * the inbox. Whoever watches the office's conversations also reads the tellers'
+ * own numbers kept from before and the bot's — chosen at the top, and never
+ * answered from here, nor marked read.
  */
 export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: boolean; canNotice?: boolean }) {
   const { t, locale } = useLocale();
@@ -2782,7 +2780,7 @@ export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: b
           {t('inbox.watchPrivate')}
           {watched?.private.unread ? ` (${watched.private.unread})` : ''}
         </option>
-        {(watched?.numbers ?? []).map((number) => (
+        {(watched?.numbers ?? []).filter((number) => number.id !== OFFICE).map((number) => (
           <option key={number.id} value={number.id}>
             {(locale === 'ar' ? number.nameAr : number.nameEn) +
               ` · ${t('inbox.watchChats', { count: number.chats })}` +
@@ -2799,7 +2797,7 @@ export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: b
         key="mine"
         base="/api/inbox/mine"
         tabs={picker}
-        listTop={<MyNumber />}
+        listTop={<CompanyNumber canLink={canWatch} />}
         hint={t('inbox.hintMine')}
         groupsApi="/api/inbox/mine/groups"
         notices={canNotice}
@@ -2818,8 +2816,11 @@ export function InboxView({ canWatch = false, canNotice = true }: { canWatch?: b
   );
 }
 
-/** The teller's own number: linked by scanning a QR, shown while it is, unlinked from here. */
-function MyNumber() {
+/** The conversations of the company's number are kept under this owner. */
+const OFFICE = 'office';
+
+/** The company's number: linked once by the manager, by QR or code; shown to everyone while it is. */
+function CompanyNumber({ canLink }: { canLink: boolean }) {
   const { t } = useLocale();
   const toast = useToast();
   const [link, setLink] = useState<Link | null>(null);
@@ -2887,13 +2888,15 @@ function MyNumber() {
           {t('inbox.mineLinked')}{' '}
           <span className="ltr-content font-semibold tabular-nums">+{link.number}</span>
         </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<Unlink />}
-          aria-label={t('inbox.mineUnlink')}
-          onClick={() => setConfirming(true)}
-        />
+        {canLink && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Unlink />}
+            aria-label={t('inbox.mineUnlink')}
+            onClick={() => setConfirming(true)}
+          />
+        )}
         <ConfirmDialog
           open={confirming}
           onClose={() => setConfirming(false)}
@@ -2905,6 +2908,17 @@ function MyNumber() {
           tone="danger"
           loading={busy}
         />
+      </div>
+    );
+  }
+
+  // Linking is the manager's: everyone else is told it is not linked.
+  if (!canLink) {
+    return (
+      <div className="shrink-0 border-b border-border-subtle p-4 text-center">
+        <p className="text-sm text-content-secondary">
+          {link.status === 'CONNECTING' ? t('inbox.mineConnecting') : t('inbox.mineNotLinked')}
+        </p>
       </div>
     );
   }

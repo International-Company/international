@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { linkOf, startLink, unlink } from '@/modules/whatsapp/teller-whatsapp.service';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 
-/** The asker's own number: each teller links and unlinks theirs alone. */
+/** The company's number: seen by everyone with the inbox, linked and unlinked by the manager alone. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
-  handler: async ({ actor }) => linkOf(actor.id),
+  handler: async () => linkOf(OFFICE_OWNER),
 });
 
 const bodySchema = z.object({
@@ -15,8 +16,8 @@ const bodySchema = z.object({
 });
 
 export const POST = route<z.infer<typeof bodySchema>>({
-  permissions: ['customers.whatsapp'],
+  permissions: ['customers.whatsapp.monitor'],
   bodySchema,
-  handler: async ({ body, actor }) =>
-    body.action === 'start' ? startLink(actor.id, body.phone) : unlink(actor.id),
+  handler: async ({ body }) =>
+    body.action === 'start' ? startLink(OFFICE_OWNER, body.phone) : unlink(OFFICE_OWNER),
 });

@@ -20,7 +20,7 @@ import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
 import { toVoiceNote } from './voice-note';
 import { reactionsOf, withReaction } from './reactions';
-import { isPrivateChat, TELLER_SESSION_PREFIX, tellerSessionPrefix } from './accounts';
+import { isPrivateChat, OFFICE_OWNER, TELLER_SESSION_PREFIX, tellerSessionPrefix } from './accounts';
 import { clearSession, databaseAuthState, hasSession } from './auth-state';
 import { mediaMark } from './bot-store';
 import { keepImage, keepMedia, MAX_KEPT_MEDIA, readyImage, type MediaKind } from './chat-images';
@@ -122,6 +122,8 @@ interface KeepExtra {
   /** In a group: the group's own name, and who wrote this message. */
   groupName?: string | null;
   authorName?: string | null;
+  /** Ours, written from the system: who of the staff wrote it, shown to the staff alone. */
+  staffName?: string | null;
   /** How far one of ours got: 2 when WhatsApp took it. */
   ack?: number | null;
 }
@@ -187,7 +189,11 @@ async function keep(
     data: {
       chatId: row.id,
       fromMe,
-      authorName: group && !fromMe ? (extra.authorName?.trim().slice(0, 80) || null) : null,
+      authorName: fromMe
+        ? (extra.staffName?.trim().slice(0, 80) || null)
+        : group
+          ? (extra.authorName?.trim().slice(0, 80) || null)
+          : null,
       text: text.slice(0, MAX_TEXT),
       imageId: extra.mediaId ?? null,
       mediaKind: extra.mediaKind ?? null,
@@ -363,8 +369,11 @@ function spokenContent(content: NonNullable<ReturnType<typeof normalizeMessageCo
 
 /** A teller's number unlinked, or down for long: the manager told, by the teller's name. */
 async function tellTellerDown(userId: string, unlinked: boolean): Promise<void> {
-  const person = await prisma.user.findUnique({ where: { id: userId }, select: { fullNameAr: true } }).catch(() => null);
-  const who = `رقم التلر ${person?.fullNameAr ?? ''}`.trim();
+  const person =
+    userId === OFFICE_OWNER
+      ? null
+      : await prisma.user.findUnique({ where: { id: userId }, select: { fullNameAr: true } }).catch(() => null);
+  const who = userId === OFFICE_OWNER ? 'رقم الشركة' : `رقم التلر ${person?.fullNameAr ?? ''}`.trim();
   const { tellNumberDown, watchDown } = await import('./whatsapp.service');
   if (unlinked) tellNumberDown(`teller:${userId}`, who, true, '/manage/inbox');
   else watchDown(`teller:${userId}`, () => holderOf(userId).status === 'CONNECTED', who, '/manage/inbox');
@@ -741,23 +750,74 @@ export async function unlink(userId: string): Promise<TellerLink> {
   return linkOf(userId);
 }
 
-/** At server start: every teller's number that was linked, back on. */
-export async function resumeTellerNumbers(): Promise<void> {
+/** The people whose own number is still linked here, the company's aside. */
+async function linkedTellers(): Promise<string[]> {
   const rows = await prisma.whatsappAuth.findMany({
     where: { key: { startsWith: TELLER_SESSION_PREFIX, endsWith: ':creds' } },
     select: { key: true },
   });
-  let first = true;
+  const ids: string[] = [];
   for (const { key } of rows) {
     const userId = key.slice(TELLER_SESSION_PREFIX.length, -':creds'.length);
-    if (!userId || holderOf(userId).status !== 'OFF') continue;
-    await mergeTwins(userId).catch((error) => log.warn('Could not merge conversations', { error }));
-    if (!(await hasSession(prisma, tellerSessionPrefix(userId)))) continue;
-    // One teller at a time, a few seconds apart: catching up together is what slows the server after a restart.
-    if (!first) await new Promise((resolve) => setTimeout(resolve, 3_000));
-    first = false;
-    await open(userId).catch((error) => fail(userId, error));
+    if (userId && userId !== OFFICE_OWNER && (await hasSession(prisma, tellerSessionPrefix(userId)))) ids.push(userId);
   }
+  return ids;
+}
+
+/**
+ * Once, while the company's number is not kept yet: the tellers' numbers were
+ * all the company's own, so the busiest of them linked becomes it — its link,
+ * conversations, notices, files and followed groups moved over, not copied —
+ * and nobody links again. The others are left as they are, kept and read by
+ * the manager, no longer brought up: one number, one link.
+ */
+async function adoptOfficeNumber(): Promise<void> {
+  if (await hasSession(prisma, tellerSessionPrefix(OFFICE_OWNER))) return;
+  if (await prisma.tellerChat.findFirst({ where: { ownerId: OFFICE_OWNER }, select: { id: true } })) return;
+  const candidates = await linkedTellers();
+  if (candidates.length === 0) return;
+  const latest = await prisma.tellerChat.groupBy({
+    by: ['ownerId'],
+    where: { ownerId: { in: candidates } },
+    _max: { lastMessageAt: true },
+  });
+  const chosen =
+    [...latest].sort((a, b) => (b._max.lastMessageAt?.getTime() ?? 0) - (a._max.lastMessageAt?.getTime() ?? 0))[0]
+      ?.ownerId ?? candidates[0]!;
+  const from = tellerSessionPrefix(chosen);
+  const to = tellerSessionPrefix(OFFICE_OWNER);
+  await prisma.$transaction([
+    // Renamed in place: the keys are many and are the link itself.
+    prisma.$executeRaw`UPDATE whatsapp_auth SET "key" = CAST(${to} AS TEXT) || substr("key", CAST(${from.length + 1} AS INTEGER)) WHERE "key" LIKE ${`${from}%`}`,
+    prisma.tellerChat.updateMany({ where: { ownerId: chosen }, data: { ownerId: OFFICE_OWNER } }),
+    prisma.tellerFollowedGroup.updateMany({ where: { ownerId: chosen }, data: { ownerId: OFFICE_OWNER } }),
+    prisma.remittanceNotice.updateMany({ where: { ownerId: chosen }, data: { ownerId: OFFICE_OWNER } }),
+    prisma.chatImage.updateMany({ where: { ownerId: chosen }, data: { ownerId: OFFICE_OWNER } }),
+  ]);
+  // Taking notices in by itself followed that number: it follows the company's now.
+  const intake = await prisma.systemSetting.findUnique({ where: { key: 'remittance.autoIntake' } }).catch(() => null);
+  if (intake) {
+    try {
+      const value = JSON.parse(intake.value) as { numbers?: unknown };
+      if (Array.isArray(value.numbers) && value.numbers.length > 0) {
+        value.numbers = [OFFICE_OWNER];
+        await prisma.systemSetting.update({ where: { key: intake.key }, data: { value: JSON.stringify(value) } });
+        settings.invalidateSettingsCache();
+      }
+    } catch (error) {
+      log.warn('Could not move taking notices in to the company number', { error });
+    }
+  }
+  log.info('A teller number became the company number', { others: candidates.length - 1 });
+}
+
+/** At server start: the company's number back on — the only one brought up. */
+export async function resumeTellerNumbers(): Promise<void> {
+  await adoptOfficeNumber().catch((error) => log.error('Could not make the company number', { error }));
+  if (holderOf(OFFICE_OWNER).status !== 'OFF') return;
+  await mergeTwins(OFFICE_OWNER).catch((error) => log.warn('Could not merge conversations', { error }));
+  if (!(await hasSession(prisma, tellerSessionPrefix(OFFICE_OWNER)))) return;
+  await open(OFFICE_OWNER).catch((error) => fail(OFFICE_OWNER, error));
 }
 
 function socketOf(userId: string): WASocket {
@@ -875,8 +935,8 @@ export async function watchedNumbers() {
       const person = people.find((entry) => entry.id === owner.ownerId);
       return {
         id: owner.ownerId,
-        nameAr: person?.fullNameAr ?? '—',
-        nameEn: person?.fullNameEn ?? '—',
+        nameAr: owner.ownerId === OFFICE_OWNER ? 'رقم الشركة' : (person?.fullNameAr ?? '—'),
+        nameEn: owner.ownerId === OFFICE_OWNER ? 'Company number' : (person?.fullNameEn ?? '—'),
         chats: owner._count._all,
         unread: owner._sum.unread ?? 0,
         lastMessageAt: owner._max.lastMessageAt,
@@ -1011,6 +1071,7 @@ export async function answer(
   text: string,
   photo?: string,
   quoteId?: string,
+  by?: string | null,
 ) {
   const words = text.trim();
   const image = photo ? readyImage(photo) : null;
@@ -1045,6 +1106,7 @@ export async function answer(
     mediaKind: imageId ? 'image' : null,
     waId,
     quotedWaId: target?.waId ?? null,
+    staffName: by ?? null,
   });
   // With the id WhatsApp gave it: the caller that must find this very message does so by it, not by its words.
   return { ...(await readChat(ownerId, id)), sentWaId: waId };
@@ -1055,7 +1117,13 @@ export async function answer(
  * recorded on the phone is: the green note with the waveform, played on the
  * customer's phone whatever it is.
  */
-export async function answerVoice(ownerId: string, id: string, recording: Buffer, quoteId?: string) {
+export async function answerVoice(
+  ownerId: string,
+  id: string,
+  recording: Buffer,
+  quoteId?: string,
+  by?: string | null,
+) {
   const row = await prisma.tellerChat.findFirst({ where: { id, ownerId } });
   if (!row) throw errors.notFound('TellerChat', id);
   const voice = await toVoiceNote(recording);
@@ -1084,6 +1152,7 @@ export async function answerVoice(ownerId: string, id: string, recording: Buffer
     mediaKind: kept ? 'audio' : null,
     waId,
     quotedWaId: target?.waId ?? null,
+    staffName: by ?? null,
   });
   return readChat(ownerId, id);
 }
@@ -1160,7 +1229,7 @@ export async function reactMine(ownerId: string, id: string, messageId: string, 
 }
 
 /** Writing first to a number, from the teller's own: the same daily ceiling as the office's. */
-export async function startChat(ownerId: string, typedPhone: string, text: string) {
+export async function startChat(ownerId: string, typedPhone: string, text: string, by?: string | null) {
   const words = text.trim();
   if (!words) throw errors.validation([{ path: 'text', message: 'Write the message' }]);
   const candidates = candidateNumbers(typedPhone);
@@ -1206,5 +1275,5 @@ export async function startChat(ownerId: string, typedPhone: string, text: strin
     log.warn('A teller message was not sent', { error });
     throw errors.precondition('WhatsApp did not take the message', 'errors.tellerSendFailed');
   }
-  return { id: await keep(ownerId, chat, jid, true, words, { waId }) };
+  return { id: await keep(ownerId, chat, jid, true, words, { waId, staffName: by ?? null }) };
 }

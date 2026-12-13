@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { listChats, startChat } from '@/modules/whatsapp/teller-whatsapp.service';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 
-/** The teller's own number: only ever the conversations of whoever asks. */
+/** The company's number: its conversations, the same for everyone with the inbox. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
-  handler: async ({ actor }) => listChats(actor.id),
+  handler: async () => listChats(OFFICE_OWNER),
 });
 
 const bodySchema = z.object({
@@ -16,5 +17,6 @@ const bodySchema = z.object({
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
   bodySchema,
-  handler: async ({ body, actor }) => startChat(actor.id, body.phone, body.text),
+  handler: async ({ body, actor, session }) =>
+    startChat(OFFICE_OWNER, body.phone, body.text, session.user.fullNameAr || actor.name),
 });

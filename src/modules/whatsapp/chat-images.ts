@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { prisma, type DbClient } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { readProofImage } from '@/modules/exchange/proof-image';
+import { OFFICE_OWNER } from './accounts';
 
 /**
  * Files in the inbox's conversations — photos, voice notes, videos and
@@ -178,6 +179,9 @@ export async function readImage(id: string, actor: { id: string; permissions?: s
   const row = await prisma.chatImage.findUnique({ where: { id } });
   // Someone else's, unless the reader watches every number's conversations.
   const watcher = actor.permissions?.includes('customers.whatsapp.monitor') ?? false;
-  if (!row || (row.ownerId && row.ownerId !== actor.id && !watcher)) throw errors.notFound('ChatImage', id);
+  // The company's number is everyone's with the inbox.
+  if (!row || (row.ownerId && row.ownerId !== OFFICE_OWNER && row.ownerId !== actor.id && !watcher)) {
+    throw errors.notFound('ChatImage', id);
+  }
   return row;
 }

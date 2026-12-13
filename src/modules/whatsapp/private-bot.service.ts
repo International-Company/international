@@ -908,16 +908,6 @@ const SAY_CREDIT_OUT =
 const CREDIT_WARN_EVERY = 6 * 60 * 60 * 1000;
 let creditWarnedAt = 0;
 
-let prunedOn = '';
-async function pruneOncePerDay() {
-  const today = new Date().toDateString();
-  if (prunedOn === today) return;
-  prunedOn = today;
-  const { retentionDays } = await readProfile();
-  await store
-    .pruneOlderThan(retentionDays)
-    .catch((error) => log.info('Could not clear old conversations', { error }));
-}
 
 export function registerPrivateBot(): void {
   if (registered) return;
@@ -953,7 +943,7 @@ export function registerPrivateBot(): void {
       await store
         .recordMessage(chat, phone, role, text, extra)
         .catch((error) => log.warn('Could not keep a message', { error }));
-      await pruneOncePerDay();
+      // Kept for good: no conversation is cleared away after so many days.
     },
     keepMedia: async (incoming) => {
       const media = await privateMedia(incoming.message);

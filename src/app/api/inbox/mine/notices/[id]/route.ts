@@ -3,6 +3,7 @@ import { route } from '@/core/http/route';
 import { parseMoney } from '@/core/money/money';
 import { errors } from '@/core/errors/app-error';
 import { toJsonSafe } from '@/core/http/json';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import {
   decideNotice,
   noticeDetail,
@@ -23,7 +24,7 @@ export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
   notForInquiry: true,
   paramsSchema,
-  handler: async ({ params, actor }) => noticeDetail(actor.id, params.id),
+  handler: async ({ params }) => noticeDetail(OFFICE_OWNER, params.id),
 });
 
 const patchSchema = z.object({
@@ -49,8 +50,8 @@ export const PATCH = route<z.infer<typeof patchSchema>, unknown, z.infer<typeof 
   notForInquiry: true,
   paramsSchema,
   bodySchema: patchSchema,
-  handler: async ({ params, body, actor }) =>
-    updateNotice(actor.id, params.id, {
+  handler: async ({ params, body }) =>
+    updateNotice(OFFICE_OWNER, params.id, {
       network: body.network,
       amount:
         body.amount === undefined ? undefined : body.amount?.trim() ? parseMoney(body.amount) : null,
@@ -135,16 +136,16 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
   paramsSchema,
   bodySchema: actionSchema,
   handler: async ({ params, body, actor, session }) => {
-    if (body.action === 'send') return sendForCheck(actor.id, params.id, body.agentChat);
-    if (body.action === 'options') return remitOptions(actor.id, params.id);
-    if (body.action === 'pass') return toJsonSafe(await passToCustomer(actor.id, params.id, body.replyId));
+    if (body.action === 'send') return sendForCheck(OFFICE_OWNER, params.id, body.agentChat);
+    if (body.action === 'options') return remitOptions(OFFICE_OWNER, params.id);
+    if (body.action === 'pass') return toJsonSafe(await passToCustomer(OFFICE_OWNER, params.id, body.replyId));
     if (body.action === 'remitOut') {
       if (!['exchange.remittance.use', 'exchange.transaction.create'].every((name) => actor.permissions.includes(name))) {
         throw errors.forbidden('exchange.remittance.use');
       }
       return toJsonSafe(
         await remitOutNotice(
-          actor.id,
+          OFFICE_OWNER,
           params.id,
           {
             destination: body.destination,
@@ -159,7 +160,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
       );
     }
     if (body.action === 'quote') {
-      return toJsonSafe(await quoteRemit(actor.id, params.id, parseMoney(body.amount || '0'), body.from, body.to));
+      return toJsonSafe(await quoteRemit(OFFICE_OWNER, params.id, parseMoney(body.amount || '0'), body.from, body.to));
     }
     if (body.action === 'remit') {
       // Paying out is the counter's remittance, with the counter's permissions.
@@ -168,7 +169,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
       }
       return toJsonSafe(
         await remitNotice(
-          actor.id,
+          OFFICE_OWNER,
           params.id,
           {
             destination: body.destination,
@@ -198,8 +199,8 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
       );
     }
     if (body.action === 'decide') {
-      return decideNotice(actor.id, params.id, body.decision, session.user.fullNameAr || actor.name);
+      return decideNotice(OFFICE_OWNER, params.id, body.decision, session.user.fullNameAr || actor.name);
     }
-    return reopenNotice(actor.id, params.id);
+    return reopenNotice(OFFICE_OWNER, params.id);
   },
 });

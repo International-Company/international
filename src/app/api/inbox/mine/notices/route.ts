@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { createNotice, createOutgoing, listNotices } from '@/modules/whatsapp/remittance-notice.service';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 
 /** The teller's remittance notices: those being checked, and the last days' others. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
   notForInquiry: true,
-  handler: async ({ actor }) => listNotices(actor.id),
+  handler: async () => listNotices(OFFICE_OWNER),
 });
 
 const bodySchema = z.union([
@@ -20,6 +21,6 @@ export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
   notForInquiry: true,
   bodySchema,
-  handler: async ({ body, actor }) =>
-    'direction' in body ? createOutgoing(actor.id, body.chatId) : createNotice(actor.id, body.messageId),
+  handler: async ({ body }) =>
+    'direction' in body ? createOutgoing(OFFICE_OWNER, body.chatId) : createNotice(OFFICE_OWNER, body.messageId),
 });

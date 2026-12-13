@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { answer, answerVoice, changeMine, reactMine, readChat } from '@/modules/whatsapp/teller-whatsapp.service';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 
 const paramsSchema = z.object({ id: z.string().min(1) });
 
@@ -11,7 +12,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>, z.infer<typeof pa
   permissions: ['customers.whatsapp'],
   paramsSchema,
   querySchema,
-  handler: async ({ params, query, actor }) => readChat(actor.id, params.id, { watching: Boolean(query.peek) }),
+  handler: async ({ params, query }) => readChat(OFFICE_OWNER, params.id, { watching: Boolean(query.peek) }),
 });
 
 // Words, a photo the screen has already shrunk (base64), or both.
@@ -30,10 +31,11 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
   permissions: ['customers.whatsapp'],
   paramsSchema,
   bodySchema,
-  handler: async ({ params, body, actor }) =>
+  // Who of the staff wrote it is kept with it, for the staff alone.
+  handler: async ({ params, body, actor, session }) =>
     body.voice
-      ? answerVoice(actor.id, params.id, Buffer.from(body.voice, 'base64'), body.quoteId)
-      : answer(actor.id, params.id, body.text, body.image, body.quoteId),
+      ? answerVoice(OFFICE_OWNER, params.id, Buffer.from(body.voice, 'base64'), body.quoteId, session.user.fullNameAr || actor.name)
+      : answer(OFFICE_OWNER, params.id, body.text, body.image, body.quoteId, session.user.fullNameAr || actor.name),
 });
 
 /** A message the teller sent, edited or deleted for the customer too. */
@@ -48,8 +50,8 @@ export const PATCH = route<z.infer<typeof changeSchema>, unknown, z.infer<typeof
   permissions: ['customers.whatsapp'],
   paramsSchema,
   bodySchema: changeSchema,
-  handler: async ({ params, body, actor }) =>
+  handler: async ({ params, body }) =>
     'react' in body
-      ? reactMine(actor.id, params.id, body.messageId, body.react)
-      : changeMine(actor.id, params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true }),
+      ? reactMine(OFFICE_OWNER, params.id, body.messageId, body.react)
+      : changeMine(OFFICE_OWNER, params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true }),
 });

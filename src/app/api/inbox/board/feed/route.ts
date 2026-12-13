@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import { toJsonSafe } from '@/core/http/json';
 import { feedGroups, feedMessages } from '@/modules/whatsapp/remit-feed.service';
 
@@ -15,7 +16,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   notForInquiry: true,
   querySchema,
   handler: async ({ actor, query }) => {
-    const viewer = { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
     const groups = await feedGroups(viewer);
     const chat = query.chat && groups.some((group) => group.id === query.chat) ? query.chat : (groups[0]?.id ?? null);
     const range = {

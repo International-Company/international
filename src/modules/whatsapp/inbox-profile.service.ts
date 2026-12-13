@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import type { Scope } from './inbox-organise.service';
+import { OFFICE_OWNER } from './accounts';
 
 /**
  * Who is on the other end of a conversation, beside it: the office's record
@@ -22,7 +23,8 @@ const keyOf = (phone: string | null | undefined) => {
 async function chatOf(ownerId: string, scope: Scope, chatId: string) {
   if (scope === 'teller') {
     const row = await prisma.tellerChat.findFirst({
-      where: { id: chatId, ownerId },
+      // The company's number is everyone's with the inbox.
+      where: { id: chatId, ownerId: { in: [ownerId, OFFICE_OWNER] } },
       select: { id: true, phone: true, chat: true, createdAt: true },
     });
     if (!row) throw errors.notFound('TellerChat', chatId);

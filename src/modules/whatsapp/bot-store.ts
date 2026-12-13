@@ -143,12 +143,6 @@ export async function raiseRequest(
 }
 
 /** Clears what has passed the period kept. Everything of a quiet conversation goes with it. */
-export async function pruneOlderThan(days: number): Promise<void> {
-  const before = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  await prisma.botConversation.deleteMany({ where: { lastMessageAt: { lt: before } } });
-  await prisma.botMessage.deleteMany({ where: { createdAt: { lt: before } } });
-}
-
 export async function listRequests() {
   const rows = await prisma.botRequest.findMany({
     orderBy: { createdAt: 'desc' },

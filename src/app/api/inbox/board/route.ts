@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
+import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import { toJsonSafe } from '@/core/http/json';
 import { remittanceBoard, remittanceBoardStamp } from '@/modules/whatsapp/remittance-board.service';
 import { tellCustomerByHand } from '@/modules/whatsapp/remittance-notice.service';
@@ -23,7 +24,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   handler: async ({ actor, query }) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const viewer = { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
     const range = { from: query.from ? new Date(query.from) : today, to: query.to ? new Date(query.to) : new Date() };
     const options = { owner: query.owner ?? null };
     // Taken first: a change while the board is read shows as a new stamp next time.
@@ -50,7 +51,7 @@ export const POST = route<z.infer<typeof actionSchema>>({
   notForInquiry: true,
   bodySchema: actionSchema,
   handler: async ({ actor, body, session }) => {
-    const viewer = { id: actor.id, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
     switch (body.action) {
       case 'tell':
         return tellCustomerByHand(body.id, viewer);

@@ -1016,18 +1016,6 @@ export function PrivateBotView({ canManage }: { canManage: boolean }) {
                       />
                     )}
                   </Field>
-                  <Field label={t('privateBot.retention')} hint={t('privateBot.retentionHint')}>
-                    {(props) => (
-                      <NumberInput
-                        {...props}
-                        min={7}
-                        max={730}
-                        disabled={!canManage}
-                        value={profile.retentionDays}
-                        onValueChange={(retentionDays) => edit({ retentionDays })}
-                      />
-                    )}
-                  </Field>
                 </div>
               </CardBody>
             </Card>

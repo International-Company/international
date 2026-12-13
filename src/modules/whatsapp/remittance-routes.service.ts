@@ -3,6 +3,7 @@ import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
 import * as remittances from '@/modules/exchange/remittance.service';
+import { OFFICE_OWNER } from './accounts';
 
 const log = createLogger('whatsapp:routes');
 
@@ -129,10 +130,10 @@ export async function routeCountries(): Promise<string[]> {
 
 /**
  * The groups the board offers: every group a teller's number follows already,
- * and those of the manager's own number when it is linked — names alone, never
+ * and those of the company's number when it is linked — names alone, never
  * the groups' messages.
  */
-export async function routeGroups(actorId: string): Promise<{ chat: string; name: string }[]> {
+export async function routeGroups(_actorId: string): Promise<{ chat: string; name: string }[]> {
   const followed = await prisma.tellerChat.findMany({
     where: { chat: { endsWith: '@g.us' } },
     select: { chat: true, name: true },
@@ -140,7 +141,7 @@ export async function routeGroups(actorId: string): Promise<{ chat: string; name
     take: 500,
   });
   const own = await import('./teller-whatsapp.service')
-    .then((teller) => teller.numberGroups(actorId))
+    .then((teller) => teller.numberGroups(OFFICE_OWNER))
     .catch(() => [] as { chat: string; name: string }[]);
   const byChat = new Map<string, string>();
   for (const group of [...own, ...followed]) {
