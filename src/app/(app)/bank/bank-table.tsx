@@ -30,6 +30,7 @@ import { clockOf, dayKey, dayLabel } from './days';
 import { keyOf, plainFigure, stateOf, type Desk, type Line, type LineState } from './desk-types';
 import { DeskSearch, lineMatches } from './desk-search';
 import { GroupsMenu, type GroupFigure } from './groups-menu';
+import { AmountFilter, amountActive, amountMatches, figureOf, NO_AMOUNT, type AmountRange } from './amount-filter';
 import { STATE_STYLE } from './transfer-detail';
 import type { Group } from './forward-panel';
 
@@ -153,6 +154,8 @@ export function BankTable({
   const [searched, setSearched] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [channel, setChannel] = useState<string | null>(null);
+  /** Narrowed by the sums, and read largest or smallest first: held while the page is open, never kept. */
+  const [amount, setAmount] = useState<AmountRange>(NO_AMOUNT);
   /** Only the transfers passed on to this group. */
   const [group, setGroup] = useState<string | null>(null);
   /** On the wallets card: only this teller's wallet. */
@@ -259,10 +262,20 @@ export function BankTable({
   }, [everything, selectedKey]);
   const olderWaiting = everything.filter((line) => carried(line) && line.status === 'PENDING_TRANSFER' && !line.sentAt).length;
 
+  /** The transfers within the sums asked for: the figures, groups, banks and list below are of these. */
+  const shown = useMemo(() => everything.filter((line) => amountMatches(line, amount)), [everything, amount]);
+  /** The currencies on the desk, the commonest first: the only ones the amount filter offers. */
+  const currencies = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const line of everything) if (line.currency) counts.set(line.currency, (counts.get(line.currency) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([currency]) => currency);
+  }, [everything]);
+  const narrowed = amountActive(amount);
+
   // The figures across the top: how many, how many late, and what they come to.
   const figures = useMemo(() => {
     const of = (states: LineState[], wallet?: boolean) => {
-      const lines = everything.filter(
+      const lines = shown.filter(
         (line) => states.includes(stateOf(line)) && (wallet === undefined || inWallet(line) === wallet),
       );
       const sums = new Map<string, bigint>();
@@ -282,9 +295,9 @@ export function BankTable({
       // In the wallets, and sent from them: what waits there and what was carried out there.
       wallet: (() => {
         const waiting = of(['waiting', 'forwarded'], true);
-        const sent = everything.filter(fromWallet);
+        const sent = shown.filter(fromWallet);
         const sums = new Map<string, bigint>();
-        for (const line of [...everything.filter(inWallet), ...sent]) {
+        for (const line of [...shown.filter(inWallet), ...sent]) {
           if (line.currency) sums.set(line.currency, (sums.get(line.currency) ?? 0n) + BigInt(line.amount || '0'));
         }
         const top = [...sums.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
@@ -292,10 +305,10 @@ export function BankTable({
       })(),
       done: of(['done']),
       all: of(['waiting', 'forwarded', 'done']),
-      messages: everything.filter((line) => stateOf(line) === 'message').length,
+      messages: shown.filter((line) => stateOf(line) === 'message').length,
       // Sent in part and still open: how many, and what is left of them, in the money most of it is in.
       partial: (() => {
-        const open = everything.filter((line) => line.paid && ['waiting', 'forwarded'].includes(stateOf(line)));
+        const open = shown.filter((line) => line.paid && ['waiting', 'forwarded'].includes(stateOf(line)));
         const left = new Map<string, bigint>();
         for (const line of open) left.set(line.currency, (left.get(line.currency) ?? 0n) + remainingOf(line.amount, line.paid));
         const top = [...left.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
@@ -303,7 +316,7 @@ export function BankTable({
       })(),
       // Something left of it, sent in part or closed short: the remainders' figure.
       remain: (() => {
-        const lines = (remains ?? []).filter((line) => remainingOf(line.amount, line.paid) > 0n);
+        const lines = (remains ?? []).filter((line) => remainingOf(line.amount, line.paid) > 0n && amountMatches(line, amount));
         const left = new Map<string, bigint>();
         for (const line of lines) left.set(line.currency, (left.get(line.currency) ?? 0n) + remainingOf(line.amount, line.paid));
         const top = [...left.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
@@ -311,7 +324,7 @@ export function BankTable({
       })(),
       // Marked sent, but its receipts come to less than its sum.
       short: (() => {
-        const lines = everything.filter(
+        const lines = shown.filter(
           (line) => line.paid && stateOf(line) === 'done' && remainingOf(line.amount, line.paid) > 0n,
         );
         const left = new Map<string, bigint>();
@@ -319,9 +332,9 @@ export function BankTable({
         const top = [...left.entries()].sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
         return { count: lines.length, left: top ? { currency: top[0], amount: top[1].toString() } : null };
       })(),
-      unsorted: everything.filter(unsorted).length,
+      unsorted: shown.filter(unsorted).length,
     };
-  }, [everything, now, remains]);
+  }, [shown, now, remains, amount]);
 
   /*
    * Each group transfers are passed on to: how many it holds not yet sent and
@@ -336,7 +349,7 @@ export function BankTable({
       return row;
     };
     for (const entry of executors) of(entry.name);
-    for (const line of everything) {
+    for (const line of shown) {
       const names = [...new Set((line.forwardedTo ?? []).map((entry) => entry.group))];
       if (names.length === 0) continue;
       const state = stateOf(line);
@@ -362,19 +375,19 @@ export function BankTable({
           .map(([currency, amount]) => ({ currency, amount: amount.toString() })),
       }))
       .sort((a, b) => b.count - a.count || b.done - a.done || a.name.localeCompare(b.name, 'ar'));
-  }, [everything, executors]);
+  }, [shown, executors]);
 
   const banks = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const line of everything) {
+    for (const line of shown) {
       if (stateOf(line) === 'message') continue;
       totals.set(line.channel ?? '—', (totals.get(line.channel ?? '—') ?? 0) + 1);
     }
     return [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  }, [everything]);
+  }, [shown]);
 
   const needle = query.trim();
-  const rows = (show === 'remain' ? (remains ?? []).filter((line) => remainingOf(line.amount, line.paid) > 0n) : everything)
+  const rows = (show === 'remain' ? (remains ?? []).filter((line) => remainingOf(line.amount, line.paid) > 0n && amountMatches(line, amount)) : shown)
     .filter((line) => show === 'remain' || SHOWN[show].includes(stateOf(line)) && (show !== 'partial' || Boolean(line.paid)) && (show !== 'short' || remainingOf(line.amount, line.paid) > 0n && Boolean(line.paid)))
     .filter((line) => show !== 'unsorted' || unsorted(line))
     // In a wallet: its own card, not the desk's waiting ones.
@@ -389,6 +402,11 @@ export function BankTable({
       const openA = stateOf(a) === 'waiting' || stateOf(a) === 'forwarded';
       const openB = stateOf(b) === 'waiting' || stateOf(b) === 'forwarded';
       if (openA !== openB) return openA ? -1 : 1;
+      // Asked for by sum: the largest or the smallest first, within what waits and within each day.
+      if (amount.order !== 'oldest') {
+        const gap = figureOf(a, amount) - figureOf(b, amount);
+        if (gap !== 0n) return (amount.order === 'largest' ? gap < 0n : gap > 0n) ? 1 : -1;
+      }
       return openA
         ? new Date(a.at).getTime() - new Date(b.at).getTime()
         : new Date(b.sentAt ?? b.at).getTime() - new Date(a.sentAt ?? a.at).getTime();
@@ -876,6 +894,7 @@ export function BankTable({
             ))}
           </select>
           <GroupsMenu groups={groupFigures} value={group} onChange={setGroup} />
+          <AmountFilter value={amount} onChange={setAmount} currencies={currencies} />
           <button
             type="button"
             onClick={() => setShow(show === 'messages' ? 'all' : 'messages')}
@@ -896,7 +915,7 @@ export function BankTable({
           >
             <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
           </button>
-          {(searched || olderWaiting > 0 || !onToday || channel || group) && (
+          {(searched || olderWaiting > 0 || !onToday || channel || group || narrowed) && (
             <div className="flex w-full flex-wrap items-center gap-2 text-[11px] font-semibold">
               {searched && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-primary-text">
@@ -913,13 +932,22 @@ export function BankTable({
                   {t('bank.olderWaiting', { count: olderWaiting })}
                 </button>
               )}
-              {(!onToday || channel || group) && (
+              {narrowed && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-primary-text">
+                  {t('bankAmount.narrowed', {
+                    shown: shown.filter((line) => stateOf(line) !== 'message').length,
+                    all: everything.filter((line) => stateOf(line) !== 'message').length,
+                  })}
+                </span>
+              )}
+              {(!onToday || channel || group || narrowed) && (
                 <button
                   type="button"
                   onClick={() => {
                     setDays(today());
                     setChannel(null);
                     setGroup(null);
+                    setAmount(NO_AMOUNT);
                     setShow('all');
                   }}
                   className="ms-auto inline-flex items-center gap-1 text-content-tertiary hover:text-danger-text"
