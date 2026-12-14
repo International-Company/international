@@ -82,6 +82,8 @@ import {
 import {
   ChatMenu,
   fillReply,
+  HideDialog,
+  type InboxPerson,
   LabelsDialog,
   matchReplies,
   RepliesDialog,
@@ -111,6 +113,8 @@ interface ChatRow {
   waitingSince?: string | null;
   /** Kept from the staff: told only to the manager, who alone sees it. */
   hidden?: boolean;
+  /** From whom, when not from all of them. */
+  hiddenFrom?: string[];
 }
 
 type ChatStatus = 'OPEN' | 'PENDING' | 'DONE';
@@ -876,12 +880,28 @@ function Conversations({
     void load();
   };
   /** Kept from everyone but the manager, or shown to them again. */
-  const setHidden = async (chatId: string, hidden: boolean) => {
+  const [hideFor, setHideFor] = useState<string | null>(null);
+  const [staff, setStaff] = useState<InboxPerson[] | null>(null);
+  useEffect(() => {
+    if (!canHide) return;
+    void api.get<InboxPerson[]>('/api/inbox/mine/hidden-staff').then(setStaff).catch(() => undefined);
+    // Read again as the choice opens: someone may have been given the inbox since.
+  }, [canHide, hideFor]);
+  /** Whom a hidden conversation is kept from, in words. */
+  const hiddenWords = (row: ChatRow) => {
+    const names = (staff ?? [])
+      .filter((person) => row.hiddenFrom?.includes(person.id))
+      .map((person) => (locale === 'ar' ? person.nameAr : person.nameEn));
+    if (!row.hiddenFrom?.length) return t('inbox.hide.badge');
+    return names.length ? t('inbox.hide.badgeFrom', { names: names.join(locale === 'ar' ? '، ' : ', ') }) : t('inbox.hide.badgeSome');
+  };
+  const setHidden = async (chatId: string, hidden: boolean, from: string[] = []) => {
     setMenuFor(null);
     try {
-      await api.put(`/api/inbox/mine/${chatId}/hidden`, { hidden });
-      setRows((current) => current?.map((row) => (row.id === chatId ? { ...row, hidden } : row)) ?? current);
-      toast.success(t(hidden ? 'inbox.hide.hiddenToast' : 'inbox.hide.shownToast'));
+      await api.put(`/api/inbox/mine/${chatId}/hidden`, { hidden, from });
+      setRows((current) => current?.map((row) => (row.id === chatId ? { ...row, hidden, hiddenFrom: from } : row)) ?? current);
+      setHideFor(null);
+      toast.success(t(!hidden ? 'inbox.hide.shownToast' : from.length ? 'inbox.hide.hiddenSomeToast' : 'inbox.hide.hiddenToast'));
     } catch (cause) {
       failure(cause);
     }
@@ -1797,7 +1817,9 @@ function Conversations({
                           );
                         })()}
                         {row.hidden && (
-                          <EyeOff className="size-3.5 text-content-tertiary" aria-label={t('inbox.hide.badge')} />
+                          <span role="img" title={hiddenWords(row)} aria-label={hiddenWords(row)}>
+                            <EyeOff className="size-3.5 text-content-tertiary" />
+                          </span>
                         )}
                         {markOf(row.id)?.pinned && (
                           <Pin className="size-3.5 rotate-45 text-content-tertiary" aria-label={t('inbox.menu.pin')} />
@@ -1854,7 +1876,14 @@ function Conversations({
                     labels={org.labels}
                     onChange={(change) => void markChat(row.id, change)}
                     {...(canStatus && !row.group ? { status: row.status ?? 'OPEN', onStatus: (status: ChatStatus) => void setStatus(row.id, status) } : {})}
-                    {...(canHide ? { hidden: Boolean(row.hidden), onHidden: (hidden: boolean) => void setHidden(row.id, hidden) } : {})}
+                    {...(canHide ? {
+                          hidden: Boolean(row.hidden),
+                          onHide: () => {
+                            setMenuFor(null);
+                            setHideFor(row.id);
+                          },
+                          onShow: () => void setHidden(row.id, false),
+                        } : {})}
                     onNewLabel={() => {
                       setMenuFor(null);
                       setLabelsOpen(true);
@@ -1977,8 +2006,8 @@ function Conversations({
                 {rows.find((row) => row.id === thread.id)?.hidden && (
                   <span
                     role="img"
-                    title={t('inbox.hide.badge')}
-                    aria-label={t('inbox.hide.badge')}
+                    title={hiddenWords(rows.find((row) => row.id === thread.id)!)}
+                    aria-label={hiddenWords(rows.find((row) => row.id === thread.id)!)}
                     className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-content-secondary sm:inline-flex"
                   >
                     <EyeOff className="size-4" />
@@ -2633,6 +2662,17 @@ ${text}` : text));
             onSave={saveLabel}
             onRemove={(id) => void removeLabel(id)}
           />
+          {canHide && (
+            <HideDialog
+              open={hideFor !== null}
+              chatName={((row) => row?.name ?? row?.phone ?? '')(rows?.find((row) => row.id === hideFor))}
+              people={staff}
+              hidden={Boolean(rows?.find((row) => row.id === hideFor)?.hidden)}
+              from={rows?.find((row) => row.id === hideFor)?.hiddenFrom ?? []}
+              onClose={() => setHideFor(null)}
+              onSave={(from) => setHidden(hideFor!, true, from)}
+            />
+          )}
         </>
       )}
       <Dialog

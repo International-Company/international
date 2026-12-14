@@ -3,13 +3,13 @@ import { route } from '@/core/http/route';
 import { createNotice, createOutgoing, listNotices } from '@/modules/whatsapp/remittance-notice.service';
 import { INQUIRY_REMITTANCES } from '@/core/security/inquiry';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
-import { assertChatSeen, assertMessageSeen, seesHidden } from '@/modules/whatsapp/hidden-chats';
+import { assertChatSeen, assertMessageSeen } from '@/modules/whatsapp/hidden-chats';
 
 /** The teller's remittance notices: those being checked, and the last days' others. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
   notForInquiry: INQUIRY_REMITTANCES,
-  handler: async ({ actor }) => listNotices(OFFICE_OWNER, { withHidden: seesHidden(actor) }),
+  handler: async ({ actor }) => listNotices(OFFICE_OWNER, actor),
 });
 
 const bodySchema = z.union([

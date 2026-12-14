@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/core/db/prisma';
-import { withoutHiddenNotices } from './hidden-chats';
+import { withoutHiddenNotices, type Reader } from './hidden-chats';
 import { dealParts } from '@/modules/bank/transfer-payments.service';
 import { agentVerdict } from './agent-reply';
 import { noteReference, referenceKey } from './remittance-intake';
@@ -39,12 +39,12 @@ const STALE_MIN = 24 * 60;
  * The days asked for, and whatever is still on its way from before them: a
  * notice sent yesterday and not yet paid is today's work, as on the bank desk.
  */
-async function noticesIn(viewer: { id: string; all: boolean }, range: BoardRange, options: { owner?: string | null }) {
+async function noticesIn(viewer: { id: string; all: boolean; reader: Reader }, range: BoardRange, options: { owner?: string | null }) {
   const owner = viewer.all ? options.owner || undefined : viewer.id;
   // Taken from a conversation the manager hid: hidden with it.
   return {
     ...(owner ? { ownerId: owner } : {}),
-    ...(viewer.all ? {} : await withoutHiddenNotices()),
+    ...(await withoutHiddenNotices(viewer.reader)),
     OR: [
       { createdAt: { gte: range.from, lte: range.to } },
       { createdAt: { lt: range.from }, status: { in: ['NEW', 'CHECKING', 'CONFIRMED'] } },
@@ -60,7 +60,7 @@ async function noticesIn(viewer: { id: string; all: boolean }, range: BoardRange
  * it differs from the last.
  */
 export async function remittanceBoardStamp(
-  viewer: { id: string; all: boolean },
+  viewer: { id: string; all: boolean; reader: Reader },
   range: BoardRange,
   options: { owner?: string | null } = {},
 ): Promise<string> {
@@ -110,7 +110,7 @@ function hash(text: string): number {
 }
 
 export async function remittanceBoard(
-  viewer: { id: string; all: boolean },
+  viewer: { id: string; all: boolean; reader: Reader },
   range: BoardRange,
   options: { owner?: string | null } = {},
 ) {

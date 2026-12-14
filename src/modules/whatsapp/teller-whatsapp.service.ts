@@ -1,4 +1,5 @@
 import 'server-only';
+import { isHiddenTo, keptPeople, peopleOf, seesHidden, shownTo, type Reader } from './hidden-chats';
 import { currentWaVersion } from './wa-version';
 import makeWASocket, {
   Browsers,
@@ -251,15 +252,16 @@ async function mergeTwins(ownerId: string): Promise<void> {
   const rows = await prisma.tellerChat.findMany({
     where: { ownerId, phone: { not: null } },
     orderBy: { lastMessageAt: 'desc' },
-    select: { id: true, phone: true, unread: true, hidden: true },
+    select: { id: true, phone: true, unread: true, hidden: true, hiddenFrom: true },
   });
-  const kept = new Map<string, { id: string; unread: number }>();
+  const kept = new Map<string, { id: string; unread: number; hiddenFrom: string }>();
   for (const row of rows) {
     const first = kept.get(row.phone!);
     if (!first) {
-      kept.set(row.phone!, { id: row.id, unread: row.unread });
+      kept.set(row.phone!, { id: row.id, unread: row.unread, hiddenFrom: row.hiddenFrom });
       continue;
     }
+    first.hiddenFrom = keptPeople([...peopleOf(first.hiddenFrom), ...peopleOf(row.hiddenFrom)]);
     await prisma.$transaction([
       prisma.tellerChatMessage.updateMany({
         where: { chatId: row.id },
@@ -268,7 +270,7 @@ async function mergeTwins(ownerId: string): Promise<void> {
       prisma.tellerChat.update({
         where: { id: first.id },
         // Hidden under either address, it stays hidden as one.
-        data: { unread: { increment: row.unread }, ...(row.hidden ? { hidden: true } : {}) },
+        data: { unread: { increment: row.unread }, hiddenFrom: first.hiddenFrom, ...(row.hidden ? { hidden: true } : {}) },
       }),
       // What points at the twin by its id goes with its messages: its remittances and the notes on it.
       prisma.remittanceNotice.updateMany({ where: { chatId: row.id }, data: { chatId: first.id } }),
@@ -833,9 +835,9 @@ function socketOf(userId: string): WASocket {
 // The teller's conversations
 // ---------------------------------------------------------------------------
 
-export async function listChats(ownerId: string, options: { withHidden?: boolean } = {}) {
+export async function listChats(ownerId: string, reader: Reader) {
   const rows = await prisma.tellerChat.findMany({
-    where: { ownerId, ...(options.withHidden ? {} : { hidden: false }) },
+    where: { ownerId, ...shownTo(reader) },
     orderBy: { lastMessageAt: 'desc' },
     take: 200,
     include: {
@@ -867,8 +869,8 @@ export async function listChats(ownerId: string, options: { withHidden?: boolean
     lastAck: row.messages[0]?.fromMe ? (row.messages[0].ack ?? null) : null,
     awaiting,
     status: row.status as ChatStatus,
-    /** Kept from the staff by the manager: only ever true for who may see it. */
-    hidden: row.hidden,
+    /** Kept from the staff by the manager, or from those named: told only to who sees the hidden. */
+    ...(seesHidden(reader) ? { hidden: row.hidden || row.hiddenFrom !== '', hiddenFrom: peopleOf(row.hiddenFrom) } : {}),
     /** Since when the customer has waited for an answer, when they have. */
     waitingSince: waitingSinceOf({ waitingSince: row.waitingSince, awaiting, lastMessageAt: row.lastMessageAt }),
     };
@@ -890,11 +892,11 @@ const SEARCH_HITS = 40;
  * Words looked for in every message of the teller's own conversations, the
  * newest first: an amount, a name, a remittance number said weeks ago.
  */
-export async function searchMessages(ownerId: string, typed: string, options: { withHidden?: boolean } = {}) {
+export async function searchMessages(ownerId: string, typed: string, reader: Reader) {
   const term = typed.trim().slice(0, 80);
   if (term.length < 2) return [];
   const rows = await prisma.tellerChatMessage.findMany({
-    where: { chat: { ownerId, ...(options.withHidden ? {} : { hidden: false }) }, deletedAt: null, ...wordsIn(term, [(filter) => ({ text: filter })]) },
+    where: { chat: { ownerId, ...shownTo(reader) }, deletedAt: null, ...wordsIn(term, [(filter) => ({ text: filter })]) },
     orderBy: { createdAt: 'desc' },
     take: SEARCH_HITS,
     select: {
@@ -1005,20 +1007,20 @@ export async function followGroup(userId: string, chat: string, follow: boolean)
 }
 
 /** How many of their customers' messages the teller has not opened. */
-export async function unreadCount(ownerId: string, options: { withHidden?: boolean } = {}): Promise<number> {
+export async function unreadCount(ownerId: string, reader: Reader): Promise<number> {
   const total = await prisma.tellerChat.aggregate({
-    where: { ownerId, ...(options.withHidden ? {} : { hidden: false }), NOT: { chat: { endsWith: '@g.us' } } },
+    where: { ownerId, ...shownTo(reader), NOT: { chat: { endsWith: '@g.us' } } },
     _sum: { unread: true },
   });
   return total._sum.unread ?? 0;
 }
 
 /** The customers waiting on an answer this long or longer, for whoever watches over the replies. */
-export async function waitingLong(ownerId: string, minutes: number) {
+export async function waitingLong(ownerId: string, minutes: number, reader: Reader) {
   const rows = await prisma.tellerChat.findMany({
     where: {
       ownerId,
-      hidden: false,
+      ...shownTo(reader),
       status: 'OPEN',
       waitingSince: { lte: new Date(Date.now() - minutes * 60_000) },
       NOT: { chat: { endsWith: '@g.us' } },
@@ -1259,8 +1261,8 @@ export async function startChat(
   ownerId: string,
   typedPhone: string,
   text: string,
-  by?: string | null,
-  options: { withHidden?: boolean } = {},
+  by: string | null,
+  reader: Reader,
 ) {
   const words = text.trim();
   if (!words) throw errors.validation([{ path: 'text', message: 'Write the message' }]);
@@ -1280,10 +1282,10 @@ export async function startChat(
 
   const known = await prisma.tellerChat.findFirst({
     where: { ownerId, OR: [{ chat: jid }, { phone: digitsOf(jid) }] },
-    select: { id: true, chat: true, hidden: true },
+    select: { id: true, chat: true, hidden: true, hiddenFrom: true },
   });
   // Kept from the staff: not written to by going round the list either.
-  if (known?.hidden && !options.withHidden) {
+  if (known && isHiddenTo(known, reader)) {
     throw errors.precondition('That conversation is with the manager', 'errors.inboxWithManager');
   }
   if (!known) {

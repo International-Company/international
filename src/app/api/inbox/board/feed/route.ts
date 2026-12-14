@@ -16,7 +16,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   notForInquiry: true,
   querySchema,
   handler: async ({ actor, query }) => {
-    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor'), reader: actor };
     const groups = await feedGroups(viewer);
     const chat = query.chat && groups.some((group) => group.id === query.chat) ? query.chat : (groups[0]?.id ?? null);
     const range = {

@@ -2659,6 +2659,8 @@ model TellerChat {
   waitingSince  DateTime?
   /// Kept from the staff by the manager: seen only by who watches the conversations.
   hidden        Boolean             @default(false)
+  /// Kept from these people alone, the others seeing it: their ids, each between commas (",a,b,").
+  hiddenFrom    String              @default("")
   lastMessageAt DateTime            @default(now())
   createdAt     DateTime            @default(now())
   messages      TellerChatMessage[]

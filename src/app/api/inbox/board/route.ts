@@ -25,7 +25,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   handler: async ({ actor, query }) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor'), reader: actor };
     const range = { from: query.from ? new Date(query.from) : today, to: query.to ? new Date(query.to) : new Date() };
     const options = { owner: query.owner ?? null };
     // Taken first: a change while the board is read shows as a new stamp next time.
@@ -52,7 +52,7 @@ export const POST = route<z.infer<typeof actionSchema>>({
   notForInquiry: true,
   bodySchema: actionSchema,
   handler: async ({ actor, body, session }) => {
-    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor'), reader: actor };
     if ('id' in body) await assertNoticeSeen(actor, body.id);
     switch (body.action) {
       case 'tell':

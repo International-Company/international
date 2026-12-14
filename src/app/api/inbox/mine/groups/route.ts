@@ -10,7 +10,7 @@ export const GET = route({
   handler: async ({ actor }) => {
     const groups = await numberGroups(OFFICE_OWNER);
     if (seesHidden(actor)) return groups;
-    const hidden = await hiddenAddresses();
+    const hidden = await hiddenAddresses(actor);
     return groups.filter((group) => !hidden.has(group.chat));
   },
 });

@@ -307,6 +307,121 @@ export function LabelsDialog({
   );
 }
 
+export interface InboxPerson {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  roleAr: string;
+  roleEn: string;
+}
+
+/** Who a conversation is hidden from: all the staff, or the people ticked. */
+export function HideDialog({
+  open,
+  chatName,
+  people,
+  hidden,
+  from,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  chatName: string;
+  /** Not read yet, null. */
+  people: InboxPerson[] | null;
+  hidden: boolean;
+  from: string[];
+  onClose: () => void;
+  onSave: (from: string[]) => Promise<void>;
+}) {
+  const { t, locale } = useLocale();
+  const [everyone, setEveryone] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  // As it stands when opened; a refresh of the list behind does not undo what is being chosen.
+  useEffect(() => {
+    if (!open) return;
+    setEveryone(hidden && from.length === 0);
+    setChosen(from);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const choice = (all: boolean) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={everyone === all}
+      onClick={() => setEveryone(all)}
+      className={`h-10 flex-1 rounded-lg px-3 text-sm font-semibold transition ${
+        everyone === all ? 'bg-surface text-content shadow-sm ring-1 ring-border-subtle' : 'text-content-secondary hover:text-content'
+      }`}
+    >
+      {t(all ? 'inbox.hide.everyone' : 'inbox.hide.chosen')}
+    </button>
+  );
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t('inbox.hide.title')}
+      description={chatName}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={!everyone && chosen.length === 0}
+            onClick={async () => {
+              setSaving(true);
+              await onSave(everyone ? [] : chosen);
+              setSaving(false);
+            }}
+          >
+            {t('inbox.hide.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div role="radiogroup" aria-label={t('inbox.hide.title')} className="flex gap-1 rounded-xl bg-surface-sunken p-1">
+          {choice(false)}
+          {choice(true)}
+        </div>
+        {everyone ? (
+          <p className="text-sm text-content-secondary">{t('inbox.hide.everyoneHint')}</p>
+        ) : people === null ? (
+          <p className="py-4 text-center text-sm text-content-tertiary">{t('common.loading')}</p>
+        ) : people.length === 0 ? (
+          <p className="py-4 text-center text-sm text-content-tertiary">{t('inbox.hide.nobody')}</p>
+        ) : (
+          <ul className="max-h-[45vh] divide-y divide-border-subtle overflow-y-auto rounded-2xl ring-1 ring-border-subtle">
+            {people.map((person) => (
+              <li key={person.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-surface-sunken">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-[var(--primary)]"
+                    checked={chosen.includes(person.id)}
+                    onChange={(event) =>
+                      setChosen((now) => (event.target.checked ? [...now, person.id] : now.filter((id) => id !== person.id)))
+                    }
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-content">
+                    {locale === 'ar' ? person.nameAr : person.nameEn}
+                  </span>
+                  <span className="shrink-0 text-xs text-content-tertiary">{locale === 'ar' ? person.roleAr : person.roleEn}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 /** What can be done to a conversation in the list, as WhatsApp's menu on a chat offers it. */
 export function ChatMenu({
   at,
@@ -318,7 +433,8 @@ export function ChatMenu({
   status,
   onStatus,
   hidden = false,
-  onHidden,
+  onHide,
+  onShow,
 }: {
   /** The button it opened from, where it is on the screen. */
   at: { top: number; bottom: number; left: number; right: number };
@@ -332,7 +448,9 @@ export function ChatMenu({
   onStatus?: (status: 'OPEN' | 'PENDING' | 'DONE') => void;
   /** Kept from the staff, and the manager's way to change it: offered to the manager alone. */
   hidden?: boolean;
-  onHidden?: (hidden: boolean) => void;
+  /** Opens the choice of who it is hidden from. */
+  onHide?: () => void;
+  onShow?: () => void;
 }) {
   const { t } = useLocale();
   useEffect(() => {
@@ -369,10 +487,16 @@ export function ChatMenu({
           {mark?.markedUnread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
           {mark?.markedUnread ? t('inbox.menu.markRead') : t('inbox.menu.markUnread')}
         </button>
-        {onHidden && (
-          <button type="button" role="menuitem" className={item} onClick={() => onHidden(!hidden)}>
-            {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-            {hidden ? t('inbox.hide.show') : t('inbox.hide.hide')}
+        {onHide && (
+          <button type="button" role="menuitem" className={item} onClick={onHide}>
+            <EyeOff className="size-4" />
+            {hidden ? t('inbox.hide.edit') : t('inbox.hide.hide')}
+          </button>
+        )}
+        {hidden && onShow && (
+          <button type="button" role="menuitem" className={item} onClick={onShow}>
+            <Eye className="size-4" />
+            {t('inbox.hide.show')}
           </button>
         )}
         {onStatus && (
