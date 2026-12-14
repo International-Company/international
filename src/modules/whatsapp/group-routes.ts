@@ -24,6 +24,7 @@ export const ROUTE_CATEGORIES = [
   'PRIVATE_LEADS',
   'PRIVATE_FORWARD',
   'WESTERN_NOTICES',
+  'REVERSE_MOVES',
 ] as const;
 export type RouteCategory = (typeof ROUTE_CATEGORIES)[number];
 
@@ -62,6 +63,7 @@ const CATEGORY_WORDS: Record<RouteCategory, string> = {
   PRIVATE_LEADS: 'طلبات عملاء الرقم الخاص',
   PRIVATE_FORWARD: 'الصور والملفات التي تصل إلى الرقم الخاص',
   WESTERN_NOTICES: 'إشعارات الويسترن',
+  REVERSE_MOVES: 'حساب رصيد الذهب في الحركات العكسية',
 };
 
 /**
@@ -97,6 +99,7 @@ const COPIES: RouteCategory[] = [
   'PRIVATE_LEADS',
   'PRIVATE_FORWARD',
   'WESTERN_NOTICES',
+  'REVERSE_MOVES',
 ];
 
 /** The stored routes. Anything unreadable counts as none: the main group still hears. */

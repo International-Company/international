@@ -2986,6 +2986,36 @@ model BankRequest {
   @@map("bank_requests")
 }
 
+/// The reverse-movements group's own count: money held from the gold section and
+/// the transfers paid out of it, as its members write them. Tied to no drawer
+/// and no ledger: the bot reads the balance off these rows and says it there.
+model ReverseMove {
+  id         String    @id @default(cuid())
+  chat       String
+  /// The message it was read off; for a 👍, the transfer's own id and the moment.
+  waId       String
+  /// The transfer a withdrawal carried out.
+  refWaId    String?
+  /// IN (held from gold) | OUT (taken off) | TRANSFER (asked for, not yet counted)
+  kind       String
+  amount     BigInt
+  currency   String    @default("ILS")
+  account    String?
+  author     String?
+  byName     String?
+  /// The bot's answer under it, so a reply to that finds the movement.
+  answerWaId String?
+  /// Undone by a member's «إلغاء»: kept, and no longer counted.
+  undoneAt   DateTime?
+  undoneBy   String?
+  createdAt  DateTime  @default(now())
+
+  @@unique([chat, waId, kind, currency])
+  @@index([chat, currency, createdAt])
+  @@index([chat, refWaId])
+  @@map("reverse_moves")
+}
+
 // ===========================================================================
 // INTERNAL AUDIT — between the teller's supervisor and the teller
 // ===========================================================================

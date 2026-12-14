@@ -12,6 +12,7 @@ import { registerReconcile } from '@/modules/whatsapp/reconcile.service';
 import { registerGroupForward } from '@/modules/whatsapp/group-forward.service';
 import { registerGroupFeed } from '@/modules/bank/group-feed.service';
 import { registerGroupMarks } from '@/modules/bank/group-marks.service';
+import { registerReverseGroup } from '@/modules/bank/reverse-group.service';
 import { resumeTellerNumbers } from '@/modules/whatsapp/teller-whatsapp.service';
 import { resume as resumeWhatsapp } from '@/modules/whatsapp/whatsapp.service';
 import * as notifications from '@/modules/notifications/notifications.service';
@@ -48,6 +49,7 @@ export function bootstrap(): void {
   registerGroupForward();
   registerGroupFeed();
   registerGroupMarks();
+  registerReverseGroup();
   registerPrivateBot();
   registerJobHandlers();
   startWorker();

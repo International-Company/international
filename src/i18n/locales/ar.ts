@@ -3890,6 +3890,7 @@ const ar: Dictionary = {
       PRIVATE_LEADS: 'طلبات عملاء الرقم الخاص',
       PRIVATE_FORWARD: 'الصور والملفات التي تصل إلى الرقم الخاص',
       WESTERN_NOTICES: 'إشعارات الويسترن (من الرقم الخاص)',
+      REVERSE_MOVES: 'الحركات العكسية (حساب رصيد الذهب داخل المجموعة)',
       REMITTANCE: 'الحوالات',
       REMITTANCE_IN: 'الحوالات الواردة',
       PAYPAL: 'حوالات باي بال',

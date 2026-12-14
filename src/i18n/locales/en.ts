@@ -3888,6 +3888,7 @@ const en = {
       PRIVATE_LEADS: 'Private number: customer requests',
       PRIVATE_FORWARD: 'Private number: pictures and files received',
       WESTERN_NOTICES: 'Western Union notices (from the private number)',
+      REVERSE_MOVES: 'Reverse movements (gold balance counted in the group)',
       REMITTANCE: 'Remittances',
       REMITTANCE_IN: 'Incoming remittances',
       PAYPAL: 'PayPal remittances',
