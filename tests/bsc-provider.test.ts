@@ -61,7 +61,8 @@ describe('the BNB Smart Chain provider', () => {
     assert.equal(transfer?.toAddress, ME);
     assert.equal(transfer?.amount, 2_499_000_001n);
     assert.equal(transfer?.confirmations, 1000);
-    assert.equal(page.cursor, '1000001');
+    // The next poll begins at the first block left unread at the tip.
+    assert.equal(page.cursor, '999986');
     assert.equal(page.hasMore, false);
   });
 
@@ -88,5 +89,26 @@ describe('the BNB Smart Chain provider', () => {
     });
     const first = asked.find((call) => call.method === 'eth_getLogs')!;
     assert.equal(Number((first.params[0] as { fromBlock: string }).fromBlock), 1_000_000 - 9000);
+  });
+
+  it('is not refused by a server a few blocks behind the one that gave the head', async () => {
+    const asked = node(1_000_000, []);
+    const answer = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: { body: string }) => {
+      const { method, params, id } = JSON.parse(init.body);
+      if (method === 'eth_getLogs' && Number(params[0].toBlock) > 1_000_000 - 7) {
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { message: 'block range extends beyond current head block' } }));
+      }
+      return answer(url, init as never);
+    }) as typeof fetch;
+
+    const provider = new BscProvider({ range: 3000, reach: 9000 });
+    const page = await provider.fetchTransfers(ME, null, { cursor: '999000' });
+    assert.equal(page.hasMore, false);
+
+    // What was left at the tip is inside what the next poll reads.
+    await provider.fetchTransfers(ME, null, { cursor: page.cursor! });
+    const last = asked.filter((call) => call.method === 'eth_getLogs').at(-1)!;
+    assert.ok(Number((last.params[0] as { fromBlock: string }).fromBlock) <= 999_986);
   });
 });

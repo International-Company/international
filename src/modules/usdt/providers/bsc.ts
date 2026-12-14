@@ -63,6 +63,13 @@ const USDT_BEP20_DECIMALS = 18;
 /** Blocks re-read behind the cursor, so a young transfer is seen again (~3 min). */
 const REREAD_BLOCKS = 240n;
 
+/**
+ * Blocks left unread at the tip (~7 s). A public node is many servers behind
+ * one address: the one that gave the head can be a few blocks ahead of the one
+ * asked for the logs, which then refuses the whole range.
+ */
+const TIP_MARGIN = 15n;
+
 /** How far back the very first poll of a new wallet reaches (~75 minutes). */
 const FIRST_LOOKBACK = 6_000n;
 
@@ -300,11 +307,12 @@ export class BscProvider implements ChainProvider {
       from = oldest;
     }
 
+    const settled = head > TIP_MARGIN ? head - TIP_MARGIN : 0n;
     const logs: RpcLog[] = [];
     let scannedTo = from - 1n;
-    for (let ranges = 0; ranges < MAX_RANGES && scannedTo < head; ranges++) {
+    for (let ranges = 0; ranges < MAX_RANGES && scannedTo < settled; ranges++) {
       const start = scannedTo + 1n;
-      const end = start + this.range - 1n > head ? head : start + this.range - 1n;
+      const end = start + this.range - 1n > settled ? settled : start + this.range - 1n;
       const batch = await this.call<RpcLog[]>('eth_getLogs', [
         {
           fromBlock: hex(start),
@@ -348,7 +356,7 @@ export class BscProvider implements ChainProvider {
     return {
       transfers,
       cursor: String(scannedTo + 1n),
-      hasMore: scannedTo < head,
+      hasMore: scannedTo < settled,
     };
   }
 }
