@@ -218,7 +218,9 @@ export function MachineView({
    * by transfer. Only that one figure is held: the cash share is always the
    * remainder, so the two can never drift apart or disagree with the total.
    */
-  const [channel, setChannel] = useState<Channel>('CASH');
+  const [payoutChoice, setChannel] = useState<Channel>('CASH');
+  /** A split whose transfer goes out in the money the customer brought, not the one they buy. */
+  const [legAtHome, setLegAtHome] = useState(false);
   const [brokerShare, setBrokerShare] = useState('');
 
   /*
@@ -274,6 +276,21 @@ export function MachineView({
   const [from, to] = pair;
   const fromCurrency = byCode.get(from);
   const toCurrency = byCode.get(to);
+  /*
+   * Shekels brought, dollars taken in notes, and the rest of the shekels put in
+   * the customer's account: what is transferred is never exchanged. So it is a
+   * cash deal for what is left once the transfer is set aside, and a top-up
+   * recorded with it — and everything below prices it as the cash deal it is.
+   */
+  const canLegAtHome = from === HOME_CURRENCY && to !== HOME_CURRENCY && intakeVia === 'CASH';
+  const homeLeg = payoutChoice === 'SPLIT' && legAtHome && canLegAtHome;
+  const channel: Channel = homeLeg ? 'CASH' : payoutChoice;
+  const homeSum = homeLeg ? scaleAmount(brokerShare) : 0n;
+  /** The transfer is all of what they brought, or more: nothing is left to exchange. */
+  const homeLegTooBig = homeLeg && side === 'pay' && homeSum > 0n && homeSum >= scaleAmount(amount);
+  /** What is priced: the amount typed, less the part that is only transferred. */
+  const pricedAmount =
+    homeLeg && side === 'pay' && homeSum > 0n && !homeLegTooBig ? unscale(scaleAmount(amount) - homeSum) : amount;
   const canSeeSpread = permissions.includes('exchange.margin.view');
   // The dollar only, at one price: not a split, not paid by transfer, not already special.
   const canEditPrice =
@@ -481,7 +498,7 @@ export function MachineView({
   }, [board]);
 
   useEffect(() => {
-    const value = amount.trim();
+    const value = pricedAmount.trim();
     if (!value || Number(value) <= 0) {
       setQuote(null);
       setError(null);
@@ -585,7 +602,7 @@ export function MachineView({
     return () => clearTimeout(timer);
     // `board` and the currencies change only with a fresh board from the server; `router` never.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amount, from, to, side, channel, paidByTransfer, heldException, t, board]);
+  }, [pricedAmount, from, to, side, channel, paidByTransfer, heldException, t, board]);
 
   /**
    * Typed entry, as opposed to the keypad.
@@ -640,6 +657,7 @@ export function MachineView({
     setCustomer(null);
     setChannel('CASH');
     setBrokerShare('');
+    setLegAtHome(false);
     setDestination(config.transferChannels[0] ?? '');
     setIntakeVia('CASH');
     setIntakeChannel(config.transferChannels[0] ?? '');
@@ -823,11 +841,11 @@ export function MachineView({
     bothWays && legs.from > 0n && scaleAmount(intakeShare) >= legs.from;
 
   /** What is left over from what they handed over. Only for a customer paying in notes. */
-  const change = viaBank ? 0n : changeOf(scaleAmount(handedOver), legs.from);
-  const walletChange = changeToWallet && change > 0n;
+  const change = homeLeg ? homeSum : viaBank ? 0n : changeOf(scaleAmount(handedOver), legs.from);
+  const walletChange = homeLeg ? homeSum > 0n : changeToWallet && change > 0n;
   /** They typed what they handed over, and it does not cover the deal. */
   const handedOverShort =
-    !viaBank && legs.from > 0n && scaleAmount(handedOver) > 0n && scaleAmount(handedOver) < legs.from;
+    !homeLeg && !viaBank && legs.from > 0n && scaleAmount(handedOver) > 0n && scaleAmount(handedOver) < legs.from;
 
   /** The rate to show, and the margin, for the chosen way of paying. */
   const shownRate =
@@ -916,9 +934,9 @@ export function MachineView({
     (quote.requiresCustomer && !customer) ||
     needsContact ||
     handedOverShort ||
-    (changeToWallet && change <= 0n) ||
+    (homeLeg ? homeSum <= 0n || homeLegTooBig : changeToWallet && change <= 0n) ||
     (fromMachine && !atmPhoto) ||
-    (walletChange && (!changeChannel || !changeAccount.trim()));
+    (walletChange && (!(homeLeg ? destination : changeChannel) || !changeAccount.trim()));
 
   const submit = async () => {
     // Never on a figure the server has not priced yet.
@@ -944,7 +962,7 @@ export function MachineView({
            */
           ...(bothWays && intakeSplit
             ? { pay: unscale(legs.from), intakeTransfer: unscale(intakeSplit.broker) }
-            : { [side]: amount.trim() }),
+            : { [side]: pricedAmount.trim() }),
           /*
            * Only the broker's share of what the customer hands over travels.
            * The till takes the rest and the server prices both legs from its
@@ -966,9 +984,11 @@ export function MachineView({
           atmPhoto: fromMachine ? atmPhoto?.data ?? null : null,
           changeToWallet: walletChange && !fromMachine
             ? {
-                handedOver: unscale(scaleAmount(handedOver)),
-                channel: changeChannel,
+                handedOver: unscale(homeLeg ? legs.from + homeSum : scaleAmount(handedOver)),
+                channel: homeLeg ? destination : changeChannel,
                 account: changeAccount.trim(),
+                // Asked for as a transfer, so it goes to the bank desk as one; change is sent with the customer there.
+                toBankDesk: homeLeg,
               }
             : null,
         },
@@ -988,6 +1008,7 @@ export function MachineView({
       setAmount('');
       setQuote(null);
       setHandedOver('');
+      if (homeLeg) setBrokerShare('');
       setChangeToWallet(false);
       setChangeAccount('');
       // The next customer pays in notes unless said otherwise: the photo was this one's.
@@ -1010,7 +1031,7 @@ export function MachineView({
     }
   };
 
-  const payAmount = side === 'pay' ? amount : legs.from > 0n ? legs.from.toString() : '';
+  const payAmount = side === 'pay' ? amount : legs.from > 0n ? (legs.from + homeSum).toString() : '';
   const receiveAmount = side === 'receive' ? amount : received > 0n ? received.toString() : '';
 
   // The rate for this direction, as one quiet line rather than a table.
@@ -1678,10 +1699,10 @@ export function MachineView({
                           );
                         }
                       }}
-                      aria-pressed={channel === option}
+                      aria-pressed={payoutChoice === option}
                       className={cn(
                         'h-9 rounded-full px-4 text-sm font-medium transition-colors',
-                        channel === option
+                        payoutChoice === option
                           ? 'bg-surface text-content shadow-[var(--shadow-sm)]'
                           : 'text-content-tertiary hover:text-content-secondary',
                       )}
@@ -1701,7 +1722,38 @@ export function MachineView({
                 transferred — and the server refuses a transfer without it, so
                 this is the convenient way to answer, not the only one trusted.
               */}
-              {channel !== 'CASH' && config.transferChannels.length > 0 && (
+              {payoutChoice === 'SPLIT' && canLegAtHome && (
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <span className="text-xs text-content-tertiary">{t('machine.legCurrency')}</span>
+                  <div dir="ltr" role="radiogroup" aria-label={t('machine.legCurrency')} className="flex gap-1 rounded-full bg-surface-sunken p-1">
+                    {[false, true].map((home) => (
+                      <button
+                        key={String(home)}
+                        type="button"
+                        role="radio"
+                        aria-checked={legAtHome === home}
+                        onClick={() => {
+                          if (legAtHome === home) return;
+                          setDone(null);
+                          setLegAtHome(home);
+                          // A sum in one money is not the same sum in the other.
+                          setBrokerShare('');
+                        }}
+                        className={cn(
+                          'h-9 rounded-full px-4 text-sm font-medium transition-colors',
+                          legAtHome === home
+                            ? 'bg-surface text-content shadow-[var(--shadow-sm)]'
+                            : 'text-content-tertiary hover:text-content-secondary',
+                        )}
+                      >
+                        {home ? from : to}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {payoutChoice !== 'CASH' && config.transferChannels.length > 0 && (
                 <label className="mt-3 block">
                   <span className="text-xs text-content-tertiary">{t('machine.transferTo')}</span>
                   <select
@@ -1729,11 +1781,11 @@ export function MachineView({
                 the remainder of their money buys at the till's own price, which
                 is why it moves as the transfer is typed.
               */}
-              {channel === 'SPLIT' && (
+              {payoutChoice === 'SPLIT' && (
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <label className="block">
                     <span className="text-xs text-content-tertiary">
-                      {t('machine.payoutBankLeg')} ({to})
+                      {t('machine.payoutBankLeg')} ({homeLeg ? from : to})
                     </span>
                     <input
                       type="text"
@@ -1742,10 +1794,12 @@ export function MachineView({
                       autoComplete="off"
                       data-zoom-safe=""
                       value={brokerShare}
-                      placeholder={(0).toFixed(toCurrency?.decimals ?? 2)}
+                      placeholder={(0).toFixed((homeLeg ? fromCurrency : toCurrency)?.decimals ?? 2)}
                       onChange={(event) => {
                         setDone(null);
-                        setBrokerShare(sanitiseAmount(event.target.value, toCurrency?.decimals ?? 2));
+                        setBrokerShare(
+                          sanitiseAmount(event.target.value, (homeLeg ? fromCurrency : toCurrency)?.decimals ?? 2),
+                        );
                       }}
                       className="mt-1 h-12 w-full rounded-xl bg-surface-sunken px-3 text-end text-xl font-semibold tabular-nums text-content outline-none ring-1 ring-transparent focus:ring-primary"
                     />
@@ -1756,17 +1810,49 @@ export function MachineView({
                       {t('machine.payoutCashLeg')} ({to})
                     </span>
                     <p className="mt-1 flex h-12 items-center justify-end rounded-xl bg-surface-sunken px-3 text-xl font-semibold tabular-nums text-content-secondary ltr-content">
-                      {formatScaled(legs.cash.toString(), toCurrency?.decimals ?? 2)}
+                      {formatScaled((homeLegTooBig ? 0n : legs.cash).toString(), toCurrency?.decimals ?? 2)}
                     </p>
                   </div>
                 </div>
+              )}
+
+              {homeLeg && (
+                <label className="mt-3 block">
+                  <span className="text-xs text-content-tertiary">{t('machine.legAccount')}</span>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    inputMode="tel"
+                    autoComplete="off"
+                    maxLength={60}
+                    value={changeAccount}
+                    onChange={(event) => setChangeAccount(event.target.value)}
+                    className="mt-1 h-12 w-full rounded-xl bg-surface-sunken px-3 text-base font-semibold tabular-nums text-content outline-none ring-1 ring-transparent focus:ring-primary"
+                  />
+                </label>
+              )}
+              {homeLegTooBig ? (
+                <p role="alert" className="mt-2 text-xs text-danger-text">
+                  {t('machine.legTooBig')}
+                </p>
+              ) : (
+                homeLeg &&
+                homeSum > 0n &&
+                legs.from > 0n && (
+                  <p className="mt-2 text-xs text-content-secondary">
+                    {t('machine.legSummary', {
+                      exchanged: `${formatScaled(legs.from.toString(), fromCurrency?.decimals ?? 2)} ${from}`,
+                      transferred: `${formatScaled(homeSum.toString(), fromCurrency?.decimals ?? 2)} ${from}`,
+                    })}
+                  </p>
+                )
               )}
             </div>
             </>
             )}
 
             {/* --- What they handed over, and what is left ------------------ */}
-            {!viaBank && !fromMachine && legs.from > 0n && (
+            {!homeLeg && !viaBank && !fromMachine && legs.from > 0n && (
               <div className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">
                 <div className="flex items-center justify-between gap-3">
                   <span className="min-w-0 text-xs font-medium text-content-secondary">
@@ -1975,7 +2061,7 @@ export function MachineView({
               base={base}
               counter={counter}
               channel={channel}
-              payAmount={side === 'pay' ? amount : ''}
+              payAmount={side === 'pay' ? pricedAmount : ''}
               approval={approval}
               onApproval={setApproval}
               enabled={permissions.includes('exchange.priceException.request')}

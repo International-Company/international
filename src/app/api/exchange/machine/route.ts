@@ -110,6 +110,8 @@ const bodySchema = z.object({
       handedOver: z.string(),
       channel: z.string().min(1).max(80),
       account: z.string().min(1).max(60),
+      /** A transfer they asked for, for the bank desk to carry out — not change sent while they wait. */
+      toBankDesk: z.boolean().optional(),
     })
     .nullish(),
 });

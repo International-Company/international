@@ -200,11 +200,12 @@ export async function recordWalletOp(
  * Two deals, because that is what happened: a sale, and a top-up the bank has to
  * carry out. Written together, so neither stands without the other. The change is
  * worked out from what the deal really took, not from what the screen last showed.
- * The top-up stays out of the group: the teller carries it out with the customer there.
+ * The top-up stays out of the group: the teller carries it out with the customer there
+ * — unless it was asked for as the transfer part of the payout, which the bank desk sends.
  */
 export async function recordExchangeWithChange(
   input: MachineRecordInput,
-  change: { handedOver: bigint; channel: string; account: string },
+  change: { handedOver: bigint; channel: string; account: string; toBankDesk?: boolean },
   actor: Actor,
   db: DbClient = prisma,
 ) {
@@ -237,7 +238,7 @@ export async function recordExchangeWithChange(
       },
       actor,
       tx,
-      { unannounced: true },
+      { unannounced: !change.toBankDesk },
     );
     return {
       ...deal,
