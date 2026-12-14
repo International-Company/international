@@ -5,6 +5,7 @@ import { errors } from '@/core/errors/app-error';
 import { toJsonSafe } from '@/core/http/json';
 import { INQUIRY_REMITTANCES } from '@/core/security/inquiry';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
+import { assertNoticeSeen } from '@/modules/whatsapp/hidden-chats';
 import {
   decideNotice,
   noticeDetail,
@@ -25,7 +26,10 @@ export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
   notForInquiry: INQUIRY_REMITTANCES,
   paramsSchema,
-  handler: async ({ params }) => noticeDetail(OFFICE_OWNER, params.id),
+  handler: async ({ params, actor }) => {
+    await assertNoticeSeen(actor, params.id);
+    return noticeDetail(OFFICE_OWNER, params.id);
+  },
 });
 
 const patchSchema = z.object({
@@ -51,8 +55,9 @@ export const PATCH = route<z.infer<typeof patchSchema>, unknown, z.infer<typeof 
   notForInquiry: INQUIRY_REMITTANCES,
   paramsSchema,
   bodySchema: patchSchema,
-  handler: async ({ params, body }) =>
-    updateNotice(OFFICE_OWNER, params.id, {
+  handler: async ({ params, body, actor }) => {
+    await assertNoticeSeen(actor, params.id);
+    return updateNotice(OFFICE_OWNER, params.id, {
       network: body.network,
       amount:
         body.amount === undefined ? undefined : body.amount?.trim() ? parseMoney(body.amount) : null,
@@ -73,7 +78,8 @@ export const PATCH = route<z.infer<typeof patchSchema>, unknown, z.infer<typeof 
       intakeMethod: body.intakeMethod,
       intakeChannel: body.intakeChannel,
       photoMessageId: body.photoMessageId,
-    }),
+    });
+  },
 });
 
 const actionSchema = z.discriminatedUnion('action', [
@@ -137,6 +143,7 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
   paramsSchema,
   bodySchema: actionSchema,
   handler: async ({ params, body, actor, session }) => {
+    await assertNoticeSeen(actor, params.id);
     if (body.action === 'send') return sendForCheck(OFFICE_OWNER, params.id, body.agentChat);
     if (body.action === 'options') return remitOptions(OFFICE_OWNER, params.id);
     if (body.action === 'pass') return toJsonSafe(await passToCustomer(OFFICE_OWNER, params.id, body.replyId));

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { answer, answerVoice, changeMine, reactMine, readChat } from '@/modules/whatsapp/teller-whatsapp.service';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
+import { assertChatSeen } from '@/modules/whatsapp/hidden-chats';
 
 const paramsSchema = z.object({ id: z.string().min(1) });
 
@@ -12,7 +13,10 @@ export const GET = route<unknown, z.infer<typeof querySchema>, z.infer<typeof pa
   permissions: ['customers.whatsapp'],
   paramsSchema,
   querySchema,
-  handler: async ({ params, query }) => readChat(OFFICE_OWNER, params.id, { watching: Boolean(query.peek) }),
+  handler: async ({ params, query, actor }) => {
+    await assertChatSeen(actor, params.id);
+    return readChat(OFFICE_OWNER, params.id, { watching: Boolean(query.peek) });
+  },
 });
 
 // Words, a photo the screen has already shrunk (base64), or both.
@@ -32,10 +36,12 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
   paramsSchema,
   bodySchema,
   // Who of the staff wrote it is kept with it, for the staff alone.
-  handler: async ({ params, body, actor, session }) =>
-    body.voice
+  handler: async ({ params, body, actor, session }) => {
+    await assertChatSeen(actor, params.id);
+    return body.voice
       ? answerVoice(OFFICE_OWNER, params.id, Buffer.from(body.voice, 'base64'), body.quoteId, session.user.fullNameAr || actor.name)
-      : answer(OFFICE_OWNER, params.id, body.text, body.image, body.quoteId, session.user.fullNameAr || actor.name),
+      : answer(OFFICE_OWNER, params.id, body.text, body.image, body.quoteId, session.user.fullNameAr || actor.name);
+  },
 });
 
 /** A message the teller sent, edited or deleted for the customer too. */
@@ -50,8 +56,10 @@ export const PATCH = route<z.infer<typeof changeSchema>, unknown, z.infer<typeof
   permissions: ['customers.whatsapp'],
   paramsSchema,
   bodySchema: changeSchema,
-  handler: async ({ params, body }) =>
-    'react' in body
+  handler: async ({ params, body, actor }) => {
+    await assertChatSeen(actor, params.id);
+    return 'react' in body
       ? reactMine(OFFICE_OWNER, params.id, body.messageId, body.react)
-      : changeMine(OFFICE_OWNER, params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true }),
+      : changeMine(OFFICE_OWNER, params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true });
+  },
 });

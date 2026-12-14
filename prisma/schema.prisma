@@ -2657,6 +2657,8 @@ model TellerChat {
   status        String              @default("OPEN")
   /// Since when the customer has waited for an answer; cleared by anything sent from the number.
   waitingSince  DateTime?
+  /// Kept from the staff by the manager: seen only by who watches the conversations.
+  hidden        Boolean             @default(false)
   lastMessageAt DateTime            @default(now())
   createdAt     DateTime            @default(now())
   messages      TellerChatMessage[]

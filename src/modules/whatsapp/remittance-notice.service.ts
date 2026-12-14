@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
+import { withoutHiddenNotices } from './hidden-chats';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
 import { customerNames, shownName } from './chat-names';
@@ -397,10 +398,10 @@ export async function noticeDetail(ownerId: string, id: string) {
 }
 
 /** The teller's notices, newest first: those still being checked, then the rest of the last days. */
-export async function listNotices(ownerId: string) {
+export async function listNotices(ownerId: string, options: { withHidden?: boolean } = {}) {
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const rows = await prisma.remittanceNotice.findMany({
-    where: { ownerId, NOT: { chatId: { startsWith: 'bot:' } }, OR: [{ status: { in: ['NEW', 'CHECKING'] } }, { createdAt: { gte: since } }] },
+    where: { ownerId, NOT: { chatId: { startsWith: 'bot:' } }, ...(options.withHidden ? {} : await withoutHiddenNotices()), OR: [{ status: { in: ['NEW', 'CHECKING'] } }, { createdAt: { gte: since } }] },
     orderBy: { createdAt: 'desc' },
     take: 200,
   });

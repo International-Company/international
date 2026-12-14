@@ -8,7 +8,8 @@ const paramsSchema = z.object({ id: z.string().min(1) });
 const querySchema = z.object({ peek: z.literal('1').optional() });
 
 export const GET = route<unknown, z.infer<typeof querySchema>, z.infer<typeof paramsSchema>>({
-  permissions: ['customers.whatsapp'],
+  // The same customers as the company's number, hidden ones among them: the manager's alone.
+  permissions: ['customers.whatsapp.monitor'],
   paramsSchema,
   querySchema,
   // Opening it is reading it: what came in is no longer unread.
@@ -30,7 +31,8 @@ const bodySchema = z
   .refine((body) => body.text || body.image, { message: 'Write the answer or add a photo' });
 
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
-  permissions: ['customers.whatsapp'],
+  // The same customers as the company's number, hidden ones among them: the manager's alone.
+  permissions: ['customers.whatsapp.monitor'],
   paramsSchema,
   bodySchema,
   handler: async ({ params, body, actor }) =>
@@ -46,7 +48,8 @@ const changeSchema = z.union([
 ]);
 
 export const PATCH = route<z.infer<typeof changeSchema>, unknown, z.infer<typeof paramsSchema>>({
-  permissions: ['customers.whatsapp'],
+  // The same customers as the company's number, hidden ones among them: the manager's alone.
+  permissions: ['customers.whatsapp.monitor'],
   paramsSchema,
   bodySchema: changeSchema,
   handler: async ({ params, body, actor }) =>

@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma } from '@/core/db/prisma';
+import { withoutHiddenNotices } from './hidden-chats';
 import { dealParts } from '@/modules/bank/transfer-payments.service';
 import { agentVerdict } from './agent-reply';
 import { noteReference, referenceKey } from './remittance-intake';
@@ -38,10 +39,12 @@ const STALE_MIN = 24 * 60;
  * The days asked for, and whatever is still on its way from before them: a
  * notice sent yesterday and not yet paid is today's work, as on the bank desk.
  */
-function noticesIn(viewer: { id: string; all: boolean }, range: BoardRange, options: { owner?: string | null }) {
+async function noticesIn(viewer: { id: string; all: boolean }, range: BoardRange, options: { owner?: string | null }) {
   const owner = viewer.all ? options.owner || undefined : viewer.id;
+  // Taken from a conversation the manager hid: hidden with it.
   return {
     ...(owner ? { ownerId: owner } : {}),
+    ...(viewer.all ? {} : await withoutHiddenNotices()),
     OR: [
       { createdAt: { gte: range.from, lte: range.to } },
       { createdAt: { lt: range.from }, status: { in: ['NEW', 'CHECKING', 'CONFIRMED'] } },
@@ -62,7 +65,7 @@ export async function remittanceBoardStamp(
   options: { owner?: string | null } = {},
 ): Promise<string> {
   const rows = await prisma.remittanceNotice.findMany({
-    where: noticesIn(viewer, range, options),
+    where: await noticesIn(viewer, range, options),
     orderBy: { createdAt: 'desc' },
     take: 500,
     select: { id: true, ownerId: true, agentChat: true, transactionId: true, updatedAt: true, createdAt: true, sentAt: true, status: true },
@@ -112,7 +115,7 @@ export async function remittanceBoard(
   options: { owner?: string | null } = {},
 ) {
   const rows = await prisma.remittanceNotice.findMany({
-    where: noticesIn(viewer, range, options),
+    where: await noticesIn(viewer, range, options),
     orderBy: { createdAt: 'desc' },
     take: 500,
   });

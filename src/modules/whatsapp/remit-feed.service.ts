@@ -22,7 +22,7 @@ export async function feedGroups(viewer: Viewer) {
   const ids = [...named.keys()];
   if (ids.length === 0) return [];
   const [followed, waiting, today] = await Promise.all([
-    prisma.tellerChat.findMany({ where: { chat: { in: ids }, ...(viewer.all ? {} : { ownerId: viewer.id }) }, select: { chat: true, lastMessageAt: true } }),
+    prisma.tellerChat.findMany({ where: { chat: { in: ids }, ...(viewer.all ? {} : { ownerId: viewer.id, hidden: false }) }, select: { chat: true, lastMessageAt: true } }),
     prisma.remittanceNotice.groupBy({
       by: ['agentChat'],
       where: { agentChat: { in: ids }, status: 'CHECKING', ...(viewer.all ? {} : { ownerId: viewer.id }) },
@@ -53,7 +53,7 @@ export async function feedGroups(viewer: Viewer) {
 /** One group's talk in the days asked, oldest first, each message tied to its remittance and read. */
 export async function feedMessages(viewer: Viewer, chat: string, range: { from: Date; to: Date }) {
   const chats = await prisma.tellerChat.findMany({
-    where: { chat, ...(viewer.all ? {} : { ownerId: viewer.id }) },
+    where: { chat, ...(viewer.all ? {} : { ownerId: viewer.id, hidden: false }) },
     select: { id: true, ownerId: true },
   });
   if (chats.length === 0) return [];

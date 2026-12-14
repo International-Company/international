@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
+import { assertNoticeSeen } from '@/modules/whatsapp/hidden-chats';
 import { toJsonSafe } from '@/core/http/json';
 import { remittanceBoard, remittanceBoardStamp } from '@/modules/whatsapp/remittance-board.service';
 import { tellCustomerByHand } from '@/modules/whatsapp/remittance-notice.service';
@@ -52,6 +53,7 @@ export const POST = route<z.infer<typeof actionSchema>>({
   bodySchema: actionSchema,
   handler: async ({ actor, body, session }) => {
     const viewer = { id: OFFICE_OWNER, all: actor.permissions.includes('customers.whatsapp.monitor') };
+    if ('id' in body) await assertNoticeSeen(actor, body.id);
     switch (body.action) {
       case 'tell':
         return tellCustomerByHand(body.id, viewer);

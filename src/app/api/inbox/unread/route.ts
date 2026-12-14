@@ -1,5 +1,6 @@
 import { route } from '@/core/http/route';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
+import { seesHidden } from '@/modules/whatsapp/hidden-chats';
 import { unreadCount as officeUnread } from '@/modules/whatsapp/bot-store';
 import { unreadCount as mineUnread } from '@/modules/whatsapp/teller-whatsapp.service';
 
@@ -9,8 +10,8 @@ import { unreadCount as mineUnread } from '@/modules/whatsapp/teller-whatsapp.se
  */
 export const GET = route({
   permissions: ['customers.whatsapp'],
-  handler: async () => {
-    const [office, mine] = await Promise.all([officeUnread(), mineUnread(OFFICE_OWNER)]);
+  handler: async ({ actor }) => {
+    const [office, mine] = await Promise.all([officeUnread(), mineUnread(OFFICE_OWNER, { withHidden: seesHidden(actor) })]);
     return { office, mine, total: office + mine };
   },
 });

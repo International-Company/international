@@ -11,5 +11,5 @@ export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp.monitor'],
   paramsSchema,
   handler: async ({ params }) =>
-    params.owner === 'private' ? listConversations() : listChats(params.owner),
+    params.owner === 'private' ? listConversations() : listChats(params.owner, { withHidden: true }),
 });

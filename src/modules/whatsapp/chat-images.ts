@@ -183,5 +183,10 @@ export async function readImage(id: string, actor: { id: string; permissions?: s
   if (!row || (row.ownerId && row.ownerId !== OFFICE_OWNER && row.ownerId !== actor.id && !watcher)) {
     throw errors.notFound('ChatImage', id);
   }
+  // A conversation the manager hid keeps its files too.
+  if (!watcher && row.ownerId === OFFICE_OWNER) {
+    const { onlyInHidden } = await import('./hidden-chats');
+    if (await onlyInHidden(id)) throw errors.notFound('ChatImage', id);
+  }
   return row;
 }

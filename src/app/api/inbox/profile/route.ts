@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { inquiryOnly } from '@/core/security/inquiry';
 import { route } from '@/core/http/route';
 import { toJsonSafe } from '@/core/http/json';
+import { assertChatSeen } from '@/modules/whatsapp/hidden-chats';
 import { addNote, chatProfile, removeNote } from '@/modules/whatsapp/inbox-profile.service';
 
 const scope = z.enum(['bot', 'teller']);
@@ -12,6 +13,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
   permissions: ['customers.whatsapp'],
   querySchema,
   handler: async ({ query, actor }) => {
+    await assertChatSeen(actor, query.chatId);
     const profile = await chatProfile(actor.id, query.scope, query.chatId);
     // The inquiries desk sees that there were deals and how they stand, never their sums.
     if (inquiryOnly(actor.permissions)) {
@@ -27,10 +29,12 @@ const noteSchema = z.object({ scope, chatId: z.string().min(1).max(40), text: z.
 export const POST = route<z.infer<typeof noteSchema>>({
   permissions: ['customers.whatsapp'],
   bodySchema: noteSchema,
-  handler: async ({ body, actor, session }) =>
-    toJsonSafe(
+  handler: async ({ body, actor, session }) => {
+    await assertChatSeen(actor, body.chatId);
+    return toJsonSafe(
       await addNote({ id: actor.id, name: session.user.fullNameAr || actor.name }, body.scope, body.chatId, body.text),
-    ),
+    );
+  },
 });
 
 const removeSchema = z.object({ scope, chatId: z.string().min(1).max(40), noteId: z.string().min(1).max(40) });
@@ -39,5 +43,8 @@ const removeSchema = z.object({ scope, chatId: z.string().min(1).max(40), noteId
 export const DELETE = route<unknown, z.infer<typeof removeSchema>>({
   permissions: ['customers.whatsapp'],
   querySchema: removeSchema,
-  handler: async ({ query, actor }) => toJsonSafe(await removeNote(actor.id, query.scope, query.chatId, query.noteId)),
+  handler: async ({ query, actor }) => {
+    await assertChatSeen(actor, query.chatId);
+    return toJsonSafe(await removeNote(actor.id, query.scope, query.chatId, query.noteId));
+  },
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Archive, ArchiveRestore, Check, MailOpen, Mail, Pencil, Pin, PinOff, Plus, Tag, Trash2, Zap } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Eye, EyeOff, MailOpen, Mail, Pencil, Pin, PinOff, Plus, Tag, Trash2, Zap } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { Dialog } from '@/ui/overlay';
 import { Button } from '@/ui/primitives';
@@ -317,6 +317,8 @@ export function ChatMenu({
   onClose,
   status,
   onStatus,
+  hidden = false,
+  onHidden,
 }: {
   /** The button it opened from, where it is on the screen. */
   at: { top: number; bottom: number; left: number; right: number };
@@ -328,6 +330,9 @@ export function ChatMenu({
   /** Where the conversation stands, on the teller's own number: offered only there. */
   status?: 'OPEN' | 'PENDING' | 'DONE';
   onStatus?: (status: 'OPEN' | 'PENDING' | 'DONE') => void;
+  /** Kept from the staff, and the manager's way to change it: offered to the manager alone. */
+  hidden?: boolean;
+  onHidden?: (hidden: boolean) => void;
 }) {
   const { t } = useLocale();
   useEffect(() => {
@@ -364,6 +369,12 @@ export function ChatMenu({
           {mark?.markedUnread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
           {mark?.markedUnread ? t('inbox.menu.markRead') : t('inbox.menu.markUnread')}
         </button>
+        {onHidden && (
+          <button type="button" role="menuitem" className={item} onClick={() => onHidden(!hidden)}>
+            {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+            {hidden ? t('inbox.hide.show') : t('inbox.hide.hide')}
+          </button>
+        )}
         {onStatus && (
           <>
             <div className="my-1 border-t border-border-subtle" />

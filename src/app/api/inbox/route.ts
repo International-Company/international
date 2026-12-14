@@ -4,7 +4,8 @@ import { listConversations } from '@/modules/whatsapp/bot-store';
 import { MAX_ANSWER_LENGTH, startConversation } from '@/modules/whatsapp/inbox.service';
 
 export const GET = route({
-  permissions: ['customers.whatsapp'],
+  // The same customers as the company's number, hidden ones among them: the manager's alone.
+  permissions: ['customers.whatsapp.monitor'],
   handler: async () => listConversations(),
 });
 
@@ -15,7 +16,8 @@ const bodySchema = z.object({
 
 /** A new conversation, written first by the office to a number. */
 export const POST = route<z.infer<typeof bodySchema>>({
-  permissions: ['customers.whatsapp'],
+  // The same customers as the company's number, hidden ones among them: the manager's alone.
+  permissions: ['customers.whatsapp.monitor'],
   bodySchema,
   handler: async ({ body, actor }) => startConversation(body.phone, body.text, actor),
 });

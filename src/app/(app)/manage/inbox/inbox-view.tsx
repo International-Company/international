@@ -28,6 +28,7 @@ import {
   Smile,
   SmilePlus,
   Eye,
+  EyeOff,
   Users,
   Headset,
   ExternalLink,
@@ -108,6 +109,8 @@ interface ChatRow {
   /** On the teller's own number: where it stands, and since when the customer has waited. */
   status?: ChatStatus;
   waitingSince?: string | null;
+  /** Kept from the staff: told only to the manager, who alone sees it. */
+  hidden?: boolean;
 }
 
 type ChatStatus = 'OPEN' | 'PENDING' | 'DONE';
@@ -429,6 +432,7 @@ function Conversations({
   notices: withNotices = false,
   canPay = true,
   canShare = false,
+  canHide = false,
 }: {
   base: string;
   tabs: ReactNode;
@@ -445,6 +449,8 @@ function Conversations({
   canPay?: boolean;
   /** May offer a quick reply to the whole office. */
   canShare?: boolean;
+  /** May keep a conversation from the staff: the manager. */
+  canHide?: boolean;
 }) {
   const { t } = useLocale();
   const toast = useToast();
@@ -660,7 +666,15 @@ function Conversations({
           current && current.id === fresh.id && JSON.stringify(current) === JSON.stringify(fresh) ? current : fresh,
         );
       } catch (cause) {
-        if (openNow.current === id) failure(cause);
+        if (openNow.current !== id) return;
+        // Gone from this person's inbox — hidden by the manager while it was open: closed, said once.
+        if (cause instanceof ApiError && cause.status === 404) {
+          threads.current.delete(id);
+          openNow.current = null;
+          setSelected(null);
+          setThread(null);
+        }
+        failure(cause);
       }
     },
     [failure, base],
@@ -853,6 +867,18 @@ function Conversations({
     try {
       await api.put(`/api/inbox/mine/${chatId}/status`, { status });
       if (status === 'DONE') toast.success(t('inbox.status.doneToast'));
+    } catch (cause) {
+      failure(cause);
+    }
+    void load();
+  };
+  /** Kept from everyone but the manager, or shown to them again. */
+  const setHidden = async (chatId: string, hidden: boolean) => {
+    setMenuFor(null);
+    try {
+      await api.put(`/api/inbox/mine/${chatId}/hidden`, { hidden });
+      setRows((current) => current?.map((row) => (row.id === chatId ? { ...row, hidden } : row)) ?? current);
+      toast.success(t(hidden ? 'inbox.hide.hiddenToast' : 'inbox.hide.shownToast'));
     } catch (cause) {
       failure(cause);
     }
@@ -1711,6 +1737,9 @@ function Conversations({
                             </span>
                           );
                         })()}
+                        {row.hidden && (
+                          <EyeOff className="size-3.5 text-content-tertiary" aria-label={t('inbox.hide.badge')} />
+                        )}
                         {markOf(row.id)?.pinned && (
                           <Pin className="size-3.5 rotate-45 text-content-tertiary" aria-label={t('inbox.menu.pin')} />
                         )}
@@ -1766,6 +1795,7 @@ function Conversations({
                     labels={org.labels}
                     onChange={(change) => void markChat(row.id, change)}
                     {...(canStatus && !row.group ? { status: row.status ?? 'OPEN', onStatus: (status: ChatStatus) => void setStatus(row.id, status) } : {})}
+                    {...(canHide ? { hidden: Boolean(row.hidden), onHidden: (hidden: boolean) => void setHidden(row.id, hidden) } : {})}
                     onNewLabel={() => {
                       setMenuFor(null);
                       setLabelsOpen(true);
@@ -1885,6 +1915,16 @@ function Conversations({
                   )}
                 </div>
                 </button>
+                {rows.find((row) => row.id === thread.id)?.hidden && (
+                  <span
+                    role="img"
+                    title={t('inbox.hide.badge')}
+                    aria-label={t('inbox.hide.badge')}
+                    className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-content-secondary sm:inline-flex"
+                  >
+                    <EyeOff className="size-4" />
+                  </span>
+                )}
                 {withNotices && !thread.group && (
                   <button
                     type="button"
@@ -2815,6 +2855,7 @@ export function InboxView({
         notices={canNotice}
         canPay={canPay}
         canShare={canWatch}
+        canHide={canWatch}
       />
     );
   }

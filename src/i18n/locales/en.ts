@@ -1207,6 +1207,13 @@ const en = {
     emptyBody: 'To see an earlier day, pick it from the date button above.',
   },
   inbox: {
+    hide: {
+      hide: 'Hide from tellers',
+      show: 'Show to tellers',
+      badge: 'Hidden from tellers',
+      hiddenToast: 'The conversation is hidden from tellers',
+      shownToast: 'Tellers can see the conversation again',
+    },
     foldList: 'Hide the list',
     unfoldList: 'Show the list',
     notice: {
@@ -4266,6 +4273,7 @@ const en = {
     inboxNoWhatsapp: 'That number has no WhatsApp',
     inboxDailyCeiling: "Today's limit of new conversations is reached ({count}). It can be changed in the WhatsApp settings",
     tellerPairNeedsCode: 'Write your number with its country code, like +970599123456',
+    inboxWithManager: 'The manager is handling this conversation',
     tellerNumberNotLinked: 'Your number is not linked. Link it from the "My number" tab first',
     tellerSendFailed: 'The message was not sent. Make sure your number is linked and your phone is online',
     inboxSendFailed: 'The reply was not sent. Make sure the private number is linked and connected, then try again',

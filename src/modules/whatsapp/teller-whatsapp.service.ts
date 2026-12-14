@@ -251,7 +251,7 @@ async function mergeTwins(ownerId: string): Promise<void> {
   const rows = await prisma.tellerChat.findMany({
     where: { ownerId, phone: { not: null } },
     orderBy: { lastMessageAt: 'desc' },
-    select: { id: true, phone: true, unread: true },
+    select: { id: true, phone: true, unread: true, hidden: true },
   });
   const kept = new Map<string, { id: string; unread: number }>();
   for (const row of rows) {
@@ -267,7 +267,8 @@ async function mergeTwins(ownerId: string): Promise<void> {
       }),
       prisma.tellerChat.update({
         where: { id: first.id },
-        data: { unread: { increment: row.unread } },
+        // Hidden under either address, it stays hidden as one.
+        data: { unread: { increment: row.unread }, ...(row.hidden ? { hidden: true } : {}) },
       }),
       // What points at the twin by its id goes with its messages: its remittances and the notes on it.
       prisma.remittanceNotice.updateMany({ where: { chatId: row.id }, data: { chatId: first.id } }),
@@ -832,9 +833,9 @@ function socketOf(userId: string): WASocket {
 // The teller's conversations
 // ---------------------------------------------------------------------------
 
-export async function listChats(ownerId: string) {
+export async function listChats(ownerId: string, options: { withHidden?: boolean } = {}) {
   const rows = await prisma.tellerChat.findMany({
-    where: { ownerId },
+    where: { ownerId, ...(options.withHidden ? {} : { hidden: false }) },
     orderBy: { lastMessageAt: 'desc' },
     take: 200,
     include: {
@@ -866,6 +867,8 @@ export async function listChats(ownerId: string) {
     lastAck: row.messages[0]?.fromMe ? (row.messages[0].ack ?? null) : null,
     awaiting,
     status: row.status as ChatStatus,
+    /** Kept from the staff by the manager: only ever true for who may see it. */
+    hidden: row.hidden,
     /** Since when the customer has waited for an answer, when they have. */
     waitingSince: waitingSinceOf({ waitingSince: row.waitingSince, awaiting, lastMessageAt: row.lastMessageAt }),
     };
@@ -887,11 +890,11 @@ const SEARCH_HITS = 40;
  * Words looked for in every message of the teller's own conversations, the
  * newest first: an amount, a name, a remittance number said weeks ago.
  */
-export async function searchMessages(ownerId: string, typed: string) {
+export async function searchMessages(ownerId: string, typed: string, options: { withHidden?: boolean } = {}) {
   const term = typed.trim().slice(0, 80);
   if (term.length < 2) return [];
   const rows = await prisma.tellerChatMessage.findMany({
-    where: { chat: { ownerId }, deletedAt: null, ...wordsIn(term, [(filter) => ({ text: filter })]) },
+    where: { chat: { ownerId, ...(options.withHidden ? {} : { hidden: false }) }, deletedAt: null, ...wordsIn(term, [(filter) => ({ text: filter })]) },
     orderBy: { createdAt: 'desc' },
     take: SEARCH_HITS,
     select: {
@@ -1002,9 +1005,9 @@ export async function followGroup(userId: string, chat: string, follow: boolean)
 }
 
 /** How many of their customers' messages the teller has not opened. */
-export async function unreadCount(ownerId: string): Promise<number> {
+export async function unreadCount(ownerId: string, options: { withHidden?: boolean } = {}): Promise<number> {
   const total = await prisma.tellerChat.aggregate({
-    where: { ownerId, NOT: { chat: { endsWith: '@g.us' } } },
+    where: { ownerId, ...(options.withHidden ? {} : { hidden: false }), NOT: { chat: { endsWith: '@g.us' } } },
     _sum: { unread: true },
   });
   return total._sum.unread ?? 0;
@@ -1229,7 +1232,13 @@ export async function reactMine(ownerId: string, id: string, messageId: string, 
 }
 
 /** Writing first to a number, from the teller's own: the same daily ceiling as the office's. */
-export async function startChat(ownerId: string, typedPhone: string, text: string, by?: string | null) {
+export async function startChat(
+  ownerId: string,
+  typedPhone: string,
+  text: string,
+  by?: string | null,
+  options: { withHidden?: boolean } = {},
+) {
   const words = text.trim();
   if (!words) throw errors.validation([{ path: 'text', message: 'Write the message' }]);
   const candidates = candidateNumbers(typedPhone);
@@ -1248,8 +1257,12 @@ export async function startChat(ownerId: string, typedPhone: string, text: strin
 
   const known = await prisma.tellerChat.findFirst({
     where: { ownerId, OR: [{ chat: jid }, { phone: digitsOf(jid) }] },
-    select: { id: true, chat: true },
+    select: { id: true, chat: true, hidden: true },
   });
+  // Kept from the staff: not written to by going round the list either.
+  if (known?.hidden && !options.withHidden) {
+    throw errors.precondition('That conversation is with the manager', 'errors.inboxWithManager');
+  }
   if (!known) {
     const ceiling = await settings.getNumber('whatsapp.inboxNewChatsPerDay');
     const opened = await prisma.tellerChat.count({
