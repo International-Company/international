@@ -121,6 +121,7 @@ const en = {
   },
 
   nav: {
+    bankLog: 'Bank log',
     tuck: 'Hide the menu',
     untuck: 'Show the menu',
     privateBot: 'Private number bot',
@@ -1206,7 +1207,36 @@ const en = {
     emptyTitle: 'No transfers on this day',
     emptyBody: 'To see an earlier day, pick it from the date button above.',
   },
+  inquiryBank: {
+    title: 'Bank log',
+    subtitle: 'The transfers carried out, to read and answer customers from.',
+    search: 'Search by name, account or amount',
+    clear: 'Clear the search',
+    everyDay: 'The search covers every day.',
+    more: 'The latest {count} transfers are shown. Search or choose fewer days to see the rest.',
+    empty: 'No transfers were carried out in these days',
+    notFound: 'No transfer carried out matches the search',
+    again: 'Try again',
+    receipt: 'Receipt',
+    noReceipt: 'No receipt',
+    partly: '{amount} of it was sent',
+    col: {
+      at: 'Sent at',
+      name: 'Beneficiary',
+      account: 'Account / wallet',
+      bank: 'Bank',
+      amount: 'Amount',
+      by: 'Sent by',
+      receipt: 'Receipt',
+    },
+  },
   inbox: {
+    monitor: {
+      waiting: 'Awaiting a reply',
+      late: 'Waiting {minutes} min or more',
+      toast: 'A customer has waited too long',
+      toastMany: 'Customers who have waited too long: {count}',
+    },
     hide: {
       hide: 'Hide from tellers',
       show: 'Show to tellers',

@@ -18,6 +18,12 @@ export function inquiryOnly(permissions: readonly string[]): boolean {
  */
 export const INQUIRY_REMITTANCES = 'inquiry.whatsappRemittance';
 
+/**
+ * Given by the manager: the log of the transfers the bank desk carried out,
+ * with their sums and receipts, to be read only.
+ */
+export const BANK_LOG = 'inquiry.bankLog';
+
 /** Whether the remittances taken from WhatsApp are kept from this person. */
 export function noticesRefused(permissions: readonly string[]): boolean {
   return inquiryOnly(permissions) && !permissions.includes(INQUIRY_REMITTANCES);

@@ -1013,6 +1013,29 @@ export async function unreadCount(ownerId: string, options: { withHidden?: boole
   return total._sum.unread ?? 0;
 }
 
+/** The customers waiting on an answer this long or longer, for whoever watches over the replies. */
+export async function waitingLong(ownerId: string, minutes: number) {
+  const rows = await prisma.tellerChat.findMany({
+    where: {
+      ownerId,
+      hidden: false,
+      status: 'OPEN',
+      waitingSince: { lte: new Date(Date.now() - minutes * 60_000) },
+      NOT: { chat: { endsWith: '@g.us' } },
+    },
+    orderBy: { waitingSince: 'desc' },
+    take: 50,
+    select: { id: true, phone: true, name: true, waitingSince: true },
+  });
+  const records = await customerNames(rows.map((row) => row.phone));
+  return rows.map((row) => ({
+    // The wait itself: answered and waiting again, it is another.
+    key: `${row.id}:${row.waitingSince!.getTime()}`,
+    name: shownName(row.phone, row.name, records),
+    phone: row.phone,
+  }));
+}
+
 export async function readChat(ownerId: string, id: string, options: { watching?: boolean } = {}) {
   const row = await prisma.tellerChat.findFirst({
     where: { id, ownerId },

@@ -21,7 +21,7 @@ import {
 import { useLocale } from '@/i18n/provider';
 import { useTheme } from '@/ui/theme/provider';
 import { Badge, Button } from '@/ui/primitives';
-import { DropdownMenu, MenuItem, MenuLabel, MenuSeparator } from '@/ui/overlay';
+import { DropdownMenu, MenuItem, MenuLabel, MenuSeparator, useToast } from '@/ui/overlay';
 import { cn, initials } from '@/ui/utils';
 import { BRAND } from './brand';
 import { DayChip } from './day-chip';
@@ -78,7 +78,18 @@ export function AppShell({
 
   const sections = visibleNavigation(user.permissions);
   // Customers waiting on WhatsApp, beside the inbox on every page.
-  const unread = useInboxUnread(user.permissions.includes('customers.whatsapp'));
+  const { toast } = useToast();
+  const unread = useInboxUnread(user.permissions.includes('customers.whatsapp'), (late) =>
+    toast({
+      tone: 'warning',
+      title: late.length === 1 ? t('inbox.monitor.toast') : t('inbox.monitor.toastMany', { count: late.length }),
+      description: late
+        .slice(0, 3)
+        .map((entry) => entry.name ?? (entry.phone ? `\u200E+${entry.phone}` : '—'))
+        .join('، '),
+      duration: 12_000,
+    }),
+  );
 
   // Restore the sidebar width preference — it is a per-device choice, so it
   // lives in localStorage rather than on the user profile.

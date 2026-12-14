@@ -15,6 +15,8 @@ export default async function InboxPage() {
       // The inquiries desk answers; it takes remittances only when the manager allowed it,
       // and never records their money.
       canNotice={!noticesRefused(session.user.permissions)}
+      // They watch over the replies: who waits, and who has waited too long.
+      monitor={inquiryOnly(session.user.permissions)}
       canPay={!inquiryOnly(session.user.permissions)}
     />
   );

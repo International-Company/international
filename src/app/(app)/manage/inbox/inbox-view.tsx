@@ -433,6 +433,7 @@ function Conversations({
   canPay = true,
   canShare = false,
   canHide = false,
+  monitor = false,
 }: {
   base: string;
   tabs: ReactNode;
@@ -451,6 +452,8 @@ function Conversations({
   canShare?: boolean;
   /** May keep a conversation from the staff: the manager. */
   canHide?: boolean;
+  /** Shows who waits on an answer and who has waited too long, above the list: the inquiries desk. */
+  monitor?: boolean;
 }) {
   const { t } = useLocale();
   const toast = useToast();
@@ -892,6 +895,14 @@ function Conversations({
     return () => clearInterval(timer);
   }, []);
   const waitAlert = org.waitAlertMinutes ?? 10;
+  /** Only those who have waited past it. */
+  const [lateOnly, setLateOnly] = useState(false);
+  const isLate = (row: ChatRow) =>
+    row.awaiting &&
+    !row.group &&
+    (row.status ?? 'OPEN') === 'OPEN' &&
+    Boolean(row.waitingSince) &&
+    tick - new Date(row.waitingSince!).getTime() >= waitAlert * 60_000;
   /** Words found in old messages of the teller's own number, for what is typed in the search. */
   const [messageHits, setMessageHits] = useState<MessageHit[] | null>(null);
   /** A message found by the search, to be brought into view once its conversation opens. */
@@ -1382,6 +1393,7 @@ function Conversations({
     (row) =>
       (listView === 'groups' ? Boolean(row.group) : !row.group) &&
       (listView !== 'waiting' || (row.awaiting && row.status !== 'DONE')) &&
+      (!lateOnly || isLate(row)) &&
       (!digits || (row.phone ?? '').includes(digits)) &&
       (digits || !words || wordsMatch(`${row.name ?? ''} ${row.lastText}`, words)) &&
       (!labelFilter || (org.marks[row.id]?.labels ?? []).includes(labelFilter)),
@@ -1438,6 +1450,50 @@ function Conversations({
           className={`${selected ? 'hidden' : 'flex'} flex-col overflow-hidden ${folded ? 'md:hidden' : 'md:flex'} md:h-[calc(100dvh-13.5rem)] md:min-h-[24rem]`}
         >
           {listTop}
+          {monitor && (() => {
+            const open = rows.filter((row) => !row.group && !org.marks[row.id]?.archived);
+            const late = open.filter(isLate).length;
+            const pick = (on: boolean, only: boolean) => {
+              setListView(on ? 'people' : 'waiting');
+              setLateOnly(!on && only);
+              // The whole of them: not only those of a label or of what was typed.
+              setQuery('');
+              setLabelFilter(null);
+              setShowArchived(false);
+              setShowDone(false);
+            };
+            const waitingOn = listView === 'waiting' && !lateOnly;
+            return (
+              <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-border-subtle p-3">
+                <button
+                  type="button"
+                  aria-pressed={waitingOn}
+                  onClick={() => pick(waitingOn, false)}
+                  className={`rounded-xl px-3 py-2 text-start ring-1 transition-colors ${
+                    waitingOn ? 'bg-primary-subtle ring-primary' : 'bg-surface ring-border-subtle hover:bg-surface-sunken'
+                  }`}
+                >
+                  <span className="block text-xl font-bold leading-tight tabular-nums text-content">
+                    {open.filter((row) => row.awaiting && row.status !== 'DONE').length}
+                  </span>
+                  <span className="block text-xs text-content-secondary">{t('inbox.monitor.waiting')}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={lateOnly}
+                  onClick={() => pick(lateOnly, true)}
+                  className={`rounded-xl px-3 py-2 text-start ring-1 transition-colors ${
+                    lateOnly ? 'bg-danger-subtle ring-danger' : 'bg-surface ring-border-subtle hover:bg-surface-sunken'
+                  }`}
+                >
+                  <span className={`block text-xl font-bold leading-tight tabular-nums ${late ? 'text-danger-text' : 'text-content'}`}>
+                    {late}
+                  </span>
+                  <span className="block text-xs text-content-secondary">{t('inbox.monitor.late', { minutes: waitAlert })}</span>
+                </button>
+              </div>
+            );
+          })()}
           <div className="shrink-0 space-y-2 border-b border-border-subtle p-3">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
@@ -1464,7 +1520,10 @@ function Conversations({
                   key={view}
                   type="button"
                   aria-pressed={listView === view}
-                  onClick={() => setListView(view)}
+                  onClick={() => {
+                    setListView(view);
+                    setLateOnly(false);
+                  }}
                   className={`min-h-9 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 font-medium ${
                     listView === view
                       ? 'bg-surface text-content shadow-sm'
@@ -2795,10 +2854,12 @@ export function InboxView({
   canWatch = false,
   canNotice = true,
   canPay = true,
+  monitor = false,
 }: {
   canWatch?: boolean;
   canNotice?: boolean;
   canPay?: boolean;
+  monitor?: boolean;
 }) {
   const { t, locale } = useLocale();
   const [view, setView] = useState('mine');
@@ -2856,6 +2917,7 @@ export function InboxView({
         canPay={canPay}
         canShare={canWatch}
         canHide={canWatch}
+        monitor={monitor}
       />
     );
   }
