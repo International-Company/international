@@ -4,6 +4,7 @@ import { errors } from '@/core/errors/app-error';
 import { reactionsOf } from './reactions';
 import { changesAllowed } from './message-change';
 import { customerNames, shownName } from './chat-names';
+import { lastBotMessages } from './last-messages';
 
 /**
  * What the private number keeps: each person's conversation, and the requests
@@ -177,31 +178,30 @@ export async function listConversations() {
   const rows = await prisma.botConversation.findMany({
     orderBy: { lastMessageAt: 'desc' },
     take: 100,
-    include: {
-      messages: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: { text: true, role: true, imageId: true, mediaKind: true, deletedAt: true, ack: true },
-      },
-    },
   });
   const now = new Date();
-  const records = await customerNames(rows.map((row) => row.phone));
-  return rows.map((row) => ({
+  const [lasts, records] = await Promise.all([
+    lastBotMessages(rows.map((row) => row.id)),
+    customerNames(rows.map((row) => row.phone)),
+  ]);
+  return rows.map((row) => {
+    const last = lasts.get(row.id);
+    return {
     id: row.id,
     phone: row.phone,
     name: shownName(row.phone, row.name, records),
     unread: row.unread,
     lastMessageAt: row.lastMessageAt,
-    lastText: row.messages[0]?.deletedAt
+    lastText: last?.deletedAt
       ? '🚫'
-      : row.messages[0]?.text || mediaMark(row.messages[0]?.mediaKind, row.messages[0]?.imageId),
-    lastFromMe: Boolean(row.messages[0] && row.messages[0].role !== 'customer'),
-    lastAck: row.messages[0] && row.messages[0].role !== 'customer' ? (row.messages[0].ack ?? null) : null,
+      : last?.text || mediaMark(last?.mediaKind, last?.imageId),
+    lastFromMe: Boolean(last && last.role !== 'customer'),
+    lastAck: last && last.role !== 'customer' ? (last.ack ?? null) : null,
     // The customer spoke last: nobody, person or bot, has answered yet.
-    awaiting: row.messages[0]?.role === 'customer',
+    awaiting: last?.role === 'customer',
     paused: Boolean(row.pausedUntil && row.pausedUntil > now),
-  }));
+    };
+  });
 }
 
 export async function readConversation(id: string) {

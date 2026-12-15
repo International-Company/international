@@ -26,6 +26,7 @@ import { clearSession, databaseAuthState, hasSession } from './auth-state';
 import { mediaMark } from './bot-store';
 import { keepImage, keepMedia, MAX_KEPT_MEDIA, readyImage, type MediaKind } from './chat-images';
 import { customerNames, shownName } from './chat-names';
+import { lastTellerMessages } from './last-messages';
 import { quoteOf, quotedStanzaId } from './wa-quote';
 import { changeRefusal, changesAllowed } from './message-change';
 import { candidateNumbers } from './inbox-numbers';
@@ -840,18 +841,15 @@ export async function listChats(ownerId: string, reader: Reader) {
     where: { ownerId, ...shownTo(reader) },
     orderBy: { lastMessageAt: 'desc' },
     take: 200,
-    include: {
-      messages: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: { text: true, fromMe: true, imageId: true, mediaKind: true, deletedAt: true, ack: true },
-      },
-    },
   });
-  const records = await customerNames(rows.map((row) => row.phone));
+  const [lasts, records] = await Promise.all([
+    lastTellerMessages(rows.map((row) => row.id)),
+    customerNames(rows.map((row) => row.phone)),
+  ]);
   return rows.map((row) => {
+    const last = lasts.get(row.id);
     // A group's talk is not a customer waiting on an answer.
-    const awaiting = row.messages[0] && !row.chat.endsWith('@g.us') ? !row.messages[0].fromMe : false;
+    const awaiting = last && !row.chat.endsWith('@g.us') ? !last.fromMe : false;
     return {
     id: row.id,
     /** WhatsApp's address for it: a person's, to send a notice to for checking. */
@@ -860,13 +858,13 @@ export async function listChats(ownerId: string, reader: Reader) {
     name: shownName(row.phone, row.name, records),
     unread: row.unread,
     lastMessageAt: row.lastMessageAt,
-    lastText: row.messages[0]?.deletedAt
+    lastText: last?.deletedAt
       ? '🚫'
-      : row.messages[0]?.text || mediaMark(row.messages[0]?.mediaKind, row.messages[0]?.imageId),
+      : last?.text || mediaMark(last?.mediaKind, last?.imageId),
     group: row.chat.endsWith('@g.us'),
     /** The last message was ours, and how far it got: the list shows its ticks. */
-    lastFromMe: Boolean(row.messages[0]?.fromMe),
-    lastAck: row.messages[0]?.fromMe ? (row.messages[0].ack ?? null) : null,
+    lastFromMe: Boolean(last?.fromMe),
+    lastAck: last?.fromMe ? (last.ack ?? null) : null,
     awaiting,
     status: row.status as ChatStatus,
     /** Kept from the staff by the manager, or from those named: told only to who sees the hidden. */
