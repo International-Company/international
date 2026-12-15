@@ -2472,6 +2472,12 @@ ${text}` : text));
                       setInfoOpen(false);
                       requestAnimationFrame(() => box.current?.focus());
                     }}
+                    onSend={async (text, image) => {
+                      if (!thread) throw new Error('No conversation is open');
+                      const next = await api.post<Thread>(`${base}/${thread.id}`, { text, ...(image ? { image } : {}) });
+                      setThread((current) => (current?.id === next.id ? next : current));
+                      void load();
+                    }}
                   />
                   {emojiOpen && (
                     <EmojiSheet

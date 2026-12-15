@@ -126,3 +126,84 @@ export function accountsInfoText(accounts: OfficeAccount[], addresses: OfficeAdd
   else lines.push('', 'أرسل لنا صورة التحويل بعد الإرسال.');
   return lines.join('\n');
 }
+
+/** One WhatsApp message of the accounts: words that name an account, or a number alone. */
+export interface AccountMessage {
+  text: string;
+  /** The number or address itself, with nothing else in its message. */
+  copy: boolean;
+  /** The address whose QR may go with the words that name it. */
+  addressId?: string;
+}
+
+const latinDigits = (text: string) => text.replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+
+/** The check every IBAN carries in its third and fourth characters; a Palestinian one is 29 long. */
+function isIban(value: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(value) || (value.startsWith('PS') && value.length !== 29)) return false;
+  let rest = 0;
+  for (const char of value.slice(4) + value.slice(0, 4)) {
+    const part = parseInt(char, 36);
+    rest = (rest * (part > 9 ? 100 : 10) + part) % 97;
+  }
+  return rest === 1;
+}
+
+/** The IBAN at the start of these words, however it is spaced; null when none checks out. */
+function ibanIn(words: string): string | null {
+  const groups = words.toUpperCase().trim().split(/ +/);
+  for (let count = groups.length; count > 0; count--) {
+    const value = groups.slice(0, count).join('');
+    if (isIban(value)) return value;
+  }
+  return null;
+}
+
+const IBAN_LIKE = /(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?: *[A-Za-z0-9])+/g;
+const COIN_ADDRESS = /(?<![A-Za-z0-9])(?:0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33})(?![A-Za-z0-9])/g;
+const NUMBER = /(?<![A-Za-z0-9.@_/-])\+?\d(?:[ /-]?\d){4,}(?![/-]?\.?[A-Za-z0-9@_])/g;
+
+/**
+ * The numbers in an account's lines a customer would copy: IBANs, coin
+ * addresses, account and wallet numbers, without the spaces they are written
+ * with. Money follows them, so what is not surely whole is left out: it still
+ * stands in the account's own message, as it was written.
+ */
+export function copyableNumbers(details: string): string[] {
+  const found: string[] = [];
+  const keep = (value: string | null) => {
+    if (value && !found.includes(value)) found.push(value);
+    return ' | ';
+  };
+  for (const line of latinDigits(details).split(/\r?\n/)) {
+    line
+      .replace(COIN_ADDRESS, (match) => keep(match))
+      .replace(IBAN_LIKE, (match) => keep(ibanIn(match)))
+      .replace(NUMBER, (match) => keep(match.replace(/ /g, '')));
+  }
+  return found;
+}
+
+/**
+ * Where the customer pays, as messages one after another. Holding a message on
+ * WhatsApp copies all of it, so each number goes alone, with no marks around
+ * it, right after the message that names it: what is copied is what is pasted.
+ */
+export function accountMessages(accounts: OfficeAccount[], addresses: OfficeAddress[]): AccountMessage[] {
+  const messages: AccountMessage[] = [];
+  for (const account of accounts) {
+    const lines = account.details.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
+    messages.push({ text: [`*${account.title.trim()}*`, ...lines].join('\n'), copy: false });
+    for (const value of copyableNumbers(account.details)) messages.push({ text: value, copy: true });
+  }
+  for (const address of addresses) {
+    // Binance Pay is paid to an ID inside Binance; the others are networks, and the wrong one loses the money.
+    const how = address.network === 'Binance Pay' ? 'من تطبيق Binance إلى هذا الرقم (Pay ID)' : `أرسل على شبكة ${address.network} فقط`;
+    messages.push({ text: `*USDT — ${address.network}*\n${how}`, copy: false, addressId: address.id });
+    messages.push({ text: address.address.trim(), copy: true });
+  }
+  if (messages.length === 0) return [];
+  const copying = messages.some((message) => message.copy) ? 'للنسخ: اضغط مطوّلاً على رسالة الرقم ثم «نسخ».\n' : '';
+  messages[0] = { ...messages[0]!, text: `*حساباتنا للتحويل*\n${copying}بعد التحويل أرسل لنا صورته.\n\n${messages[0]!.text}` };
+  return messages;
+}

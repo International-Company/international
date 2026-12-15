@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Loader2, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 
 /** What went wrong, in the words the server gave, or a plain line. */
@@ -15,7 +15,7 @@ import { BASES, BASE_NAMES, figure, methodServes, quote, quoteText, type Base, t
 import { Flag } from '../../counter/remit-info/flag';
 import { QrCode } from '@/core/qr/qr-code';
 import { encodeQr, QR_QUIET_ZONE } from '@/core/qr/encoder';
-import { accountsInfoText, countryInfoText, usdtInfoText, type OfficeAccount, type OfficeAddress } from '@/modules/whatsapp/customer-info-text';
+import { accountMessages, accountsInfoText, countryInfoText, usdtInfoText, type OfficeAccount, type OfficeAddress } from '@/modules/whatsapp/customer-info-text';
 
 interface Country {
   code: string;
@@ -53,9 +53,21 @@ const WAYS: { key: 'BOTH' | Direction; label: string }[] = [
  * The office's information, put in the reply box in a tap: a country's
  * remittance prices and ways (or what a given amount comes to), the USDT
  * prices, or where to pay. Read fresh from the system each time it opens; the
- * words land in the box to read over, never sent on their own.
+ * words land in the box to read over, never sent on their own. The accounts
+ * alone can also be sent from here, as several messages: one box holds only one.
  */
-export function InfoDialog({ open, onClose, onUse }: { open: boolean; onClose: () => void; onUse: (text: string, image?: string) => void }) {
+export function InfoDialog({
+  open,
+  onClose,
+  onUse,
+  onSend,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onUse: (text: string, image?: string) => void;
+  /** Sends one message to the customer whose conversation is open; throws when it did not go. */
+  onSend: (text: string, image?: string) => Promise<void>;
+}) {
   const toast = useToast();
   const [info, setInfo] = useState<Info | null>(null);
   const [tab, setTab] = useState<Tab>('country');
@@ -98,7 +110,7 @@ export function InfoDialog({ open, onClose, onUse }: { open: boolean; onClose: (
         ) : tab === 'usdt' ? (
           <Preview text={usdtInfoText(info.usdt.map((rate) => ({ ...rate, buyRate: BigInt(rate.buyRate), sellRate: BigInt(rate.sellRate) })))} onUse={onUse} />
         ) : (
-          <AccountsTab info={info} onChanged={(accounts) => setInfo({ ...info, accounts })} onUse={onUse} />
+          <AccountsTab info={info} onChanged={(accounts) => setInfo({ ...info, accounts })} onUse={onUse} onSend={onSend} onDone={onClose} />
         )}
       </div>
     </Dialog>
@@ -269,12 +281,28 @@ function CountryTab({ countries, onUse }: { countries: Country[]; onUse: (text: 
   );
 }
 
-function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accounts: OfficeAccount[]) => void; onUse: (text: string, image?: string) => void }) {
+function AccountsTab({
+  info,
+  onChanged,
+  onUse,
+  onSend,
+  onDone,
+}: {
+  info: Info;
+  onChanged: (accounts: OfficeAccount[]) => void;
+  onUse: (text: string, image?: string) => void;
+  onSend: (text: string, image?: string) => Promise<void>;
+  onDone: () => void;
+}) {
   const toast = useToast();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(info.accounts.map((entry) => entry.id)));
   const [editing, setEditing] = useState(false);
   // One picture goes with a WhatsApp message, so one address's code at most.
   const [qrFor, setQrFor] = useState<string | null>(null);
+
+  // How many of the messages have gone: after a failure the rest go on from there, none twice.
+  const [gone, setGone] = useState(0);
+  const [sending, setSending] = useState(false);
 
   const toggle = (id: string) =>
     setChosen((current) => {
@@ -287,6 +315,27 @@ function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accou
   const addresses = info.addresses.filter((entry) => chosen.has(entry.id));
   // An address taken off the list takes its code with it.
   const qrAddress = addresses.find((entry) => entry.id === qrFor) ?? null;
+  const messages = accountMessages(accounts, addresses);
+  const started = sending || gone > 0;
+
+  const sendAll = async () => {
+    if (sending) return;
+    setSending(true);
+    let done = gone;
+    try {
+      for (; done < messages.length; done++) {
+        const message = messages[done]!;
+        const withQr = qrAddress && message.addressId === qrAddress.id;
+        await onSend(message.text, withQr ? qrJpeg(qrAddress.address) : undefined);
+        setGone(done + 1);
+      }
+      onDone();
+    } catch (cause) {
+      toast.error(done > 0 ? `أُرسل ${done} من ${messages.length}، والباقي لم يُرسل` : 'لم تُرسل الرسائل', why(cause));
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (editing) {
     return (
@@ -311,6 +360,8 @@ function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accou
   const nothing = info.accounts.length === 0 && info.addresses.length === 0;
   return (
     <div className="space-y-3">
+      {/* Once some have gone the choice stands, so the rest are the rest of the same. */}
+      <fieldset disabled={started} className={cn('min-w-0 space-y-3', started && 'opacity-60')}>
       {nothing ? (
         <p className="rounded-2xl bg-surface-sunken px-3 py-6 text-center text-sm text-content-tertiary">لم تُضف حسابات بعد.</p>
       ) : (
@@ -355,13 +406,47 @@ function AccountsTab({ info, onChanged, onUse }: { info: Info; onChanged: (accou
           </div>
         </div>
       )}
-      {!nothing && (
-        <Preview
-          text={accountsInfoText(accounts, addresses)}
-          picture={qrAddress ? <QrCode value={qrAddress.address} size={168} title={qrAddress.address} className="rounded-lg" /> : undefined}
-          onUse={(text) => onUse(text, qrAddress ? qrJpeg(qrAddress.address) : undefined)}
-          disabled={accounts.length + addresses.length === 0}
-        />
+      </fieldset>
+      {messages.length > 0 && (
+        <>
+          <p className="text-xs text-content-secondary">كل رقم في رسالة وحده، فينسخه العميل بضغطة مطوّلة دون أي كلام معه.</p>
+          <div className="max-h-[38vh] space-y-1.5 overflow-y-auto rounded-2xl bg-surface-sunken p-3">
+            {messages.map((message, index) => (
+              <div
+                key={index}
+                className={cn(
+                  'w-fit max-w-full whitespace-pre-wrap break-words rounded-xl bg-[#e7fbe0] px-3 py-2 text-sm leading-relaxed text-[#111b21] ring-1 ring-black/5 dark:bg-[#144d37] dark:text-[#e9edef]',
+                  index < gone && 'opacity-50',
+                )}
+              >
+                {qrAddress && message.addressId === qrAddress.id && (
+                  <span className="mb-2 flex justify-center rounded-lg bg-white p-2">
+                    <QrCode value={qrAddress.address} size={132} title={qrAddress.address} />
+                  </span>
+                )}
+                {message.copy ? (
+                  <span dir="ltr" className="block break-all font-semibold">
+                    {message.text}
+                  </span>
+                ) : (
+                  <WhatsAppText text={message.text} />
+                )}
+              </div>
+            ))}
+          </div>
+          <Button variant="primary" className="w-full" icon={<Send />} loading={sending} onClick={() => void sendAll()}>
+            {sending ? `جارٍ الإرسال ${gone + 1} من ${messages.length}` : gone > 0 ? `إرسال الباقي (${messages.length - gone})` : `إرسال للعميل الآن (${messages.length} رسائل)`}
+          </Button>
+          {!started && (
+            <button
+              type="button"
+              onClick={() => onUse(accountsInfoText(accounts, addresses), qrAddress ? qrJpeg(qrAddress.address) : undefined)}
+              className="w-full py-1 text-center text-xs font-semibold text-primary-text hover:underline"
+            >
+              ضعها في رسالة واحدة بدلاً من ذلك
+            </button>
+          )}
+        </>
       )}
     </div>
   );
