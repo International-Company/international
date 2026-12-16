@@ -4,6 +4,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -785,6 +786,18 @@ function Conversations({
     };
   }, [load]);
 
+  // On a phone the open conversation replaces the list: back from it, the list is where it was left.
+  const listAt = useRef(0);
+  useLayoutEffect(() => {
+    if (selected || !window.matchMedia('(max-width: 767px)').matches) return;
+    window.scrollTo(0, listAt.current);
+    const keep = () => {
+      listAt.current = window.scrollY;
+    };
+    window.addEventListener('scroll', keep, { passive: true });
+    return () => window.removeEventListener('scroll', keep);
+  }, [selected]);
+
   useEffect(() => {
     openNow.current = selected;
     if (!selected) return;
@@ -1561,7 +1574,8 @@ function Conversations({
               ))}
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {/* On a phone the page itself scrolls: a scroll box as tall as its list would hold the finger and move nothing. */}
+          <div className="min-h-0 flex-1 md:overflow-y-auto md:overscroll-contain">
             {listView === 'notices' ? (
               noticeRows.length === 0 ? (
                 <p className="px-4 py-10 text-center text-sm text-content-tertiary">{t('inbox.notice.none')}</p>
