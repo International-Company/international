@@ -222,7 +222,8 @@ const SENT_DEAL = {
 };
 
 /** The transfers of these days; or the ones a search finds in them, or in every day when none are given. */
-export async function bankLog(input: { days: { from: Date; to: Date } | null; q?: string | null }) {
+export async function bankLog(input: { days: { from: Date; to: Date } | null; q?: string | null; take?: number }) {
+  const limit = input.take ?? LIMIT;
   const where = await scope();
   const sentWhen = input.days ? { gte: input.days.from, lt: input.days.to } : { not: null };
   const hits = input.q?.trim() ? await found(readLogQuery(input.q), where, sentWhen) : null;
@@ -231,7 +232,7 @@ export async function bankLog(input: { days: { from: Date; to: Date } | null; q?
     prisma.transaction.findMany({
       where: { ...SENT_DEAL, transferConfirmedAt: sentWhen, AND: [where.deal, hits?.deal ?? {}] },
       orderBy: { transferConfirmedAt: 'desc' },
-      take: LIMIT + 1,
+      take: limit + 1,
       select: {
         ...DEAL_ACCOUNT_SELECT,
         id: true,
@@ -250,7 +251,7 @@ export async function bankLog(input: { days: { from: Date; to: Date } | null; q?
     prisma.bankRequest.findMany({
       where: { ...where.request, status: 'SENT', sentAt: sentWhen, ...hits?.request },
       orderBy: { sentAt: 'desc' },
-      take: LIMIT + 1,
+      take: limit + 1,
       select: {
         id: true,
         name: true,
@@ -266,7 +267,7 @@ export async function bankLog(input: { days: { from: Date; to: Date } | null; q?
     prisma.tiktokWithdrawal.findMany({
       where: { ...where.tiktok, deletedAt: null, sentAt: sentWhen, ...hits?.tiktok },
       orderBy: { sentAt: 'desc' },
-      take: LIMIT + 1,
+      take: limit + 1,
       select: {
         id: true,
         beneficiaryName: true,
@@ -330,7 +331,7 @@ export async function bankLog(input: { days: { from: Date; to: Date } | null; q?
       })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  const shown = all.slice(0, LIMIT);
+  const shown = all.slice(0, limit);
   const others = shown.filter((row) => row.kind !== 'deal');
   const [receipts, paid] = await Promise.all([
     others.length
@@ -343,7 +344,7 @@ export async function bankLog(input: { days: { from: Date; to: Date } | null; q?
     paidSoFar(shown.map((row) => ({ kind: row.kind, id: row.id, currency: row.currency }))),
   ]);
   return {
-    more: all.length > LIMIT,
+    more: all.length > limit,
     items: shown.map(({ files, at, amount, ...row }) => {
       const sum = paid.get(`${row.kind}:${row.id}`) ?? 0n;
       // Closed with less sent than asked, as its receipts read: said so, or the customer is told wrong.

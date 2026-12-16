@@ -12,18 +12,20 @@ const querySchema = z.object({
   /** Looked for in every day, unless it is asked for within those days alone. */
   q: z.string().trim().max(80).optional(),
   within: z.literal('1').optional(),
+  /** Only so many, the newest: what the search box shows while typing. */
+  take: z.coerce.number().int().min(1).max(50).optional(),
 });
 
 /** The transfers carried out, for the inquiries desk. Read only. */
 export const GET = route<unknown, z.infer<typeof querySchema>>({
   permissions: [BANK_LOG],
   querySchema,
-  rateLimit: { key: 'bank-log', limit: 120, windowSeconds: 60 },
+  rateLimit: { key: 'bank-log', limit: 240, windowSeconds: 60 },
   handler: async ({ query }) => {
     const last = query.to ?? query.from ?? today();
     const first = query.from ?? last;
     const [a, b] = first <= last ? [first, last] : [last, first];
     const days = query.q && !query.within ? null : { from: dayRange(a).from, to: dayRange(b).to };
-    return bankLog({ days, q: query.q ?? null });
+    return bankLog({ days, q: query.q ?? null, take: query.take });
   },
 });
