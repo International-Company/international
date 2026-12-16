@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { parseMoney } from '@/core/money/money';
-import { publishRate, rateBoard, rateHistory, retireRate } from '@/modules/exchange/rates.service';
+import { publishRate, publishRates, rateBoard, rateHistory, retireRate } from '@/modules/exchange/rates.service';
 
 const rate = z
   .string()
@@ -54,6 +54,23 @@ export const POST = route<z.infer<typeof publishSchema>>({
   permissions: ['exchange.rate.manage'],
   bodySchema: publishSchema,
   handler: async ({ body, actor }) => publishRate(body, actor),
+});
+
+const batchSchema = z.object({
+  rates: z
+    .array(publishSchema.omit({ note: true }).extend({ seen: z.string().max(40).nullable() }))
+    .min(1)
+    .max(40),
+  note: z.string().max(500).optional(),
+  /** Said twice: prices far from the ones they replace are meant. */
+  sure: z.boolean().default(false),
+});
+
+/** Several prices published together, all or none. */
+export const PUT = route<z.infer<typeof batchSchema>>({
+  permissions: ['exchange.rate.manage'],
+  bodySchema: batchSchema,
+  handler: async ({ body, actor }) => publishRates(body, actor),
 });
 
 const retireSchema = z.object({ id: z.string().min(1) });

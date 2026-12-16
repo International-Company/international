@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { requirePagePermission } from '@/modules/auth/context';
 import { getTranslator } from '@/i18n/server';
 import { prisma } from '@/core/db/prisma';
-import { rateBoard, rateHistory, getActiveRate } from '@/modules/exchange/rates.service';
+import { rateBoard, rateHistory, getActiveRate, type RateChannel } from '@/modules/exchange/rates.service';
 import { enabledPairs, MACHINE_CURRENCIES } from '@/modules/exchange/machine.service';
 import { counterAddresses } from '@/modules/usdt/counter.service';
 import { toJsonSafe } from '@/core/http/json';
@@ -91,13 +91,20 @@ export default async function RatesPage() {
     ),
   );
 
+  // Who put up each live price, and what they noted.
+  const authors = await prisma.exchangeRate.findMany({
+    where: { id: { in: board.map((row) => row.id) } },
+    select: { id: true, createdBy: { select: { fullNameEn: true, fullNameAr: true } } },
+  });
+  const authorOf = new Map(authors.map((row) => [row.id, row.createdBy]));
+
   return (
     <div className="space-y-4">
       <PageHeader title={t('rates.title')} description={t('rates.subtitle')} />
 
       <RatesView
-        board={toJsonSafe(board)}
-        history={toJsonSafe(history)}
+        board={toJsonSafe(board.map((row) => ({ ...row, createdBy: authorOf.get(row.id) ?? null })))}
+        history={toJsonSafe(history.map((row) => ({ ...row, channel: row.channel as RateChannel })))}
         currencies={currencies}
         coverage={toJsonSafe(served)}
         canManage={session.user.permissions.includes('exchange.rate.manage')}

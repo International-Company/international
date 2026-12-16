@@ -1,5 +1,6 @@
 import 'server-only';
 import { HOME_CURRENCY } from '@/lib/home-currency';
+import { isFar } from '@/lib/rate-draft';
 import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { convert, divideRounded, invertRate, MONEY_FACTOR } from '@/core/money/money';
@@ -226,6 +227,39 @@ export async function publishRate(
 
     return toActiveRate(created);
   }, db);
+}
+
+/**
+ * Several prices published together: all of them, or none.
+ *
+ * Each says which price it was written over. One changed meanwhile by someone
+ * else is refused rather than replaced unseen; and a price far from the one it
+ * replaces — 36.5 for 3.65 — is refused until it is said to be meant.
+ */
+export async function publishRates(
+  input: { rates: (RateInput & { seen: string | null })[]; note?: string; sure?: boolean },
+  actor: { id: string; name: string; ip?: string | null; sessionId?: string },
+): Promise<ActiveRate[]> {
+  const lines = input.rates.map((rate) => `${rate.baseCode}/${rate.quoteCode}:${rate.channel ?? 'CASH'}`);
+  const pairs = input.rates.map((rate) => `${[rate.baseCode, rate.quoteCode].sort().join('/')}:${rate.channel ?? 'CASH'}`);
+  if (new Set(pairs).size !== pairs.length) {
+    throw errors.precondition(`The same pair twice: ${lines.join(', ')}`, 'errors.conflict');
+  }
+  return withTransaction(async (tx) => {
+    const published: ActiveRate[] = [];
+    for (const { seen, ...rate } of input.rates) {
+      const pair = `${rate.baseCode}/${rate.quoteCode}`;
+      const live = await getActiveRate(rate.baseCode, rate.quoteCode, rate.channel, tx);
+      if ((live?.id ?? null) !== seen) {
+        throw errors.conflict(`${pair} was changed by someone else`, 'errors.rateMoved', { pair });
+      }
+      if (live && !input.sure && (isFar(live.buyRate, rate.buyRate) || isFar(live.sellRate, rate.sellRate))) {
+        throw errors.precondition(`${pair} is far from its last price`, 'errors.rateFar', { pair });
+      }
+      published.push(await publishRate({ ...rate, note: input.note }, actor, tx));
+    }
+    return published;
+  });
 }
 
 /**
