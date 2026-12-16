@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { PhotoLinks } from './photo-links';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-    ChevronsLeft,
+  ChevronDown,
+  ChevronsLeft,
   ChevronsRight,
   Keyboard,
   Languages,
@@ -77,6 +78,19 @@ export function AppShell({
   const [helpOpen, setHelpOpen] = useState(false);
 
   const sections = visibleNavigation(user.permissions);
+  /** The groups this person folded away, on this device. */
+  const [folded, setFolded] = useState<string[]>([]);
+  // A handful of pages is read at a glance: headings over them would only be in the way.
+  const grouped = sections.reduce((sum, section) => sum + section.items.length, 0) > 6;
+  const fold = (id: string) => {
+    const next = folded.includes(id) ? folded.filter((entry) => entry !== id) : [...folded, id];
+    setFolded(next);
+    try {
+      localStorage.setItem('ifms.sidebarFolded', JSON.stringify(next));
+    } catch {
+      // Not remembered: this visit still keeps it.
+    }
+  };
   // Customers waiting on WhatsApp, beside the inbox on every page.
   const { toast } = useToast();
   const unread = useInboxUnread(user.permissions.includes('customers.whatsapp'), (late) =>
@@ -96,6 +110,12 @@ export function AppShell({
   useEffect(() => {
     setCollapsed(localStorage.getItem('ifms.sidebar') === 'collapsed');
     setTucked(localStorage.getItem('ifms.sidebarTucked') === '1');
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem('ifms.sidebarFolded') ?? '[]');
+      if (Array.isArray(kept)) setFolded(kept.filter((id): id is string => typeof id === 'string'));
+    } catch {
+      // Unreadable: every group is open.
+    }
   }, []);
 
   const tuck = useCallback((next: boolean) => {
@@ -250,29 +270,48 @@ export function AppShell({
         */}
         <DayChip collapsed={collapsed} />
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3" aria-label={t('nav.operations')}>
-          {sections.map((section) => (
-            <div key={section.id}>
-              {!collapsed && (
-                <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-content-tertiary">
-                  {t(section.labelKey)}
-                </p>
-              )}
-              <ul className="space-y-0.5">
-                {section.items.map((item) => (
-                  <li key={item.href}>
-                    <NavLink
-                      item={item}
-                      active={isActiveRoute(pathname, item)}
-                      collapsed={collapsed}
-                      label={t(item.labelKey)}
-                      count={item.href === '/manage/inbox' ? unread : 0}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+        <nav
+          className={cn('flex-1 overflow-y-auto overscroll-contain px-2 py-3', grouped && !collapsed ? 'space-y-3' : 'space-y-0.5')}
+          aria-label={t('nav.operations')}
+        >
+          {sections.map((section, index) => {
+            const heading = grouped && !collapsed;
+            const closed = heading && folded.includes(section.id);
+            // Folded, a group still shows the page being looked at.
+            const items = closed ? section.items.filter((item) => isActiveRoute(pathname, item)) : section.items;
+            const waiting = closed && items.length === 0 && section.items.some((item) => item.href === '/manage/inbox') ? unread : 0;
+            return (
+              <div key={section.id} className={cn(collapsed && grouped && index > 0 && 'mt-2 border-t border-border-subtle pt-2')}>
+                {heading && (
+                  <button
+                    type="button"
+                    onClick={() => fold(section.id)}
+                    aria-expanded={!closed}
+                    className="group flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-start text-xs font-semibold text-content-tertiary transition-colors hover:text-content max-lg:min-h-10"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{t(section.labelKey)}</span>
+                    {waiting > 0 && <span className="size-2 shrink-0 rounded-full bg-success" />}
+                    <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', closed && 'ltr:-rotate-90 rtl:rotate-90')} />
+                  </button>
+                )}
+                {items.length > 0 && (
+                  <ul className="space-y-0.5">
+                    {items.map((item) => (
+                      <li key={item.href}>
+                        <NavLink
+                          item={item}
+                          active={isActiveRoute(pathname, item)}
+                          collapsed={collapsed}
+                          label={t(item.labelKey)}
+                          count={item.href === '/manage/inbox' ? unread : 0}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="border-t border-border-base p-2">
@@ -532,15 +571,15 @@ function NavLink({
       title={collapsed ? label : undefined}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex items-center gap-2.5 rounded-[var(--radius-control)] px-2 py-1.5 text-sm transition-colors',
+        'relative flex min-h-9 items-center gap-3 rounded-[var(--radius-control)] px-2.5 text-sm transition-colors max-lg:min-h-11',
         active
-          ? 'bg-primary-subtle font-medium text-primary-text'
+          ? 'bg-primary-subtle font-semibold text-primary-text before:absolute before:inset-y-2 before:start-0 before:w-[3px] before:rounded-full before:bg-primary'
           : 'text-content-secondary hover:bg-surface-hover hover:text-content',
         collapsed && 'justify-center px-0',
       )}
     >
       <span className="relative shrink-0">
-        <Icon className="size-4" />
+        <Icon className="size-[18px]" />
         {collapsed && count > 0 && (
           <span className="absolute -end-1.5 -top-1.5 size-2.5 rounded-full bg-success ring-2 ring-surface" />
         )}

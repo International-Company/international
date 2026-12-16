@@ -59,7 +59,25 @@ export type IconName =
   | 'activity'
   | 'audit'
   | 'staff'
-  | 'settings';
+  | 'settings'
+  | 'menus'
+  | 'routes'
+  | 'countries'
+  | 'count'
+  | 'review'
+  | 'phoneWallet'
+  | 'dailyCount'
+  | 'deposits'
+  | 'release'
+  | 'fund'
+  | 'exception'
+  | 'broker'
+  | 'rating'
+  | 'desk'
+  | 'difference'
+  | 'report'
+  | 'access'
+  | 'reverse';
 
 /** Whether the supervisor hid the page at this address from this person. */
 export function hiddenFor(pathname: string, permissions: string[]): boolean {
@@ -71,7 +89,7 @@ export function hiddenFor(pathname: string, permissions: string[]): boolean {
 }
 
 export const NAVIGATION: NavSection[] = [
-  // --- The counter ---------------------------------------------------------
+  // --- The tools used with a customer at the window ---
   {
     id: 'counter',
     labelKey: 'nav.counter',
@@ -85,12 +103,57 @@ export const NAVIGATION: NavSection[] = [
         hiddenWith: ['exchange.remittance.use'],
       },
       {
-        // The menus the tellers see: the supervisor hides some, and the manager.
-        href: '/counter/menus',
-        labelKey: 'nav.tellerMenus',
-        icon: 'staff',
-        permissions: ['treasury.supervise', 'settings.manage'],
+        href: '/counter/machine',
+        labelKey: 'nav.machine',
+        icon: 'machine',
+        permissions: ['exchange.machine.use'],
+        shortcut: 'g m',
       },
+      {
+        // One counter, two directions. Whoever holds either permission belongs
+        // here; the screen offers each of them only the side they hold.
+        href: '/counter/usdt',
+        labelKey: 'nav.usdtCounter',
+        icon: 'counter',
+        permissions: ['usdt.counter.use', 'usdt.withdrawal.use'],
+        shortcut: 'g u',
+      },
+      {
+        href: '/counter/remittance',
+        labelKey: 'nav.remittance',
+        icon: 'transfer',
+        permissions: ['exchange.remittance.use'],
+        shortcut: 'g h',
+      },
+      {
+        href: '/counter/tiktok',
+        labelKey: 'nav.tiktok',
+        icon: 'tiktok',
+        permissions: ['exchange.remittance.use'],
+      },
+      {
+        // The teller's own wallet: the transfers handed to it, and its count.
+        href: '/counter/my-wallet',
+        labelKey: 'nav.myWallet',
+        icon: 'phoneWallet',
+        permissions: ['ewallet.use'],
+        hiddenWith: ['treasury.handover.manage'],
+      },
+      {
+        href: '/treasury/handovers',
+        labelKey: 'nav.handovers',
+        icon: 'fund',
+        permissions: ['treasury.handover.manage', 'treasury.handover.receive'],
+        shortcut: 'g s',
+      },
+    ],
+  },
+
+  // --- Customers on WhatsApp, and their remittances ---
+  {
+    id: 'clients',
+    labelKey: 'nav.clients',
+    items: [
       {
         // Customers on the private number, answered from the counter or the office.
         href: '/manage/inbox',
@@ -98,6 +161,37 @@ export const NAVIGATION: NavSection[] = [
         icon: 'inbox',
         permissions: ['customers.whatsapp'],
       },
+      {
+        // The remittances taken from WhatsApp, each followed from notice to money paid.
+        href: '/manage/remittance-board',
+        labelKey: 'nav.remittanceBoard',
+        icon: 'track',
+        permissions: ['customers.whatsapp'],
+        notForInquiry: true,
+      },
+      {
+        // Each country linked to its agent's group: the remittance goes there with a tap.
+        href: '/manage/remittance-routes',
+        labelKey: 'nav.remittanceRoutes',
+        icon: 'routes',
+        permissions: ['customers.whatsapp.monitor'],
+      },
+      {
+        // Each country's rates, ways of sending and receiving, and a calculator at the office's prices.
+        href: '/counter/remit-info',
+        labelKey: 'nav.remitInfo',
+        icon: 'countries',
+        permissions: ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk'],
+        matchPrefix: true,
+      },
+    ],
+  },
+
+  // --- The bank, and the wallets money is sent from ---
+  {
+    id: 'bankDesk',
+    labelKey: 'nav.bankDesk',
+    items: [
       {
         // The bank desk: whoever the settings name, and the manager.
         href: '/bank',
@@ -113,147 +207,17 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['inquiry.bankLog'],
         hiddenWith: ['bank.execute', 'exchange.transfer.confirm'],
       },
-
-      {
-        // The remittances taken from WhatsApp, each followed from notice to money paid.
-        href: '/manage/remittance-board',
-        labelKey: 'nav.remittanceBoard',
-        icon: 'track',
-        permissions: ['customers.whatsapp'],
-        notForInquiry: true,
-      },
-      {
-        // Each country linked to its agent's group: the remittance goes there with a tap.
-        href: '/manage/remittance-routes',
-        labelKey: 'nav.remittanceRoutes',
-        icon: 'inbox',
-        permissions: ['customers.whatsapp.monitor'],
-      },
-      {
-        href: '/counter/remittance',
-        labelKey: 'nav.remittance',
-        icon: 'transfer',
-        permissions: ['exchange.remittance.use'],
-        shortcut: 'g h',
-      },
-      {
-        // Each country's rates, ways of sending and receiving, and a calculator at the office's prices.
-        href: '/counter/remit-info',
-        labelKey: 'nav.remitInfo',
-        icon: 'rates',
-        permissions: ['exchange.remittance.use', 'exchange.rate.view', 'exchange.rate.manage', 'inquiry.desk'],
-        matchPrefix: true,
-      },
-      {
-        href: '/treasury/handovers',
-        labelKey: 'nav.handovers',
-        icon: 'handover',
-        permissions: ['treasury.handover.manage', 'treasury.handover.receive'],
-        shortcut: 'g s',
-      },
-      {
-        // The count without a float: each teller against what they traded.
-        href: '/treasury/counts',
-        labelKey: 'nav.tillCounts',
-        icon: 'ledger',
-        permissions: ['treasury.handover.manage'],
-      },
-      {
-        // Internal audit: the daily review, blind counts, each teller's record.
-        href: '/treasury/audit',
-        labelKey: 'nav.internalAudit',
-        icon: 'audit',
-        permissions: ['treasury.supervise', 'treasury.handover.manage'],
-      },
-      {
-        // A teller's notes from the review, to answer.
-        href: '/counter/my-reviews',
-        labelKey: 'nav.myReviews',
-        icon: 'audit',
-        permissions: ['exchange.machine.use', 'exchange.transaction.create'],
-        hiddenWith: ['treasury.supervise', 'treasury.handover.manage'],
-      },
       {
         // Each teller's Jawwal Pay wallet: topped up, handed transfers, counted.
         href: '/treasury/ewallets',
         labelKey: 'nav.ewallets',
-        icon: 'wallet',
+        icon: 'phoneWallet',
         permissions: ['treasury.handover.manage'],
-      },
-      {
-        // The teller's own wallet: the transfers handed to it, and its count.
-        href: '/counter/my-wallet',
-        labelKey: 'nav.myWallet',
-        icon: 'wallet',
-        permissions: ['ewallet.use'],
-        hiddenWith: ['treasury.handover.manage'],
-      },
-      {
-        // One counter, two directions. Whoever holds either permission belongs
-        // here; the screen offers each of them only the side they hold.
-        href: '/counter/usdt',
-        labelKey: 'nav.usdtCounter',
-        icon: 'counter',
-        permissions: ['usdt.counter.use', 'usdt.withdrawal.use'],
-        shortcut: 'g u',
-      },
-      {
-        href: '/counter/machine',
-        labelKey: 'nav.machine',
-        icon: 'machine',
-        permissions: ['exchange.machine.use'],
-        shortcut: 'g m',
-      },
-      {
-        // The machine's days, each its own account, opening to its exchanges.
-        href: '/counter/days',
-        labelKey: 'nav.workDays',
-        icon: 'day',
-        permissions: ['exchange.machine.use'],
-      },
-      {
-        // His day sorted by kind — USDT in, USDT out, bought, sold — for
-        // counting at the end of it. Always his own.
-        href: '/counter/daily-count',
-        labelKey: 'nav.dailyCount',
-        icon: 'ledger',
-        permissions: ['exchange.machine.use', 'usdt.counter.use', 'usdt.withdrawal.use'],
-      },
-      {
-        // A teller's own counts, once taken. Whoever counts sees them all on
-        // the till-count screen instead.
-        href: '/counter/my-counts',
-        labelKey: 'nav.myCounts',
-        icon: 'ledger',
-        permissions: ['exchange.machine.use', 'exchange.transaction.create'],
-        hiddenWith: ['treasury.handover.manage'],
-      },
-      {
-        href: '/counter/tiktok',
-        labelKey: 'nav.tiktok',
-        icon: 'tiktok',
-        permissions: ['exchange.remittance.use'],
-      },
-      {
-        // Each deal of his own, opened to put a name, number or wallet right.
-        // The same list a manager has, which shows a teller only his own.
-        href: '/manage/transactions',
-        labelKey: 'nav.deals',
-        icon: 'transactions',
-        permissions: ['exchange.transaction.view'],
-      },
-      {
-        // His own work, beside the tools that did it. Anyone who may see a
-        // transaction may see his own, so nothing new is granted for this.
-        href: '/counter/report',
-        labelKey: 'nav.myReport',
-        icon: 'activity',
-        permissions: ['exchange.transaction.view'],
       },
     ],
   },
 
-  // --- What the USDT window needs from the manager -------------------------
+  // --- What the USDT window needs from the manager ---
   {
     id: 'manageUsdt',
     labelKey: 'nav.manageUsdt',
@@ -268,19 +232,19 @@ export const NAVIGATION: NavSection[] = [
       {
         href: '/manage/binance-deposits',
         labelKey: 'nav.binanceDeposits',
-        icon: 'wallet',
+        icon: 'deposits',
         permissions: ['usdt.transaction.view'],
       },
       {
         href: '/manage/withdrawals',
         labelKey: 'nav.releases',
-        icon: 'transfer',
+        icon: 'release',
         permissions: ['usdt.withdrawal.approve'],
       },
     ],
   },
 
-  // --- What the machine needs from the manager -----------------------------
+  // --- Prices, and the drawers behind the machine ---
   {
     id: 'manageMachine',
     labelKey: 'nav.manageMachine',
@@ -292,17 +256,17 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['exchange.rate.view'],
       },
       {
-        href: '/manage/exceptions',
-        labelKey: 'nav.exceptions',
-        icon: 'rates',
-        permissions: ['exchange.priceException.approve'],
-      },
-      {
         href: '/manage/rates',
         labelKey: 'nav.rates',
         icon: 'rates',
         permissions: ['exchange.rate.view'],
         shortcut: 'g r',
+      },
+      {
+        href: '/manage/exceptions',
+        labelKey: 'nav.exceptions',
+        icon: 'exception',
+        permissions: ['exchange.priceException.approve'],
       },
       {
         href: '/manage/drawers',
@@ -313,7 +277,7 @@ export const NAVIGATION: NavSection[] = [
       {
         href: '/manage/transfers',
         labelKey: 'nav.transfers',
-        icon: 'drawers',
+        icon: 'handover',
         // Not `drawer.view`: a delegate who may move money between two named
         // drawers is given this and nothing else, so the rest of the manager's
         // sidebar stays out of his way.
@@ -322,56 +286,104 @@ export const NAVIGATION: NavSection[] = [
       {
         href: '/manage/broker',
         labelKey: 'nav.broker',
-        icon: 'drawers',
+        icon: 'broker',
         permissions: ['exchange.drawer.view'],
       },
     ],
   },
 
-  // --- Watching the counter ------------------------------------------------
+  // --- Looking after the tellers ---
+  {
+    id: 'tellers',
+    labelKey: 'nav.tellerDesk',
+    items: [
+      {
+        // The count without a float: each teller against what they traded.
+        href: '/treasury/counts',
+        labelKey: 'nav.tillCounts',
+        icon: 'count',
+        permissions: ['treasury.handover.manage'],
+      },
+      {
+        // Internal audit: the daily review, blind counts, each teller's record.
+        href: '/treasury/audit',
+        labelKey: 'nav.internalAudit',
+        icon: 'review',
+        permissions: ['treasury.supervise', 'treasury.handover.manage'],
+      },
+      {
+        // The menus the tellers see: the supervisor hides some, and the manager.
+        href: '/counter/menus',
+        labelKey: 'nav.tellerMenus',
+        icon: 'menus',
+        permissions: ['treasury.supervise', 'settings.manage'],
+      },
+    ],
+  },
+
+  // --- A person's own days, counts and deals ---
+  {
+    id: 'mine',
+    labelKey: 'nav.mine',
+    items: [
+      {
+        // His day sorted by kind — USDT in, USDT out, bought, sold — for
+        // counting at the end of it. Always his own.
+        href: '/counter/daily-count',
+        labelKey: 'nav.dailyCount',
+        icon: 'dailyCount',
+        permissions: ['exchange.machine.use', 'usdt.counter.use', 'usdt.withdrawal.use'],
+      },
+      {
+        // The machine's days, each its own account, opening to its exchanges.
+        href: '/counter/days',
+        labelKey: 'nav.workDays',
+        icon: 'day',
+        permissions: ['exchange.machine.use'],
+      },
+      {
+        // A teller's own counts, once taken. Whoever counts sees them all on
+        // the till-count screen instead.
+        href: '/counter/my-counts',
+        labelKey: 'nav.myCounts',
+        icon: 'count',
+        permissions: ['exchange.machine.use', 'exchange.transaction.create'],
+        hiddenWith: ['treasury.handover.manage'],
+      },
+      {
+        // A teller's notes from the review, to answer.
+        href: '/counter/my-reviews',
+        labelKey: 'nav.myReviews',
+        icon: 'review',
+        permissions: ['exchange.machine.use', 'exchange.transaction.create'],
+        hiddenWith: ['treasury.supervise', 'treasury.handover.manage'],
+      },
+      {
+        // Each deal of his own, opened to put a name, number or wallet right.
+        // The same list a manager has, which shows a teller only his own.
+        href: '/manage/transactions',
+        labelKey: 'nav.deals',
+        icon: 'transactions',
+        permissions: ['exchange.transaction.view'],
+        // The same page is in the manager's own group, under its fuller name.
+        hiddenWith: ['exchange.transaction.viewAll'],
+      },
+      {
+        // His own work, beside the tools that did it. Anyone who may see a
+        // transaction may see his own, so nothing new is granted for this.
+        href: '/counter/report',
+        labelKey: 'nav.myReport',
+        icon: 'activity',
+        permissions: ['exchange.transaction.view'],
+      },
+    ],
+  },
+
+  // --- Watching the counter ---
   {
     id: 'oversight',
     labelKey: 'nav.oversight',
     items: [
-      {
-        href: '/manage/ledger',
-        labelKey: 'nav.ledger',
-        icon: 'ledger',
-        permissions: ['ledger.view'],
-        shortcut: 'g l',
-      },
-      {
-        href: '/manage/tellers',
-        labelKey: 'nav.tellers',
-        icon: 'staff',
-        permissions: ['ledger.view'],
-      },
-      {
-        href: '/manage/activity',
-        labelKey: 'nav.activity',
-        icon: 'activity',
-        permissions: ['exchange.transaction.viewAll'],
-      },
-      {
-        // What the inquiries desk answered and did, for who watches the conversations.
-        href: '/manage/inquiry-log',
-        labelKey: 'nav.inquiryLog',
-        icon: 'activity',
-        permissions: ['customers.whatsapp.monitor'],
-        notForInquiry: true,
-      },
-      {
-        href: '/treasury/differences',
-        labelKey: 'nav.differences',
-        icon: 'handover',
-        permissions: ['ledger.view'],
-      },
-      {
-        href: '/manage/day',
-        labelKey: 'nav.day',
-        icon: 'day',
-        permissions: ['exchange.day.view'],
-      },
       {
         href: '/manage/transactions',
         labelKey: 'nav.transactions',
@@ -381,12 +393,51 @@ export const NAVIGATION: NavSection[] = [
         shortcut: 'g t',
       },
       {
+        href: '/manage/day',
+        labelKey: 'nav.day',
+        icon: 'day',
+        permissions: ['exchange.day.view'],
+      },
+      {
+        href: '/manage/ledger',
+        labelKey: 'nav.ledger',
+        icon: 'ledger',
+        permissions: ['ledger.view'],
+        shortcut: 'g l',
+      },
+      {
         href: '/manage/reports',
         labelKey: 'nav.reports',
-        icon: 'ledger',
+        icon: 'report',
         // Every report carries its own; this is the weakest that can open the
         // screen at all, and the screen then shows only what the person holds.
         permissions: ['ledger.view', 'exchange.transaction.viewAll', 'exchange.drawer.view'],
+      },
+      {
+        href: '/manage/activity',
+        labelKey: 'nav.activity',
+        icon: 'activity',
+        permissions: ['exchange.transaction.viewAll'],
+      },
+      {
+        href: '/manage/tellers',
+        labelKey: 'nav.tellers',
+        icon: 'rating',
+        permissions: ['ledger.view'],
+      },
+      {
+        // What the inquiries desk answered and did, for who watches the conversations.
+        href: '/manage/inquiry-log',
+        labelKey: 'nav.inquiryLog',
+        icon: 'desk',
+        permissions: ['customers.whatsapp.monitor'],
+        notForInquiry: true,
+      },
+      {
+        href: '/treasury/differences',
+        labelKey: 'nav.differences',
+        icon: 'difference',
+        permissions: ['ledger.view'],
       },
       {
         href: '/manage/audit',
@@ -394,6 +445,14 @@ export const NAVIGATION: NavSection[] = [
         icon: 'audit',
         permissions: ['audit.view'],
       },
+    ],
+  },
+
+  // --- People and settings ---
+  {
+    id: 'admin',
+    labelKey: 'nav.administration',
+    items: [
       {
         href: '/manage/staff',
         labelKey: 'nav.staff',
@@ -404,7 +463,7 @@ export const NAVIGATION: NavSection[] = [
       {
         href: '/manage/permissions',
         labelKey: 'nav.access',
-        icon: 'staff',
+        icon: 'access',
         permissions: ['users.roles.assign'],
       },
       {
@@ -418,7 +477,7 @@ export const NAVIGATION: NavSection[] = [
         // The group the gold section's balance is counted in, and the words the bot understands there.
         href: '/manage/reverse-group',
         labelKey: 'nav.reverseGroup',
-        icon: 'handover',
+        icon: 'reverse',
         permissions: ['settings.view'],
       },
       {
@@ -429,6 +488,58 @@ export const NAVIGATION: NavSection[] = [
       },
     ],
   },
+];
+
+/**
+ * The page a person lands on is the first of these they may open. Kept apart from
+ * the menu, so putting the menu in another order moves nobody's first page.
+ */
+const LANDING = [
+  '/inquiry',
+  '/counter/menus',
+  '/manage/inbox',
+  '/bank',
+  '/bank-log',
+  '/manage/remittance-board',
+  '/manage/remittance-routes',
+  '/counter/remittance',
+  '/counter/remit-info',
+  '/treasury/handovers',
+  '/treasury/counts',
+  '/treasury/audit',
+  '/counter/my-reviews',
+  '/treasury/ewallets',
+  '/counter/my-wallet',
+  '/counter/usdt',
+  '/counter/machine',
+  '/counter/days',
+  '/counter/daily-count',
+  '/counter/my-counts',
+  '/counter/tiktok',
+  '/manage/transactions',
+  '/counter/report',
+  '/manage/usdt',
+  '/manage/binance-deposits',
+  '/manage/withdrawals',
+  '/manage/machine',
+  '/manage/exceptions',
+  '/manage/rates',
+  '/manage/drawers',
+  '/manage/transfers',
+  '/manage/broker',
+  '/manage/ledger',
+  '/manage/tellers',
+  '/manage/activity',
+  '/manage/inquiry-log',
+  '/treasury/differences',
+  '/manage/day',
+  '/manage/reports',
+  '/manage/audit',
+  '/manage/staff',
+  '/manage/permissions',
+  '/manage/private-bot',
+  '/manage/reverse-group',
+  '/manage/settings',
 ];
 
 /**
@@ -464,10 +575,11 @@ export function visibleNavigation(permissions: string[]): NavSection[] {
  * be bounced out of.
  */
 export function landingFor(permissions: string[]): string {
-  const first = visibleNavigation(permissions)[0]?.items[0];
+  const open = new Set(visibleNavigation(permissions).flatMap((section) => section.items.map((item) => item.href)));
+  const first = LANDING.find((href) => open.has(href));
   // Everyone can reach their own profile, so it is a landing place that exists
   // even for an account whose role has been emptied.
-  return first?.href ?? '/profile';
+  return first ?? '/profile';
 }
 
 export function isActiveRoute(pathname: string, item: NavItem): boolean {
