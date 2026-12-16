@@ -7,6 +7,7 @@ import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import {
   DEFAULT_WORDS,
+  readGroupTransfers,
   readReverseWord,
   reverseMoney,
   WORD_KINDS,
@@ -14,7 +15,6 @@ import {
   type ReverseWords,
   type WordKind,
 } from '@/modules/bank/reverse-words';
-import { readTransferRequests } from '@/modules/bank/transfer-request';
 import { Input, Textarea } from '@/ui/form';
 import { useToast } from '@/ui/overlay';
 import { Button, Card, CardBody, CardHeader } from '@/ui/primitives';
@@ -39,7 +39,7 @@ const ABOUT: Record<WordKind, { title: string; hint: string; example: string }> 
 function meaningOf(text: string, words: ReverseWords, channels: string[]): { ok: boolean; line: string } | null {
   if (!text.trim()) return null;
   // Read in the bot's own order: a transfer asked for comes before any word.
-  const transfers = readTransferRequests(text, channels);
+  const transfers = readGroupTransfers(text, channels);
   if (transfers.length > 0) {
     return { ok: true, line: `حركة للتنفيذ: ${transfers.map((entry) => reverseMoney(entry.amount, entry.currency)).join(' + ')}. تُخصم عند تنفيذها.` };
   }

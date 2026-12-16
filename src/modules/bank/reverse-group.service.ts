@@ -19,8 +19,7 @@ import {
 } from '@/modules/whatsapp/whatsapp.service';
 import { markOf } from './group-marks';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
-import { parseWords, readReverseWord, reverseAnswer, reverseBalance, type ReverseWords } from './reverse-words';
-import { readTransferRequests } from './transfer-request';
+import { parseWords, readGroupTransfers, readReverseWord, reverseAnswer, reverseBalance, type ReverseWords } from './reverse-words';
 
 const log = createLogger('bank:reverse-group');
 
@@ -110,7 +109,7 @@ async function keep(row: {
 
 /** The transfers a message asks for, kept to be taken off when they are carried out. */
 async function keepTransfers(deps: ReverseDeps, at: At, text: string): Promise<boolean> {
-  const reads = readTransferRequests(text, await deps.channels());
+  const reads = readGroupTransfers(text, await deps.channels());
   if (reads.length === 0) return false;
   // Several in one message: one sum for each money, the whole message being carried out together.
   const sums = new Map<string, bigint>();
@@ -128,6 +127,20 @@ async function keepTransfers(deps: ReverseDeps, at: At, text: string): Promise<b
     });
   }
   return true;
+}
+
+/**
+ * The transfer a reply is on, read off the words it quotes when it was never
+ * written down — sent before the group was followed, or while the link was down.
+ */
+async function knowQuoted(deps: ReverseDeps, at: At, sighting: GroupSighting) {
+  // A quote this long was cut: what is missing of it may be another transfer.
+  if (!sighting.quoted || !sighting.quotedText || sighting.quotedText.length >= 300) return;
+  const known = await prisma.reverseMove.findFirst({
+    where: { chat: at.chat, OR: [{ waId: sighting.quoted }, { refWaId: sighting.quoted }, { answerWaId: sighting.quoted }] },
+    select: { id: true },
+  });
+  if (!known) await keepTransfers(deps, { ...at, waId: sighting.quoted, author: null, name: null }, sighting.quotedText);
 }
 
 /** What of a transfer has not been taken off yet. */
@@ -184,6 +197,7 @@ const toAmount = (value: string | null): bigint | null => {
 const tail = (value: string | null) => (value ?? '').replace(/\D/g, '').slice(-9);
 
 async function onPhoto(deps: ReverseDeps, at: At, sighting: GroupSighting) {
+  await knowQuoted(deps, at, sighting);
   // The gold customer's own payment, put under the balance it made: no transfer of ours.
   const asked = sighting.quoted ? await openOf(at.chat, sighting.quoted) : [];
   if (sighting.quoted && asked.length === 0) return;
@@ -213,16 +227,41 @@ async function onPhoto(deps: ReverseDeps, at: At, sighting: GroupSighting) {
     return;
   }
 
-  // Put without quoting: taken only when one waiting transfer alone has its sum, and its account when both say one.
+  // Put without quoting: the waiting transfer with its sum and its account, or the only one with its sum.
   if (!file) return;
   const seen = await deps.read(file);
   const sum = toAmount(seen.amount);
   if (!sum) return;
-  const open = (await Promise.all([...new Set(waiting.map((row) => row.waId))].map((waId) => openOf(at.chat, waId)))).flat();
-  const same = open.filter((row) => row.left === sum && (!seen.currency || seen.currency === row.currency));
-  const exact = same.filter((row) => tail(row.account).length >= 6 && tail(row.account) === tail(seen.account));
-  const match = exact.length === 1 ? exact[0] : exact.length === 0 && same.length === 1 ? same[0] : null;
-  if (match) await takeOff(deps, at, at.waId, match.waId, match.left, match.currency);
+  const open = (await Promise.all([...new Set(waiting.map((row) => row.waId))].map((waId) => openOf(at.chat, waId))))
+    .flat()
+    .filter((row) => !seen.currency || seen.currency === row.currency)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const same = open.filter((row) => row.left === sum);
+  const toAccount = (row: { account: string | null }) => tail(row.account).length >= 6 && tail(row.account) === tail(seen.account);
+  // Asked for twice, the same sum to the same account: the first of them, the balance being the same either way.
+  const match = same.find(toAccount) ?? (same.length === 1 ? same[0] : null);
+  if (match) return takeOff(deps, at, at.waId, match.waId, match.left, match.currency);
+  // Paid in part: the one transfer to that account, the sum on the receipt.
+  const part = open.filter((row) => toAccount(row) && sum < row.left);
+  if (part.length === 1) await takeOff(deps, at, at.waId, part[0]!.waId, sum, part[0]!.currency);
+}
+
+/**
+ * A transfer written under a photo: carried out already when the photo is its
+ * receipt. Only when it is plainly that — a photo of whoever it is for, or one
+ * that could not be read, leaves the transfer waiting as any other.
+ */
+async function onCaptioned(deps: ReverseDeps, at: At, sighting: GroupSighting) {
+  const asked = await openOf(at.chat, at.waId);
+  if (asked.length !== 1) return;
+  const file = await sighting.download?.().catch(() => null);
+  if (!file) return;
+  const only = asked[0]!;
+  const { toDecimalString } = await import('@/core/money/money');
+  const seen = await deps.judge(file, { account: only.account, amount: toDecimalString(only.left, 2), currency: only.currency });
+  if (seen.verdict !== 'SUCCESS') return;
+  const sum = toAmount(seen.amount);
+  await takeOff(deps, at, at.waId, at.waId, sum && sum < only.left ? sum : only.left, only.currency);
 }
 
 export async function readSighting(sighting: GroupSighting, deps: ReverseDeps = live): Promise<void> {
@@ -231,7 +270,10 @@ export async function readSighting(sighting: GroupSighting, deps: ReverseDeps = 
   const at: At = { chat: sighting.chat, waId: sighting.waId, fromMe: sighting.fromMe, author: sighting.author ?? null, name: sighting.name?.trim() || null };
   await inTurn(async () => {
     // A transfer the bot passed on here is a transfer all the same; nothing else of its own is read.
-    if (await keepTransfers(deps, at, sighting.text)) return;
+    if (await keepTransfers(deps, at, sighting.text)) {
+      if (!bot && (sighting.mediaKind === 'image' || sighting.mediaKind === 'document')) await onCaptioned(deps, at, sighting);
+      return;
+    }
     if (bot) return;
     const word = readReverseWord(sighting.text, await deps.words());
     if (word?.kind === 'IN') {
@@ -250,7 +292,10 @@ export async function readSighting(sighting: GroupSighting, deps: ReverseDeps = 
       return;
     }
     if (sighting.mediaKind === 'image' || sighting.mediaKind === 'document') return onPhoto(deps, at, sighting);
-    if (word?.kind === 'DONE' && sighting.quoted) await carriedOut(deps, at, sighting.quoted, at.waId);
+    if (word?.kind === 'DONE' && sighting.quoted) {
+      await knowQuoted(deps, at, sighting);
+      await carriedOut(deps, at, sighting.quoted, at.waId);
+    }
   });
 }
 
@@ -269,7 +314,7 @@ export async function readEdit(edit: GroupEdit, deps: ReverseDeps = live): Promi
   if ((await deps.group()) !== edit.chat) return;
   const at: At = { chat: edit.chat, waId: edit.waId, fromMe: edit.fromMe, author: edit.author, name: edit.name?.trim() || null };
   await inTurn(async () => {
-    const reads = readTransferRequests(edit.text, await deps.channels());
+    const reads = readGroupTransfers(edit.text, await deps.channels());
     if (reads.length > 0) {
       const paid = await prisma.reverseMove.findFirst({ where: { chat: edit.chat, refWaId: edit.waId, kind: 'OUT', undoneAt: null }, select: { id: true } });
       if (paid) return;

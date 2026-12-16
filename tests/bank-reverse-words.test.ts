@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEFAULT_WORDS, parseWords, readReverseWord, reverseAnswer, reverseBalance, reverseMoney, WORD_KINDS, wordRefusal } from '../src/modules/bank/reverse-words.ts';
+import { DEFAULT_WORDS, parseWords, readGroupTransfers, readReverseWord, reverseAnswer, reverseBalance, reverseMoney, WORD_KINDS, wordRefusal } from '../src/modules/bank/reverse-words.ts';
 
 const E8 = 100_000_000n;
 const held = (sum: bigint, currency = 'ILS') => ({ kind: 'IN', amount: sum * E8, currency });
@@ -99,6 +99,27 @@ describe('the words the office chooses', () => {
     for (const kind of WORD_KINDS) for (const word of DEFAULT_WORDS[kind]) {
       assert.equal(wordRefusal(kind, word, kept), null, word);
       kept[kind] = [...kept[kind], word];
+    }
+  });
+});
+
+describe('a transfer written in the group', () => {
+  const channels = ['بال باي', 'جوال باي', 'بنك فلسطين'];
+  const read = (text: string) => readGroupTransfers(text, channels).map((entry) => [entry.account, entry.name, entry.channel, Number(entry.amount / E8), entry.currency]);
+  it('reads it on one line or on several', () => {
+    const asked = [['0598105291', 'ابراهيم سعيد أبو عمرة', 'بال باي', 175, 'ILS']];
+    for (const text of [
+      '0598105291 ابراهيم سعيد أبو عمرة بال باي 175 شيكل',
+      '0598105291\nابراهيم سعيد أبو عمرة\nبال باي\n175 شيكل',
+      '0598105291\nابراهيم سعيد أبو عمرة\nبال باي 175 شيكل',
+      '175 ش ابراهيم سعيد أبو عمرة ٠٥٩٨١٠٥٢٩١ بال باي',
+      '0598105291 ابراهيم سعيد أبو عمرة بال باي 175',
+    ]) assert.deepEqual(read(text), asked, text);
+    assert.deepEqual(read('0598105291 محمد جوال باي $1,200'), [['0598105291', 'محمد', 'جوال باي', 1200, 'USD']]);
+  });
+  it('leaves alone what is not one', () => {
+    for (const text of ['450 شيكل قسم الدهب', 'سحب 175', '0598105291', 'اتصل على 0598105291', '0598105291 175', '0598105291 محمد 175 شيكل و 200 شيكل', '0598105291 0599123456 محمد 175 شيكل']) {
+      assert.deepEqual(read(text), [], text);
     }
   });
 });

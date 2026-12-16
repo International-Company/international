@@ -1,4 +1,4 @@
-import { westernDigits } from './transfer-request';
+import { readTransferRequests, westernDigits, type ReadRequest } from './transfer-request';
 
 /**
  * What the members write in the reverse-movements group: money held from the
@@ -159,6 +159,41 @@ export function readReverseWord(text: string | null | undefined, words: ReverseW
   if (amount === null) return null;
   const currency = CURRENCIES.find(([pattern]) => pattern.test(folded))?.[1] ?? 'ILS';
   return { kind: taken ? 'OUT' : 'IN', amount, currency };
+}
+
+const ONE_LINE_UNIT = '(?:₪|\\$|€|شيكل|شيقل|شواكل|دولار|دينار|يورو|ش(?![\\p{L}])|ils|nis|usd|jod|eur)';
+/** What may stand against a number without being part of it: nothing more digits or a point. */
+const ALONE = { before: '(?<![\\d.,/\\p{L}])', after: '(?![\\d/]|[.,]\\d)' };
+const LONG_NUMBER = new RegExp(`${ALONE.before}(?:[a-z]{2}\\d{2}[a-z0-9]{10,30}|\\+?\\d{7,24})${ALONE.after}`, 'giu');
+const SUM_WITH_UNIT = new RegExp(
+  `${ALONE.before}(?:\\d[\\d,]{0,9}(?:\\.\\d{1,2})?\\s*${ONE_LINE_UNIT}|[$₪€]\\s*\\d[\\d,]{0,9}(?:\\.\\d{1,2})?)(?![\\p{L}\\d])`,
+  'giu',
+);
+const SHORT_NUMBER = new RegExp(`${ALONE.before}\\d{1,6}(?:\\.\\d{1,2})?${ALONE.after}`, 'gu');
+
+/**
+ * The transfers a message of this group asks for: a line for each thing, as
+ * everywhere, or all of it run together — «0598105291 ابراهيم سعيد بال باي 175
+ * شيكل» — when it holds one account and one sum and no more. Only here: what
+ * is read is taken off a balance once it is carried out, and never paid by it.
+ */
+export function readGroupTransfers(text: string, channels: string[]): ReadRequest[] {
+  const asked = readTransferRequests(text, channels);
+  if (asked.length > 0) return asked;
+  const flat = westernDigits(text).replace(/[‎‏*_~]/g, '');
+  if (flat.length > 250) return [];
+  const accounts = flat.match(LONG_NUMBER) ?? [];
+  if (accounts.length !== 1) return [];
+  const rest = flat.replace(accounts[0]!, '\n');
+  const named = rest.match(SUM_WITH_UNIT) ?? [];
+  const sums = named.length > 0 ? named : (rest.match(SHORT_NUMBER) ?? []);
+  if (sums.length !== 1) return [];
+  let words = rest.replace(sums[0]!, '\n');
+  // The bank on a line of its own, or it is read as part of the name.
+  const bank = [...channels].sort((a, b) => b.length - a.length).find((channel) => words.includes(channel));
+  if (bank) words = words.replace(bank, `\n${bank}\n`);
+  else words = words.replace(/(?:بال|جوال)\s*(?:باي|بي|بى)(?!\p{L})/u, '\n$&\n');
+  return readTransferRequests([accounts[0]!, sums[0]!, words].join('\n'), channels);
 }
 
 export interface ReverseMove {
