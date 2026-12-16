@@ -48,6 +48,12 @@ describe('what is taken and what is left', () => {
     assert.deepEqual(reverseBalance([move('IN', 500n), move('OUT', 500n), move('IN', 1000n)]), { received: 1000n * E8, taken: 0n, left: 1000n * E8 });
     assert.deepEqual(reverseBalance([move('IN', 500n), move('OUT', 800n), move('IN', 1000n)]), { received: 1000n * E8, taken: 300n * E8, left: 700n * E8 });
   });
+  it('is closed at nothing left: what is taken after counts for nothing until a new sum', () => {
+    const closed = [move('IN', 500n), move('OUT', 500n), move('OUT', 175n), move('OUT', 300n)];
+    assert.deepEqual(reverseBalance(closed), { received: 500n * E8, taken: 500n * E8, left: 0n });
+    assert.deepEqual(reverseBalance([...closed, move('IN', 1000n), move('OUT', 200n)]), { received: 1000n * E8, taken: 200n * E8, left: 800n * E8 });
+    assert.equal(reverseBalance([move('OUT', 200n), move('IN', 1000n)]).left, 1000n * E8);
+  });
   it('writes sums and the shortfall plainly', () => {
     assert.equal(reverseMoney(1234_50000000n, 'ILS'), '1,234.50 شيكل');
     assert.match(reverseAnswer({ kind: 'OUT', amount: 800n * E8 }, { received: 500n * E8, taken: 800n * E8, left: -300n * E8 }, 'ILS'), /أكبر من الرصيد بـ \*300 شيكل\*/);

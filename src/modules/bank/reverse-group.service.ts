@@ -29,7 +29,9 @@ const log = createLogger('bank:reverse-group');
  *
  * A member writes «لدي 2000 ش من قسم الذهب» and it is the balance. Each transfer
  * carried out in the group — its receipt put as a reply, a 👍 on it, «تم» under
- * it — is taken off, and the bot answers under it with what is left.
+ * it — is taken off, and the bot answers under it with what is left. Nothing
+ * left, the account is closed: what is sent after that is neither counted nor
+ * answered, until a new sum from the gold section opens it again.
  *
  * It lives in the one group chosen for it and touches nothing else: no drawer,
  * no ledger, no page. What is kept here is only what the sums are made of.
@@ -57,6 +59,9 @@ const live: ReverseDeps = {
   read: readReceiptPhoto,
   fromBot: sentByBot,
 };
+
+/** On a transfer carried out while the account was closed: never to be taken off a balance. */
+const CLOSED = 'الحساب مغلق';
 
 type At = { chat: string; waId: string; fromMe: boolean; author: string | null; name: string | null };
 type Entry = { id: string; kind: string; amount: bigint; currency: string };
@@ -158,10 +163,22 @@ async function openOf(chat: string, waId: string) {
     .filter((row) => row.left > 0n);
 }
 
-/** Taken off the balance, and the group told. Before any balance in that money was written, there is nothing to take from. */
+/**
+ * Taken off the balance, and the group told. Before any balance in that money
+ * was written, or once it ran out, there is nothing to take from: the transfer
+ * is settled without it, so a later 👍 on it does not touch the next balance.
+ */
 async function takeOff(deps: ReverseDeps, at: At, key: string, ref: string | null, amount: bigint, currency: string) {
   const held = await prisma.reverseMove.findFirst({ where: { chat: at.chat, currency, kind: 'IN', undoneAt: null }, select: { id: true } });
-  if (!held) return;
+  if (!held || reverseBalance(await movesOf(at.chat, currency)).left === 0n) {
+    if (ref) {
+      await prisma.reverseMove.updateMany({
+        where: { chat: at.chat, waId: ref, kind: 'TRANSFER', currency, undoneAt: null },
+        data: { undoneAt: new Date(), undoneBy: CLOSED },
+      });
+    }
+    return;
+  }
   const entry = await keep({ chat: at.chat, waId: key, refWaId: ref, kind: 'OUT', amount, currency, byName: at.name });
   if (entry) await say(deps, at, { kind: 'OUT', amount }, currency, entry.id);
 }
@@ -316,7 +333,16 @@ export async function readEdit(edit: GroupEdit, deps: ReverseDeps = live): Promi
   await inTurn(async () => {
     const reads = readGroupTransfers(edit.text, await deps.channels());
     if (reads.length > 0) {
-      const paid = await prisma.reverseMove.findFirst({ where: { chat: edit.chat, refWaId: edit.waId, kind: 'OUT', undoneAt: null }, select: { id: true } });
+      const paid = await prisma.reverseMove.findFirst({
+        where: {
+          chat: edit.chat,
+          OR: [
+            { refWaId: edit.waId, kind: 'OUT', undoneAt: null },
+            { waId: edit.waId, kind: 'TRANSFER', undoneBy: CLOSED },
+          ],
+        },
+        select: { id: true },
+      });
       if (paid) return;
       await prisma.reverseMove.deleteMany({ where: { chat: edit.chat, waId: edit.waId, kind: 'TRANSFER' } });
       await keepTransfers(deps, at, edit.text);

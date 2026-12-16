@@ -220,6 +220,9 @@ export interface ReverseMove {
  * What came in, what was taken and what is left — counted from when the
  * balance last ran out, so «taken 500 of 2,000» speaks of the money in hand and
  * not of last month's. The movements oldest first, the undone ones left out.
+ *
+ * At exactly nothing left the account is closed: what is taken after that was
+ * not paid from the gold section, and counts for nothing until a new sum comes.
  */
 export function reverseBalance(moves: ReverseMove[]): { received: bigint; taken: bigint; left: bigint } {
   let received = 0n;
@@ -232,7 +235,7 @@ export function reverseBalance(moves: ReverseMove[]): { received: bigint; taken:
         received = 0n;
       }
       received += move.amount;
-    } else if (move.kind === 'OUT') {
+    } else if (move.kind === 'OUT' && received !== taken) {
       taken += move.amount;
     }
   }
