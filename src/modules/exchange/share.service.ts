@@ -383,6 +383,11 @@ function composeLines(
 
   // A received remittance is paid to who collects it, not to who sent it.
   const incoming = isReceivedRemittance(transaction.type);
+  // A top-up drawn from the withdrawal machine: the slip sent with it is checked against this sum.
+  const drawn =
+    !bankOnly && transaction.type === 'WALLET_TOPUP' && transaction.intakeBrokerAmount > 0n
+      ? `${locale === 'ar' ? '🏧 سحب من الماكينة' : '🏧 Machine withdrawal'}: ${figureOf(transaction.intakeBrokerAmount)} ${payUnit ?? unit}`
+      : null;
   return [
     transaction.payoutAccount?.trim() || (incoming ? transaction.recipientPhone : phone),
     incoming ? transaction.recipientName : who,
@@ -394,6 +399,7 @@ function composeLines(
         : transaction.payoutAddress
       : null,
     split,
+    drawn,
   ].filter((line): line is string => Boolean(line?.trim()));
 }
 

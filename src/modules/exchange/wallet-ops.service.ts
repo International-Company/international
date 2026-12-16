@@ -9,6 +9,7 @@ import { ceilingFor } from '@/modules/users/counter-limit';
 import * as transactions from './transaction.service';
 import { changeOf } from './intake-split';
 import { record as recordMachineDeal, transferChannels, type MachineRecordInput } from './machine.service';
+import { readProofImage } from './proof-image';
 import type { Actor } from './transaction.service';
 
 /**
@@ -19,7 +20,8 @@ import type { Actor } from './transaction.service';
  *
  *     cash-out:  customer transfers 1,000 to the office's PalPay
  *                → office hands over 1,000 − fee in notes
- *     top-up:    customer hands over 1,000 + fee in notes
+ *     top-up:    customer hands over 1,000 + fee in notes, or draws it from the
+ *                withdrawal machine
  *                → office transfers 1,000 to the customer's wallet
  *
  * The amount the teller types is always the one that moves through the wallet,
@@ -32,6 +34,10 @@ import type { Actor } from './transaction.service';
  * on the other, as an exchange paid by transfer does. A top-up is a promise —
  * the transfer has not left yet — so it waits on confirmation like any other.
  * The fee is the whole of the office's income and is recorded as the margin.
+ *
+ * A top-up paid with a withdrawal from the machine never crosses the counter:
+ * the whole of it, fee included, is recorded on the bank and the till is left as
+ * it was. The photo of the machine's slip is kept with it.
  */
 
 export const WALLET_OPS = ['CASHOUT', 'TOPUP'] as const;
@@ -43,10 +49,10 @@ export type WalletOp = (typeof WALLET_OPS)[number];
  *
  *     cash-out:  in  = amount        by transfer
  *                out = amount − fee  in notes
- *     top-up:    in  = amount + fee  in notes
+ *     top-up:    in  = amount + fee  in notes, or on the bank when drawn from the machine
  *                out = amount        by transfer
  */
-export function walletShape(op: WalletOp, amount: bigint, fee: bigint) {
+export function walletShape(op: WalletOp, amount: bigint, fee: bigint, fromMachine = false) {
   if (op === 'CASHOUT') {
     const out = amount - fee;
     return {
@@ -62,7 +68,7 @@ export function walletShape(op: WalletOp, amount: bigint, fee: bigint) {
     type: 'WALLET_TOPUP' as const,
     fromAmount: paid,
     toAmount: amount,
-    intake: { cash: paid, broker: 0n },
+    intake: fromMachine ? { cash: 0n, broker: paid } : { cash: paid, broker: 0n },
     payout: { cash: 0n, bank: amount },
   };
 }
@@ -83,7 +89,12 @@ export interface WalletOpInput {
   counterpartyName?: string | null;
   counterpartyPhone?: string | null;
   notes?: string | null;
+  /** A top-up paid with a withdrawal from the machine: the photo of its slip (base64). */
+  atmPhoto?: string | null;
 }
+
+/** What the bank side of such a top-up is called wherever the account paid into is shown. */
+export const MACHINE_CHANNEL = 'سحب من الماكينة';
 
 export async function recordWalletOp(
   input: WalletOpInput,
@@ -144,7 +155,13 @@ export async function recordWalletOp(
   }
 
   const cashOut = input.op === 'CASHOUT';
-  const shape = walletShape(input.op, input.amount, input.fee);
+  // Without its slip there is nothing to check the withdrawal by; on a cash-out there is none.
+  const slip = input.atmPhoto ? readProofImage(input.atmPhoto) : null;
+  if (typeof slip === 'string') throw errors.precondition('The withdrawal photo cannot be read', slip);
+  if (slip && cashOut) {
+    throw errors.precondition('A cash-out is not paid from the machine', 'errors.atmNotTransfer');
+  }
+  const shape = walletShape(input.op, input.amount, input.fee, slip !== null);
   const { fromAmount, toAmount } = shape;
 
   // The notes have to be there, unless the office lets a drawer run short.
@@ -166,7 +183,7 @@ export async function recordWalletOp(
     }
   }
 
-  return transactions.record(
+  const post = (on: DbClient) => transactions.record(
     {
       type: shape.type,
       branchId: input.branchId,
@@ -176,7 +193,7 @@ export async function recordWalletOp(
       toCurrency: input.currency,
       toAmount,
       intake: shape.intake,
-      intakeChannel: cashOut ? channel : null,
+      intakeChannel: cashOut ? channel : slip ? MACHINE_CHANNEL : null,
       payout: shape.payout,
       payoutChannel: cashOut ? null : channel,
       payoutAccount: cashOut ? null : account,
@@ -188,9 +205,26 @@ export async function recordWalletOp(
       notes: input.notes ?? null,
     },
     actor,
-    db,
+    on,
     options,
   );
+  if (!slip) return post(db);
+
+  // The deal and its slip together, or neither: the photo goes to the group with the deal.
+  return withTransaction(async (tx) => {
+    const posted = await post(tx);
+    await tx.transactionProof.create({
+      data: {
+        transactionId: posted.id,
+        kind: 'PAYMENT',
+        mimeType: slip.mimeType,
+        size: slip.bytes.length,
+        data: new Uint8Array(slip.bytes),
+        createdById: actor.id,
+      },
+    });
+    return posted;
+  }, db);
 }
 
 /**

@@ -17,6 +17,8 @@ const bodySchema = z.object({
   counterpartyName: z.string().max(200).nullish(),
   counterpartyPhone: z.string().max(40).nullish(),
   notes: z.string().max(1000).nullish(),
+  /** A top-up drawn from the withdrawal machine: the photo of its slip, already shrunk (base64). */
+  atmPhoto: z.string().min(1).max(6_000_000).nullish(),
 });
 
 /**
@@ -42,6 +44,7 @@ export const POST = route<z.infer<typeof bodySchema>>({
         counterpartyName: body.counterpartyName ?? null,
         counterpartyPhone: body.counterpartyPhone ?? null,
         notes: body.notes ?? null,
+        atmPhoto: body.atmPhoto ?? null,
       },
       actor,
     );

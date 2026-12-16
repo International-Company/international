@@ -38,6 +38,15 @@ describe('a wallet cash-out', () => {
 });
 
 describe('a wallet top-up', () => {
+  it('drawn from the machine, goes on the bank whole and leaves the till as it was', () => {
+    const shape = walletShape('TOPUP', 1_000n * UNIT, 15n * UNIT, true);
+
+    assert.equal(shape.type, 'WALLET_TOPUP');
+    assert.deepEqual(shape.intake, { cash: 0n, broker: 1_015n * UNIT });
+    assert.deepEqual(shape.payout, { cash: 0n, bank: 1_000n * UNIT });
+    assert.equal(shape.fromAmount - shape.toAmount, 15n * UNIT, 'the fee is still the office’s');
+  });
+
   it('takes the amount and the fee in notes, and transfers the amount', () => {
     const shape = walletShape('TOPUP', 1_000n * UNIT, 15n * UNIT);
 

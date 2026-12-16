@@ -332,7 +332,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                           {toDecimalString(transaction.toAmount, 2)} {transaction.toCurrency}
                         </td>
                       </tr>
-                      {transaction.type === 'ATM_EXCHANGE' && (
+                      {(transaction.type === 'ATM_EXCHANGE' ||
+                        (transaction.type === 'WALLET_TOPUP' && transaction.intakeBrokerAmount > 0n)) && (
                         <tr>
                           <td className="py-1">{t('receipt.paidFrom')}</td>
                           <td className="py-1 text-end font-semibold">{t('receipt.fromMachine')}</td>
