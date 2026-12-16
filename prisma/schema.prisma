@@ -2692,7 +2692,7 @@ model TellerChatMessage {
   /// When its words were changed from the system, and when it was deleted for the customer.
   editedAt  DateTime?
   deletedAt DateTime?
-  /// How far one of ours got, as WhatsApp reports it: 2 sent, 3 delivered, 4 read, 5 played.
+  /// How far one of ours got, as WhatsApp reports it: 1 on its way, 2 sent, 3 delivered, 4 read, 5 played; below zero refused, by its code.
   ack       Int?
   /// Reactions on it, one emoji a person, as JSON of who → emoji ("me" is the number's own).
   reactions String?

@@ -57,6 +57,7 @@ import type { TranslateFn } from '@/i18n/translate';
 import { wordsMatch } from '@/lib/arabic-search';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
+import { refusalOf, wasRefused } from '@/modules/whatsapp/send-ack';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { PhoneWithCountry } from '@/ui/phone-country';
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/ui/primitives';
@@ -2248,6 +2249,11 @@ function Conversations({
                             </span>
                             {mine && !message.deleted && <Ticks ack={message.ack} />}
                           </span>
+                          )}
+                          {mine && !message.deleted && wasRefused(message.ack) && (
+                            <p role="alert" className="clear-both mt-1 border-t border-danger/30 pt-1 text-xs font-semibold text-danger-text">
+                              {t(`inbox.refused.${refusalOf(message.ack!)}`, { code: -message.ack! })}
+                            </p>
                           )}
                           {/* Reactions sit on the bubble's lower edge, as WhatsApp draws them. */}
                           {message.reactions && message.reactions.length > 0 && (

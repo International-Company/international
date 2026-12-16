@@ -31,6 +31,7 @@ import { quoteOf, quotedStanzaId } from './wa-quote';
 import { changeRefusal, changesAllowed } from './message-change';
 import { candidateNumbers } from './inbox-numbers';
 import { afterMessage, snippetAround, waitingSinceOf, type ChatStatus } from './chat-status';
+import { ackOf, HeardAcks, ON_ITS_WAY, TAKEN } from './send-ack';
 import { installSignalFilter, isOwnDecryptFailure, countHidden } from './signal-noise';
 
 /**
@@ -69,6 +70,17 @@ interface Holder {
 
 const globalForTellers = globalThis as unknown as { __ifmsTellerNumbers?: Map<string, Holder> };
 const holders: Map<string, Holder> = (globalForTellers.__ifmsTellerNumbers ??= new Map());
+
+/** What WhatsApp answered of the messages handed to it. */
+const heardAcks = new HeardAcks();
+
+/** A message taken or refused, written on it; one that reached the phone already is past both. */
+async function noteAck(ownerId: string, waId: string, ack: number): Promise<void> {
+  await prisma.tellerChatMessage.updateMany({
+    where: { waId, fromMe: true, chat: { ownerId }, OR: [{ ack: null }, { ack: { lt: ack === TAKEN ? TAKEN : 3 } }] },
+    data: { ack },
+  });
+}
 
 installSignalFilter();
 
@@ -132,7 +144,7 @@ interface KeepExtra {
   authorName?: string | null;
   /** Ours, written from the system: who of the staff wrote it, shown to the staff alone. */
   staff?: StaffMember | null;
-  /** How far one of ours got: 2 when WhatsApp took it. */
+  /** How far one of ours got, see `send-ack`: taken, unless said to be still on its way. */
   ack?: number | null;
 }
 
@@ -211,6 +223,9 @@ async function keep(
       ack: fromMe ? (extra.ack ?? 2) : null,
     },
   });
+  // WhatsApp answered before the message was written down.
+  const answered = fromMe && extra.ack === ON_ITS_WAY && extra.waId ? heardAcks.take(extra.waId) : undefined;
+  if (answered !== undefined) await noteAck(ownerId, extra.waId!, answered).catch(() => undefined);
   if (learned) void mergeTwins(ownerId).catch((error) => log.warn('Could not merge conversations', { error }));
   // An agent's word in their group: a plain yes under a notice confirms it.
   if (group && !fromMe && text.trim()) {
@@ -456,6 +471,16 @@ async function open(userId: string): Promise<void> {
   // Unacknowledged status updates stop WhatsApp delivering to the link; see the office's numbers.
   sock.ws.on('CB:status', (node: BinaryNode) => {
     void sock.sendMessageAck(node).catch(() => undefined);
+  });
+
+  // Each message handed to WhatsApp, taken or refused: in a group as in a person's conversation.
+  sock.ws.on('CB:ack,class:message', (node: BinaryNode) => {
+    const id = node.attrs.id;
+    if (!id || generation !== holder.generation) return;
+    const ack = ackOf(node.attrs);
+    heardAcks.put(id, ack);
+    if (ack < 0) log.warn('WhatsApp refused a message from the inbox', { code: -ack });
+    void noteAck(userId, id, ack).catch(() => undefined);
   });
 
   // What arrives as "notify": people writing, and the teller typing on the phone.
@@ -1138,6 +1163,7 @@ export async function answer(
     mediaId: imageId,
     mediaKind: imageId ? 'image' : null,
     waId,
+    ack: ON_ITS_WAY,
     quotedWaId: target?.waId ?? null,
     staff: by ?? null,
   });
@@ -1184,6 +1210,7 @@ export async function answerVoice(
     mediaId: kept?.id ?? null,
     mediaKind: kept ? 'audio' : null,
     waId,
+    ack: ON_ITS_WAY,
     quotedWaId: target?.waId ?? null,
     staff: by ?? null,
   });
@@ -1318,5 +1345,5 @@ export async function startChat(
     log.warn('A teller message was not sent', { error });
     throw errors.precondition('WhatsApp did not take the message', 'errors.tellerSendFailed');
   }
-  return { id: await keep(ownerId, chat, jid, true, words, { waId, staff: by ?? null }) };
+  return { id: await keep(ownerId, chat, jid, true, words, { waId, ack: ON_ITS_WAY, staff: by ?? null }) };
 }

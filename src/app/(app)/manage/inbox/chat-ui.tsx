@@ -6,6 +6,7 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Clock,
   Download,
   MessageSquareShare,
@@ -15,6 +16,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { wasRefused } from '@/modules/whatsapp/send-ack';
 import { ReaderButtons, ReaderPanel, SelectLayer, useImageReader } from '@/ui/image-reader';
 
 /** Colours a name is drawn in, the same name always the same, as WhatsApp does for group members. */
@@ -60,10 +62,12 @@ export function Avatar({
 
 /**
  * How far one of ours got, as WhatsApp draws it: a clock while it goes, one
- * tick when WhatsApp took it, two when it reached the phone, two blue when read.
+ * tick when WhatsApp took it, two when it reached the phone, two blue when read,
+ * and a red mark when WhatsApp refused it.
  */
 export function Ticks({ ack, className = '' }: { ack: number | null | undefined; className?: string }) {
   if (ack === undefined) return null;
+  if (wasRefused(ack)) return <CircleAlert className={`size-4 ${className} !text-danger-text`} aria-label="!" />;
   if (ack === null || ack < 2) return <Clock className={`size-3.5 ${className}`} aria-label="…" />;
   if (ack === 2) return <Check className={`size-4 ${className}`} aria-label="✓" />;
   return <CheckCheck className={`size-4 ${ack >= 4 ? 'wa-read' : ''} ${className}`} aria-label="✓✓" />;

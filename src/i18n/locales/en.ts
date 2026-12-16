@@ -1281,6 +1281,11 @@ const en = {
     },
   },
   inbox: {
+    refused: {
+      restricted: 'Not sent. WhatsApp is restricting messages to this number now. Wait for them to write first, or call them.',
+      stale: 'Not sent. WhatsApp refused it (code {code}). Try sending it again.',
+      other: 'Not sent. WhatsApp refused it (code {code}).',
+    },
     monitor: {
       waiting: 'Awaiting a reply',
       late: 'Waiting {minutes} min or more',
