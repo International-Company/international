@@ -123,3 +123,13 @@ describe('a transfer written in the group', () => {
     }
   });
 });
+
+it('a sum put «to» the gold section is added, and only when nothing else is said', () => {
+  const E8 = 100_000_000n;
+  for (const text of ['2000 لقسم الدهب', '2000 شيكل لقسم الذهب', '2,000ش لقسم الدهب', 'مبلغ 2000 لقسم الدهب', 'لقسم الدهب 2000', '2 الف لقسم الذهب', '2000 للدهب', '2000 شيكل للذهب'])
+    assert.deepEqual(readReverseWord(text), { kind: 'IN', amount: 2000n * E8, currency: 'ILS' }, text);
+  assert.deepEqual(readReverseWord('500 دولار لقسم الدهب'), { kind: 'IN', amount: 500n * E8, currency: 'USD' });
+  assert.equal(readReverseWord('سحب 500 لقسم الدهب')?.kind, 'OUT');
+  for (const text of ['دفعت 2000 لقسم الدهب', 'حولت 2000 للدهب', 'سلم احمد 2000 لقسم الذهب', '2000 دهب', 'سعر 2000 للدهب', 'لقسم الدهب', '2000 3000 لقسم الدهب'])
+    assert.equal(readReverseWord(text), null, text);
+});

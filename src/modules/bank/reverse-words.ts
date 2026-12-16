@@ -108,6 +108,21 @@ function holds(message: string[], phrase: string): boolean {
 
 const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && a.every((word, index) => word === b[index]);
 
+/**
+ * «2000 لقسم الذهب», «2000 للذهب»: a sum put to the section, with nothing else
+ * said. With a verb before it — «دفعت 2000 لقسم الذهب» — the money may have gone
+ * the other way, and it is left alone.
+ */
+function putTo(folded: string, message: string[], phrase: string): boolean {
+  const said = message
+    .map((word) => word.replace(/^\d+/, ''))
+    .filter((word) => word && word !== 'مبلغ' && !MONEY_WORD.test(word));
+  const [first = '', ...rest] = tokens(phrase);
+  if (rest.length === 0) return false;
+  if (first === 'من') return /(^|[\s\d])لل/.test(folded) && same(rest, said);
+  return same([`ل${first}`, ...rest], said);
+}
+
 /** The stored lists; one never changed, or unreadable, is as it was. */
 export function parseWords(raw: unknown): ReverseWords {
   const stored = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<WordKind, unknown>>;
@@ -154,7 +169,7 @@ export function readReverseWord(text: string | null | undefined, words: ReverseW
     const phrase = tokens(word);
     return same(phrase, said.slice(0, phrase.length)) || same(phrase, noSum);
   });
-  if (!taken && !words.IN.some((word) => holds(said, word))) return null;
+  if (!taken && !words.IN.some((word) => holds(said, word) || putTo(folded, said, word))) return null;
   const amount = oneSum(folded);
   if (amount === null) return null;
   const currency = CURRENCIES.find(([pattern]) => pattern.test(folded))?.[1] ?? 'ILS';
