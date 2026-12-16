@@ -1,5 +1,6 @@
 import 'server-only';
 import { prisma, type DbClient } from '@/core/db/prisma';
+import { typedSum } from '@/lib/bank-log-search';
 import { messageIdOf, partWaId } from '@/modules/bank/request-parts';
 import { containsInsensitive } from '@/core/db/search';
 import { errors } from '@/core/errors/app-error';
@@ -270,10 +271,7 @@ export async function searchRequests(
   onlyChat?: string | null,
 ) {
   const words = containsInsensitive(term);
-  const plain = term.replace(/[,\s]/g, '');
-  const sum = /^\d+(\.\d{1,2})?$/.test(plain)
-    ? BigInt(plain.split('.')[0]!) * 100_000_000n + BigInt(((plain.split('.')[1] ?? '') + '00').slice(0, 2)) * 1_000_000n
-    : null;
+  const sum = typedSum(term);
   const rows = await db.bankRequest.findMany({
     where: {
       ...(onlyChat ? { chat: onlyChat } : {}),

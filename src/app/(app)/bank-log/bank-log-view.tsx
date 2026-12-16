@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileImage, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileImage, History, Loader2, Search, X } from 'lucide-react';
 import { formatAmount, formatDateTime } from '@/i18n/format';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
-import { DateRangePicker, keyOf, type DayRange } from '@/ui/date-range-picker';
+import { isSum, readLogQuery } from '@/lib/bank-log-search';
+import { ANY_DAY, DateRangePicker, keyOf, type DayRange } from '@/ui/date-range-picker';
+import { Marked } from '@/ui/marked';
 import { Button, Card, EmptyState, Skeleton } from '@/ui/primitives';
 import { Lightbox } from '../manage/inbox/chat-ui';
 
@@ -27,39 +29,93 @@ interface Item {
 
 const today = (): DayRange => ({ from: keyOf(new Date()), to: keyOf(new Date()) });
 
-/** The transfers carried out, newest first: by day, or looked for by name, account or sum in every day. */
+const RECENT_KEY = 'ifms.bankLog.recentSearches';
+const readRecent = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.filter((entry) => typeof entry === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+const writeRecent = (terms: string[]) => {
+  try {
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(terms));
+  } catch {
+    // Not kept: the search still runs.
+  }
+};
+
+/**
+ * The transfers carried out, newest first: by day, or looked for by name,
+ * account or sum — in every day, unless days are chosen for the search itself.
+ */
 export function BankLogView() {
   const { t, locale } = useLocale();
   const [days, setDays] = useState<DayRange>(today);
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
+  /** The days a search is kept to: every day until some are chosen while searching. */
+  const [searchDays, setSearchDays] = useState<DayRange>(ANY_DAY);
+  const [recent, setRecent] = useState<string[]>([]);
+  const wanted = useRef('');
+  const keep = useRef<(term: string, found: boolean) => void>(() => undefined);
+  /** What the list on the screen answers: another word typed, it is not yet that one's. */
+  const [answered, setAnswered] = useState('');
   const [data, setData] = useState<{ items: Item[]; more: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const asked = useRef(0);
 
   useEffect(() => {
+    // Emptied, the days' list is back at once, and the next search begins in every day.
+    if (!query.trim()) {
+      setTerm('');
+      setSearchDays(ANY_DAY);
+      return;
+    }
     const timer = setTimeout(() => setTerm(query.trim()), 300);
     return () => clearTimeout(timer);
   }, [query]);
+
+  useEffect(() => setRecent(readRecent()), []);
+  /** Kept once it was meant: Enter, leaving the box, or a receipt opened from what it found. */
+  const remember = (meant = query.trim(), found = answered === meant && (data?.items.length ?? 0) > 0) => {
+    if (meant.length < 2) return;
+    // Its answer not here yet: kept when it comes, and only if it found something.
+    wanted.current = found ? '' : meant;
+    if (!found) return;
+    const next = [meant, ...readRecent().filter((entry) => entry !== meant)].slice(0, 6);
+    writeRecent(next);
+    setRecent(next);
+  };
+  keep.current = remember;
+  const forget = () => {
+    writeRecent([]);
+    setRecent([]);
+  };
 
   const load = useCallback(async () => {
     const turn = ++asked.current;
     const params = new URLSearchParams();
     // Every day, when the calendar's range is left open.
-    params.set('from', days.from ?? '2020-01-01');
-    params.set('to', days.to ?? keyOf(new Date()));
+    const asking = term ? searchDays : days;
+    params.set('from', asking.from ?? '2020-01-01');
+    params.set('to', asking.to ?? keyOf(new Date()));
     if (term) params.set('q', term);
+    if (term && (asking.from || asking.to)) params.set('within', '1');
     try {
       const found = await api.get<{ items: Item[]; more: boolean }>(`/api/bank-log?${params}`);
       // Only the last asked: a slow answer to what was typed before is not shown over it.
       if (turn !== asked.current) return;
       setData(found);
+      setAnswered(term);
+      if (term && wanted.current === term) keep.current(term, found.items.length > 0);
       setFailed(false);
     } catch {
       if (turn === asked.current) setFailed(true);
     }
-  }, [days, term]);
+  }, [days, term, searchDays]);
 
   useEffect(() => {
     void load();
@@ -72,6 +128,15 @@ export function BankLogView() {
   const src = (item: Item, file: string) =>
     `/api/bank-log/receipt?kind=${item.kind}&id=${encodeURIComponent(item.id)}&file=${encodeURIComponent(file)}`;
 
+  // What to mark in each cell: the words in names, the numbers in accounts and sums.
+  const marks = useMemo(() => {
+    const read = readLogQuery(answered);
+    return { words: read.words.join(' '), numbers: read.numbers[0]?.join('') ?? '' };
+  }, [answered]);
+  const searching = query.trim() !== '';
+  const looking = searching && query.trim() !== answered && !failed;
+  const narrowed = Boolean(searchDays.from || searchDays.to);
+
   const receipts = (item: Item) =>
     item.receipts.length === 0 ? (
       <span className="text-xs text-content-tertiary">{t('inquiryBank.noReceipt')}</span>
@@ -81,7 +146,10 @@ export function BankLogView() {
           <button
             key={file}
             type="button"
-            onClick={() => setPhoto(src(item, file))}
+            onClick={() => {
+              if (searching) remember();
+              setPhoto(src(item, file));
+            }}
             className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold text-primary-text ring-1 ring-border-subtle hover:bg-primary-subtle"
           >
             <FileImage className="size-4" />
@@ -95,7 +163,7 @@ export function BankLogView() {
   const amount = (item: Item) => (
     <>
       <span className="ltr-content inline-block whitespace-nowrap font-semibold tabular-nums text-content">
-        {formatAmount(item.amount, locale)} {item.currency}
+        <Marked text={formatAmount(item.amount, locale)} query={isSum(marks.numbers, BigInt(item.amount)) ? marks.numbers : ''} /> {item.currency}
       </span>
       {item.sent && (
         <span className="block whitespace-nowrap text-xs font-medium text-warning-text">
@@ -110,10 +178,23 @@ export function BankLogView() {
       <div className="flex flex-col gap-2 border-b border-border-subtle p-3 sm:flex-row sm:items-center">
         <label className="relative min-w-0 flex-1">
           <span className="sr-only">{t('inquiryBank.search')}</span>
-          <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-content-tertiary" />
+          {looking ? (
+            <Loader2 className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 animate-spin text-content-tertiary" />
+          ) : (
+            <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-content-tertiary" />
+          )}
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                setTerm(query.trim());
+                remember();
+              } else if (event.key === 'Escape') setQuery('');
+            }}
+            onBlur={() => remember()}
+            maxLength={80}
+            enterKeyHint="search"
             placeholder={t('inquiryBank.search')}
             className="h-10 w-full rounded-xl bg-surface-sunken pe-9 ps-9 text-sm text-content outline-none ring-1 ring-border-subtle focus:ring-2 focus:ring-primary"
           />
@@ -128,11 +209,38 @@ export function BankLogView() {
             </button>
           )}
         </label>
-        <DateRangePicker value={days} onChange={setDays} className="h-10" />
+        <DateRangePicker
+          value={searching ? searchDays : days}
+          onChange={searching ? setSearchDays : setDays}
+          className="h-10"
+        />
       </div>
-      {(term || data?.more) && (
+      {!searching && recent.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border-subtle px-3 py-2 text-xs">
+          <span className="flex items-center gap-1 text-content-tertiary">
+            <History className="size-3.5" />
+            {t('inquiryBank.recent')}
+          </span>
+          {recent.map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              onClick={() => setQuery(entry)}
+              className="inline-flex min-h-8 max-w-[14rem] items-center rounded-full bg-surface-sunken px-3 font-medium text-content hover:bg-primary-subtle"
+            >
+              <span className="truncate">{entry}</span>
+            </button>
+          ))}
+          <button type="button" onClick={forget} className="min-h-8 px-2 text-content-tertiary hover:text-content">
+            {t('inquiryBank.forget')}
+          </button>
+        </div>
+      )}
+      {((searching && answered) || data?.more) && (
         <p className="border-b border-border-subtle bg-surface-sunken px-4 py-2 text-xs text-content-secondary">
-          {term ? t('inquiryBank.everyDay') : ''} {data?.more ? t('inquiryBank.more', { count: data.items.length }) : ''}
+          {searching && answered && data && !data.more && `${t('inquiryBank.found', { count: data.items.length })} `}
+          {searching && answered && t(narrowed ? 'inquiryBank.theseDays' : 'inquiryBank.everyDay')}{' '}
+          {data?.more ? t('inquiryBank.more', { count: data.items.length }) : ''}
         </p>
       )}
       {failed ? (
@@ -149,7 +257,7 @@ export function BankLogView() {
           ))}
         </div>
       ) : data.items.length === 0 ? (
-        <EmptyState title={t(term ? 'inquiryBank.notFound' : 'inquiryBank.empty')} />
+        <EmptyState title={t(answered ? 'inquiryBank.notFound' : 'inquiryBank.empty')} />
       ) : (
         <>
           <table className="hidden w-full text-sm lg:table">
@@ -169,15 +277,19 @@ export function BankLogView() {
                     {formatDateTime(item.at, locale)}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="font-medium text-content">{item.name ?? '—'}</span>
+                    <Marked text={item.name ?? '—'} query={marks.words} className="font-medium text-content" />
                     {item.reference && (
                       <span className="block text-xs text-content-tertiary">
-                        <span className="ltr-content inline-block whitespace-nowrap">{item.reference}</span>
+                        <Marked text={item.reference} query={marks.numbers} className="ltr-content inline-block whitespace-nowrap" />
                       </span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="ltr-content inline-block break-all tabular-nums">{item.account ?? '—'}</span>
+                    <Marked
+                      text={item.account ?? '—'}
+                      query={isSum(marks.numbers, BigInt(item.amount)) ? '' : marks.numbers}
+                      className="ltr-content inline-block break-all tabular-nums"
+                    />
                   </td>
                   <td className="px-4 py-3 text-content-secondary">{item.bank ?? '—'}</td>
                   <td className="px-4 py-3">{amount(item)}</td>
@@ -191,11 +303,15 @@ export function BankLogView() {
             {data.items.map((item) => (
               <li key={`${item.kind}:${item.id}`} className="space-y-1.5 p-3">
                 <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 break-words text-sm font-semibold text-content">{item.name ?? '—'}</span>
+                  <Marked text={item.name ?? '—'} query={marks.words} className="min-w-0 break-words text-sm font-semibold text-content" />
                   <span className="shrink-0 text-end text-sm">{amount(item)}</span>
                 </div>
                 <p className="text-xs text-content-secondary">
-                  <span className="ltr-content inline-block break-all tabular-nums">{item.account ?? '—'}</span>
+                  <Marked
+                      text={item.account ?? '—'}
+                      query={isSum(marks.numbers, BigInt(item.amount)) ? '' : marks.numbers}
+                      className="ltr-content inline-block break-all tabular-nums"
+                    />
                   {item.bank && ` · ${item.bank}`}
                 </p>
                 <p className="text-xs text-content-tertiary">

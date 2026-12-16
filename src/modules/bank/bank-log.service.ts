@@ -1,12 +1,12 @@
 import 'server-only';
-import { containsInsensitive } from '@/core/db/search';
+import { containsInsensitive, type ContainsFilter } from '@/core/db/search';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
+import { ACCOUNT_DIGITS, logRowFits, numberKey, readLogQuery, steadyPart, typedSum, type LogQuery } from '@/lib/bank-log-search';
 import { TRANSACTION_TYPES } from '@/modules/exchange/transaction-types';
 import * as settings from '@/modules/settings/settings.service';
 import { copyGroupFor, groupFor, parseRoutes } from '@/modules/whatsapp/group-routes';
 import type { ReceiptKind } from './bank-receipts.service';
-import { typedSum } from './bank.service';
 import { DEAL_ACCOUNT_SELECT, dealAccount } from './deal-account';
 import { bankGroup } from './group-feed.service';
 import { leftOf, paidSoFar } from './transfer-payments.service';
@@ -48,51 +48,188 @@ async function scope() {
   };
 }
 
-/** What was typed, as it is looked for: words, a number's digits however it was written, a sum. */
-function typed(search: string) {
-  const term = search.trim();
-  const digits = /^[\d\s+-]+$/.test(term) ? term.replace(/\D/g, '') : '';
-  // 0591234567 and 970591234567 are one number: its last nine digits find both.
-  const phone = /^(0|00970|970|00972|972)5\d{8}$/.test(digits);
-  const words = containsInsensitive(phone ? digits.slice(-9) : digits || term);
-  return { words, sum: typedSum(term) };
+/** Read closely at most, the newest first, of what the database narrowed the search to. */
+const CANDIDATES = 20_000;
+
+type Field = (filter: ContainsFilter) => Record<string, unknown>;
+
+/**
+ * What the database can narrow a search to, never leaving out a row that
+ * answers it: a word by its steady part, a number by its digits, its sum, or an
+ * account written with spaces. Each row is then read closely.
+ */
+function narrowed(query: LogQuery, names: Field[], accounts: Field[], sums: (sum: bigint) => Record<string, unknown>[]) {
+  const spaced = accounts.flatMap((field) => [field({ contains: ' ' }), field({ contains: '-' })]);
+  const and: Record<string, unknown>[] = [];
+  for (const word of query.words) {
+    const part = steadyPart(word);
+    if (!part) continue;
+    and.push({
+      OR: [
+        ...[...names, ...accounts].map((field) => field(containsInsensitive(part))),
+        ...(/\d/.test(word) ? spaced : []),
+      ],
+    });
+  }
+  const oneOf = (text: string) => {
+    const digits = numberKey(text);
+    // Without its first noughts: 0599 is kept as 970599 too.
+    const inside = digits.replace(/^0+/, '');
+    const sum = typedSum(text);
+    return [
+      ...(digits ? [...names, ...accounts].map((field) => field({ contains: inside })) : []),
+      ...(digits.length >= ACCOUNT_DIGITS ? spaced : []),
+      ...(sum !== null ? sums(sum) : []),
+    ];
+  };
+  for (const run of query.numbers) {
+    const or = [...oneOf(run.join('')), ...(run.length > 1 ? oneOf(run[0]!) : [])];
+    if (or.length) and.push({ OR: or });
+  }
+  return and;
 }
 
-export async function bankLog(input: { from: Date; to: Date; q?: string | null }) {
-  const where = await scope();
-  const search = input.q?.trim() ? typed(input.q) : null;
-  // Looked for in every day; otherwise the days asked for, by when it was sent.
-  const sentWhen = search ? { not: null } : { gte: input.from, lt: input.to };
-
+/** The transfers that answer a search, by the same rules whichever of the three they are. */
+async function found(query: LogQuery, where: Awaited<ReturnType<typeof scope>>, sentWhen: object) {
   const [deals, requests, tiktoks] = await Promise.all([
     prisma.transaction.findMany({
       where: {
+        ...SENT_DEAL,
         transferConfirmedAt: sentWhen,
-        payoutBankAmount: { gt: 0n },
-        reversalOfId: null,
-        status: { notIn: ['REVERSED', 'PENDING_TRANSFER'] },
         AND: [
           where.deal,
-          ...(search
-            ? [
-                {
-                  OR: [
-                    { reference: search.words },
-                    { payoutAccount: search.words },
-                    { payoutBankChannel: search.words },
-                    { recipientName: search.words },
-                    { recipientPhone: search.words },
-                    { counterpartyName: search.words },
-                    { counterpartyPhone: search.words },
-                    { customer: { fullNameAr: search.words } },
-                    { customer: { phone: search.words } },
-                    ...(search.sum !== null ? [{ payoutBankAmount: search.sum }] : []),
-                  ],
-                },
-              ]
-            : []),
+          ...narrowed(
+            query,
+            [
+              (filter) => ({ reference: filter }),
+              (filter) => ({ payoutBankChannel: filter }),
+              (filter) => ({ recipientName: filter }),
+              (filter) => ({ counterpartyName: filter }),
+              (filter) => ({ customer: { fullNameAr: filter } }),
+            ],
+            [
+              (filter) => ({ payoutAccount: filter }),
+              (filter) => ({ recipientPhone: filter }),
+              (filter) => ({ counterpartyPhone: filter }),
+              (filter) => ({ customer: { phone: filter } }),
+            ],
+            (sum) => [{ payoutBankAmount: sum }],
+          ),
         ],
       },
+      orderBy: { transferConfirmedAt: 'desc' },
+      take: CANDIDATES,
+      select: {
+        id: true,
+        reference: true,
+        payoutAccount: true,
+        payoutBankChannel: true,
+        payoutBankAmount: true,
+        toCurrency: true,
+        recipientName: true,
+        recipientPhone: true,
+        counterpartyName: true,
+        counterpartyPhone: true,
+        customer: { select: { fullNameAr: true, phone: true } },
+      },
+    }),
+    prisma.bankRequest.findMany({
+      where: {
+        ...where.request,
+        status: 'SENT',
+        sentAt: sentWhen,
+        AND: narrowed(
+          query,
+          [(filter) => ({ name: filter }), (filter) => ({ channel: filter })],
+          [(filter) => ({ account: filter })],
+          (sum) => [{ amount: sum }],
+        ),
+      },
+      orderBy: { sentAt: 'desc' },
+      take: CANDIDATES,
+      select: { id: true, name: true, channel: true, account: true, amount: true, currency: true },
+    }),
+    prisma.tiktokWithdrawal.findMany({
+      where: {
+        ...where.tiktok,
+        deletedAt: null,
+        sentAt: sentWhen,
+        AND: narrowed(
+          query,
+          [(filter) => ({ beneficiaryName: filter }), (filter) => ({ channel: filter })],
+          [(filter) => ({ account: filter })],
+          // Part of it paid in notes: the sum shown is what is left of it.
+          (sum) => [{ payoutAmount: sum }, { cashAmount: { gt: 0n } }],
+        ),
+      },
+      orderBy: { sentAt: 'desc' },
+      take: CANDIDATES,
+      select: { id: true, beneficiaryName: true, channel: true, account: true, payoutAmount: true, cashAmount: true },
+    }),
+  ]);
+  const first = (ids: string[]) => ({ id: { in: ids.slice(0, LIMIT + 1) } });
+  return {
+    deal: first(
+      deals
+        .filter((row) =>
+          logRowFits(
+            {
+              names: [row.recipientName, row.customer?.fullNameAr, row.counterpartyName, row.payoutBankChannel],
+              accounts: [row.payoutAccount, row.recipientPhone, row.counterpartyPhone, row.customer?.phone],
+              reference: row.reference,
+              amount: row.payoutBankAmount,
+              currency: row.toCurrency,
+            },
+            query,
+          ),
+        )
+        .map((row) => row.id),
+    ),
+    request: first(
+      requests
+        .filter((row) =>
+          logRowFits(
+            { names: [row.name, row.channel], accounts: [row.account], reference: null, amount: row.amount, currency: row.currency },
+            query,
+          ),
+        )
+        .map((row) => row.id),
+    ),
+    tiktok: first(
+      tiktoks
+        .filter((row) =>
+          logRowFits(
+            {
+              names: [row.beneficiaryName, row.channel],
+              accounts: [row.account],
+              reference: null,
+              amount: row.payoutAmount - row.cashAmount,
+              currency: 'ILS',
+            },
+            query,
+          ),
+        )
+        .map((row) => row.id),
+    ),
+  };
+}
+
+/** A deal's transfer that went, and stands. */
+const SENT_DEAL = {
+  payoutBankAmount: { gt: 0n },
+  reversalOfId: null,
+  status: { notIn: ['REVERSED', 'PENDING_TRANSFER'] },
+};
+
+/** The transfers of these days; or the ones a search finds in them, or in every day when none are given. */
+export async function bankLog(input: { days: { from: Date; to: Date } | null; q?: string | null }) {
+  const where = await scope();
+  const sentWhen = input.days ? { gte: input.days.from, lt: input.days.to } : { not: null };
+  const hits = input.q?.trim() ? await found(readLogQuery(input.q), where, sentWhen) : null;
+
+  const [deals, requests, tiktoks] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { ...SENT_DEAL, transferConfirmedAt: sentWhen, AND: [where.deal, hits?.deal ?? {}] },
       orderBy: { transferConfirmedAt: 'desc' },
       take: LIMIT + 1,
       select: {
@@ -111,21 +248,7 @@ export async function bankLog(input: { from: Date; to: Date; q?: string | null }
       },
     }),
     prisma.bankRequest.findMany({
-      where: {
-        ...where.request,
-        status: 'SENT',
-        sentAt: sentWhen,
-        ...(search
-          ? {
-              OR: [
-                { account: search.words },
-                { name: search.words },
-                { channel: search.words },
-                ...(search.sum !== null ? [{ amount: search.sum }] : []),
-              ],
-            }
-          : {}),
-      },
+      where: { ...where.request, status: 'SENT', sentAt: sentWhen, ...hits?.request },
       orderBy: { sentAt: 'desc' },
       take: LIMIT + 1,
       select: {
@@ -141,21 +264,7 @@ export async function bankLog(input: { from: Date; to: Date; q?: string | null }
       },
     }),
     prisma.tiktokWithdrawal.findMany({
-      where: {
-        ...where.tiktok,
-        deletedAt: null,
-        sentAt: sentWhen,
-        ...(search
-          ? {
-              OR: [
-                { account: search.words },
-                { beneficiaryName: search.words },
-                { channel: search.words },
-                ...(search.sum !== null ? [{ payoutAmount: search.sum }] : []),
-              ],
-            }
-          : {}),
-      },
+      where: { ...where.tiktok, deletedAt: null, sentAt: sentWhen, ...hits?.tiktok },
       orderBy: { sentAt: 'desc' },
       take: LIMIT + 1,
       select: {

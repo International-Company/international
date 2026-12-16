@@ -9,8 +9,9 @@ const querySchema = z.object({
   /** The days, as Palestine counts them; today when not given. */
   from: day.optional(),
   to: day.optional(),
-  /** Looked for in every day. */
+  /** Looked for in every day, unless it is asked for within those days alone. */
   q: z.string().trim().max(80).optional(),
+  within: z.literal('1').optional(),
 });
 
 /** The transfers carried out, for the inquiries desk. Read only. */
@@ -22,6 +23,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
     const last = query.to ?? query.from ?? today();
     const first = query.from ?? last;
     const [a, b] = first <= last ? [first, last] : [last, first];
-    return bankLog({ from: dayRange(a).from, to: dayRange(b).to, q: query.q ?? null });
+    const days = query.q && !query.within ? null : { from: dayRange(a).from, to: dayRange(b).to };
+    return bankLog({ days, q: query.q ?? null });
   },
 });

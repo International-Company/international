@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { prisma } from '@/core/db/prisma';
 import { containsInsensitive, wordsIn } from '@/core/db/search';
-import { typedSum } from '@/modules/bank/bank.service';
+import { typedSum } from '@/lib/bank-log-search';
 
 /**
  * Global search behind the command palette — every record a person may open,

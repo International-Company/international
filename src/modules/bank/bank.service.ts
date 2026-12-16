@@ -2,6 +2,7 @@ import 'server-only';
 import { dealAccount, dealPhone } from './deal-account';
 import { containsInsensitive } from '@/core/db/search';
 import { prisma, type DbClient } from '@/core/db/prisma';
+import { typedSum } from '@/lib/bank-log-search';
 import { errors } from '@/core/errors/app-error';
 import { emitAsync } from '@/core/events/bus';
 import { createLogger } from '@/core/logger/logger';
@@ -193,14 +194,6 @@ export async function deskProof(id: string, proofId: string, actor: Actor, db: D
   });
   if (!proof) throw errors.notFound('Proof', proofId);
   return proof;
-}
-
-/** A sum as it may be typed, "1740" or "1,740.5", scaled as amounts are kept; null when it is not one. */
-export function typedSum(term: string): bigint | null {
-  const plain = term.replace(/[,\s]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(plain)) return null;
-  const [whole, fraction = ''] = plain.split('.');
-  return BigInt(whole!) * 100_000_000n + BigInt((fraction + '00').slice(0, 2)) * 1_000_000n;
 }
 
 /** What a deal is looked for by: whose it is, where it goes, its number, its sum. */
