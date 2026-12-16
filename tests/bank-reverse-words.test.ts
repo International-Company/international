@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { readReverseWord, reverseAnswer, reverseBalance, reverseMoney } from '../src/modules/bank/reverse-words.ts';
+import { DEFAULT_WORDS, parseWords, readReverseWord, reverseAnswer, reverseBalance, reverseMoney, WORD_KINDS, wordRefusal } from '../src/modules/bank/reverse-words.ts';
 
 const E8 = 100_000_000n;
 const held = (sum: bigint, currency = 'ILS') => ({ kind: 'IN', amount: sum * E8, currency });
@@ -51,5 +51,46 @@ describe('what is taken and what is left', () => {
   it('writes sums and the shortfall plainly', () => {
     assert.equal(reverseMoney(1234_50000000n, 'ILS'), '1,234.50 شيكل');
     assert.match(reverseAnswer({ kind: 'OUT', amount: 800n * E8 }, { received: 500n * E8, taken: 800n * E8, left: -300n * E8 }, 'ILS'), /أكبر من الرصيد بـ \*300 شيكل\*/);
+  });
+});
+
+describe('the words the office chooses', () => {
+  const with_ = (change: Partial<typeof DEFAULT_WORDS>) => ({ ...DEFAULT_WORDS, ...change });
+  it('reads the sum and the section, in either order', () => {
+    for (const text of ['2000 قسم الذهب', 'قسم الذهب 2000', '2000\nقسم الذهب', '٢٠٠٠ ش قسم الذهب', '2000 قسم ذهب', '+2000 قسم الذهب']) {
+      assert.deepEqual(readReverseWord(text), held(2000n), text);
+    }
+    assert.deepEqual(readReverseWord('500 سحب'), { kind: 'OUT', amount: 500n * E8, currency: 'ILS' });
+    assert.equal(readReverseWord('محمد 500 سحب'), null);
+    assert.equal(readReverseWord('2000'), null);
+  });
+  it('understands an added word, and no longer a removed one', () => {
+    assert.equal(readReverseWord('2000 ذهب'), null);
+    assert.deepEqual(readReverseWord('2000 ذهب', with_({ IN: ['ذهب'] })), held(2000n));
+    assert.equal(readReverseWord('2000 مذهبي', with_({ IN: ['ذهب'] })), null);
+    assert.equal(readReverseWord('لدي 2000 من قسم الصندوق', with_({ IN: ['ذهب'] })), null);
+    assert.deepEqual(readReverseWord('أخذت 300$', with_({ OUT: ['اخذت'] })), { kind: 'OUT', amount: 300n * E8, currency: 'USD' });
+    assert.equal(readReverseWord('سحب 500', with_({ OUT: [] })), null);
+    assert.deepEqual(readReverseWord('نفذت', with_({ DONE: ['نفّذت'] })), { kind: 'DONE' });
+    assert.deepEqual(readReverseWord('كم ضل؟', with_({ ASK_LEFT: ['كم ضل'] })), { kind: 'ASK_LEFT' });
+    assert.deepEqual(readReverseWord('تراجع', with_({ CANCEL: ['تراجع'] })), { kind: 'CANCEL' });
+    // Still not a movement: two sums, a price.
+    assert.equal(readReverseWord('ذهب 2000 و 500', with_({ IN: ['ذهب'] })), null);
+    assert.equal(readReverseWord('سعر ذهب 250', with_({ IN: ['ذهب'] })), null);
+  });
+  it('refuses what would count by mistake', () => {
+    assert.equal(wordRefusal('IN', 'ذهب', DEFAULT_WORDS), null);
+    for (const word of ['شيكل', 'دولار', '2000', 'ا', 'المتبقي', 'سعر', 'قسم ذهب', 'سحب', '…']) assert.ok(wordRefusal('IN', word, DEFAULT_WORDS), word);
+    assert.ok(wordRefusal('DONE', 'الغاء', DEFAULT_WORDS));
+  });
+  it('keeps the words as they were where nothing was stored, and its own list passes its own check', () => {
+    assert.deepEqual(parseWords({}), DEFAULT_WORDS);
+    assert.deepEqual(parseWords(null), DEFAULT_WORDS);
+    assert.deepEqual(parseWords({ OUT: ['اخذت'] }), with_({ OUT: ['اخذت'] }));
+    const kept = { IN: [], OUT: [], DONE: [], ASK_LEFT: [], CANCEL: [] } as unknown as typeof DEFAULT_WORDS;
+    for (const kind of WORD_KINDS) for (const word of DEFAULT_WORDS[kind]) {
+      assert.equal(wordRefusal(kind, word, kept), null, word);
+      kept[kind] = [...kept[kind], word];
+    }
   });
 });

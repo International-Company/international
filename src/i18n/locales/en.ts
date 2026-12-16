@@ -125,6 +125,7 @@ const en = {
     tuck: 'Hide the menu',
     untuck: 'Show the menu',
     privateBot: 'Private number bot',
+    reverseGroup: 'Reverse movements',
     inbox: 'Customer WhatsApp',
     remittanceBoard: 'Remittance board',
     remittanceRoutes: 'Remittance routes',

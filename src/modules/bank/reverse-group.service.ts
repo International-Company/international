@@ -19,7 +19,7 @@ import {
 } from '@/modules/whatsapp/whatsapp.service';
 import { markOf } from './group-marks';
 import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
-import { readReverseWord, reverseAnswer, reverseBalance } from './reverse-words';
+import { parseWords, readReverseWord, reverseAnswer, reverseBalance, type ReverseWords } from './reverse-words';
 import { readTransferRequests } from './transfer-request';
 
 const log = createLogger('bank:reverse-group');
@@ -36,9 +36,13 @@ const log = createLogger('bank:reverse-group');
  * no ledger, no page. What is kept here is only what the sums are made of.
  */
 
+export const REVERSE_WORDS_SETTING = 'bank.reverseWords';
+
 export interface ReverseDeps {
   group: () => Promise<string>;
   channels: () => Promise<string[]>;
+  /** The words the office has the bot understand. */
+  words: () => Promise<ReverseWords>;
   answer: (chat: string, quote: { id: string; author: string | null; text: string }, text: string) => Promise<string | null>;
   judge: typeof judgeReceiptPhoto;
   read: typeof readReceiptPhoto;
@@ -48,6 +52,7 @@ export interface ReverseDeps {
 const live: ReverseDeps = {
   group: async () => parseRoutes(await settings.getString('whatsapp.groupRoutes')).REVERSE_MOVES?.id ?? '',
   channels: () => transferChannels(),
+  words: async () => parseWords(await settings.get(REVERSE_WORDS_SETTING)),
   answer: async (chat, quote, text) => (await answerInGroup(chat, quote, { text }))?.key?.id ?? null,
   judge: judgeReceiptPhoto,
   read: readReceiptPhoto,
@@ -228,7 +233,7 @@ export async function readSighting(sighting: GroupSighting, deps: ReverseDeps = 
     // A transfer the bot passed on here is a transfer all the same; nothing else of its own is read.
     if (await keepTransfers(deps, at, sighting.text)) return;
     if (bot) return;
-    const word = readReverseWord(sighting.text);
+    const word = readReverseWord(sighting.text, await deps.words());
     if (word?.kind === 'IN') {
       const entry = await keep({ chat: at.chat, waId: at.waId, kind: 'IN', amount: word.amount, currency: word.currency, byName: at.name });
       if (entry) await say(deps, at, { kind: 'IN', amount: word.amount }, word.currency, entry.id);
@@ -272,7 +277,7 @@ export async function readEdit(edit: GroupEdit, deps: ReverseDeps = live): Promi
       await keepTransfers(deps, at, edit.text);
       return;
     }
-    const word = readReverseWord(edit.text);
+    const word = readReverseWord(edit.text, await deps.words());
     if (word?.kind !== 'IN') return;
     const known = await prisma.reverseMove.findFirst({ where: { chat: edit.chat, waId: edit.waId, kind: 'IN' } });
     if (!known) {
@@ -289,7 +294,7 @@ export async function readEdit(edit: GroupEdit, deps: ReverseDeps = live): Promi
 /** Written while the link was down: a balance or a transfer is still counted, or every figure after it is wrong. */
 export async function readLate(late: LateGroupText, deps: ReverseDeps = live): Promise<void> {
   if ((await deps.group()) !== late.chat) return;
-  const word = readReverseWord(late.text);
+  const word = readReverseWord(late.text, await deps.words());
   if (word && word.kind !== 'IN' && word.kind !== 'OUT') return;
   // Only what came after the group began to be counted.
   const begun = await prisma.reverseMove.findFirst({ where: { chat: late.chat, createdAt: { lt: late.at } }, select: { id: true } });

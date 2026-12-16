@@ -127,6 +127,7 @@ const ar: Dictionary = {
     tuck: 'إخفاء القائمة',
     untuck: 'إظهار القائمة',
     privateBot: 'بوت الرقم الخاص',
+    reverseGroup: 'الحركات العكسية',
     inbox: 'واتساب العملاء',
     remittanceBoard: 'لوحة الحوالات',
     remittanceRoutes: 'توجيه الحوالات',

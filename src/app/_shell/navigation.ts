@@ -407,6 +407,13 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['settings.view'],
       },
       {
+        // The group the gold section's balance is counted in, and the words the bot understands there.
+        href: '/manage/reverse-group',
+        labelKey: 'nav.reverseGroup',
+        icon: 'handover',
+        permissions: ['settings.view'],
+      },
+      {
         href: '/manage/settings',
         labelKey: 'nav.settings',
         icon: 'settings',

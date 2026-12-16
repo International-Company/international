@@ -52,26 +52,109 @@ function oneSum(text: string): bigint | null {
   return scaled > 0n ? scaled : null;
 }
 
-const HELD = /(^|\s)(و?(لدي|لديه|لدينا|عندي|عندنا|معي|معنا|رصيد|رصيدي|استلمت|استلمنا|استلام|وصل|وصلني|وصلنا|دخل|اضافه|اضف))(\s|:|$)|(قسم|حساب|من) ?الذهب/;
-const TAKEN = /^(سحب|سحبت|سحبنا|خصم|خصمت|اخصم|صرف|صرفت)(\s|:)/;
+/** What the words of the group mean, each list the office's own to change. */
+export const WORD_KINDS = ['IN', 'OUT', 'DONE', 'ASK_LEFT', 'CANCEL'] as const;
+export type WordKind = (typeof WORD_KINDS)[number];
+export type ReverseWords = Record<WordKind, string[]>;
+
+/** The words as they were before anyone changed them. «…» stands for anything written between. */
+export const DEFAULT_WORDS: ReverseWords = {
+  IN: [
+    'قسم الذهب', 'حساب الذهب', 'من الذهب', 'رصيد … ذهب', 'رصيدي … ذهب', 'لدي … ذهب', 'لديه … ذهب', 'لدينا … ذهب',
+    'عندي … ذهب', 'عندنا … ذهب', 'معي … ذهب', 'معنا … ذهب', 'استلمت … ذهب', 'استلمنا … ذهب', 'استلام … ذهب',
+    'وصل … ذهب', 'وصلني … ذهب', 'وصلنا … ذهب', 'دخل … ذهب', 'إضافة … ذهب', 'أضف … ذهب',
+  ],
+  OUT: ['سحب', 'سحبت', 'سحبنا', 'خصم', 'خصمت', 'اخصم', 'صرف', 'صرفت'],
+  DONE: ['تم', 'تمت', 'تم التنفيذ', 'تم التحويل', 'تم الإرسال', 'تم الحوالة', 'تمت الحوالة', 'تم تنفيذها', 'تم تحويلها'],
+  ASK_LEFT: ['المتبقي', 'الباقي', 'الرصيد', 'بقي'],
+  CANCEL: ['إلغاء', 'الغي', 'ملغي', 'ملغية', 'ملغاة'],
+};
+
 const NOT_A_BALANCE = /سعر|اسعار|غرام|جرام|عيار|اونص|[?؟]|(^|\s)كم(\s|$)|متبقي|باقي|بقي/;
+const MONEY_WORD = /^(ش|شيكل|شواكل|شيقل|دولار|دينار|يورو|الف|الاف|usd|ils|jod|eur|nis)$/i;
 
-export function readReverseWord(text: string | null | undefined): ReverseWord | null {
+/** A message's words one by one, «ال» and the marks around them aside: «الذهب» and «ذهب» are one word. */
+const tokens = (text: string): string[] =>
+  fold(text)
+    .replace(/\.{2,}/g, ' … ')
+    .replace(/[^\p{L}\p{N}…]+/gu, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => (/^(ال|لل).{3,}$/.test(word) ? word.slice(2) : word));
+
+/** Whether the message holds the words, whole and in their order: next to each other, or apart where «…» is written. */
+function holds(message: string[], phrase: string): boolean {
+  const parts: string[][] = [[]];
+  for (const word of tokens(phrase)) {
+    if (word === '…') parts.push([]);
+    else parts[parts.length - 1]!.push(word);
+  }
+  const wanted = parts.filter((part) => part.length > 0);
+  if (wanted.length === 0) return false;
+  let from = 0;
+  for (const part of wanted) {
+    let at = -1;
+    for (let index = from; index + part.length <= message.length && at < 0; index++) {
+      if (part.every((word, offset) => message[index + offset] === word || (offset === 0 && message[index] === `و${word}`))) at = index;
+    }
+    if (at < 0) return false;
+    from = at + part.length;
+  }
+  return true;
+}
+
+const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && a.every((word, index) => word === b[index]);
+
+/** The stored lists; one never changed, or unreadable, is as it was. */
+export function parseWords(raw: unknown): ReverseWords {
+  const stored = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<WordKind, unknown>>;
+  const listOf = (kind: WordKind) => {
+    const list = stored[kind];
+    return Array.isArray(list) ? list.filter((word): word is string => typeof word === 'string') : DEFAULT_WORDS[kind];
+  };
+  return { IN: listOf('IN'), OUT: listOf('OUT'), DONE: listOf('DONE'), ASK_LEFT: listOf('ASK_LEFT'), CANCEL: listOf('CANCEL') };
+}
+
+/** Why a word cannot be put in a list, or null when it can: money is counted by these, so none may be vague. */
+export function wordRefusal(kind: WordKind, word: string, words: ReverseWords): string | null {
+  const said = tokens(word).filter((part) => part !== '…');
+  if (said.join('').length < 2) return 'اكتب كلمة من حرفين على الأقل';
+  if (word.trim().length > 40) return 'الكلمة طويلة جداً';
+  if (/\d/.test(fold(word))) return 'اكتب الكلمة وحدها دون المبلغ';
+  if (said.every((part) => MONEY_WORD.test(part))) return 'اسم العملة وحده لا يكفي: كل مبلغ يُكتب سيُحسب';
+  if ((kind === 'IN' || kind === 'OUT') && NOT_A_BALANCE.test(fold(word))) return 'هذه كلمة سؤال أو سعر، فلا تُحسب حركة';
+  if ((kind === 'DONE' || kind === 'ASK_LEFT' || kind === 'CANCEL') && /…|\.{2,}/.test(word)) return 'اكتب العبارة كاملة دون «…»';
+  for (const other of WORD_KINDS) {
+    if (words[other].some((entry) => same(tokens(entry), tokens(word)))) return other === kind ? 'موجودة في القائمة' : 'موجودة في قائمة أخرى';
+  }
+  return null;
+}
+
+export function readReverseWord(text: string | null | undefined, words: ReverseWords = DEFAULT_WORDS): ReverseWord | null {
   if (!text) return null;
-  const words = fold(text);
-  if (!words || words.length > 160) return null;
-  const plain = words.replace(/[.!،,:؟?✅👍]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const folded = fold(text);
+  if (!folded || folded.length > 160) return null;
+  const said = tokens(text);
+  const whole = (kind: WordKind, message: string[]) => words[kind].some((word) => same(tokens(word), message));
 
-  if (/^(الغاء|الغي|ملغي|ملغيه|ملغاه)( الحركه)?$/.test(plain)) return { kind: 'CANCEL' };
-  if (/^(تم|تمت)( (التنفيذ|التحويل|الارسال|الحواله|تنفيذها|تحويلها))?$/.test(plain)) return { kind: 'DONE' };
-  if (/^(كم )?(ال)?(متبقي|باقي|رصيد|بقي)( (لدي|معي|عندي))?( من)?( (قسم|حساب|رصيد))?( الذهب)?$/.test(plain)) return { kind: 'ASK_LEFT' };
+  if (whole('CANCEL', said) || (said.length > 1 && said.at(-1) === 'حركه' && whole('CANCEL', said.slice(0, -1)))) return { kind: 'CANCEL' };
+  if (whole('DONE', said)) return { kind: 'DONE' };
+  // «كم المتبقي لدي من قسم الذهب» asks the same as «المتبقي».
+  const asked = said[0] === 'كم' ? said.slice(1) : said;
+  const bare = asked.join(' ').replace(/( (لدي|معي|عندي))?( من)?( (قسم|حساب|رصيد))?( ذهب)?$/, '').split(' ');
+  if (whole('ASK_LEFT', said) || whole('ASK_LEFT', asked) || whole('ASK_LEFT', bare)) return { kind: 'ASK_LEFT' };
 
-  if (NOT_A_BALANCE.test(words)) return null;
-  const taken = TAKEN.test(words);
-  if (!taken && !(words.includes('ذهب') && HELD.test(words))) return null;
-  const amount = oneSum(words);
+  if (NOT_A_BALANCE.test(folded)) return null;
+  // Taken out: the word first, «سحب 500 …», or nothing but the sum and the word, «500 سحب».
+  const noSum = said.filter((word) => !/^\d+$/.test(word) && !MONEY_WORD.test(word));
+  const taken = words.OUT.some((word) => {
+    const phrase = tokens(word);
+    return same(phrase, said.slice(0, phrase.length)) || same(phrase, noSum);
+  });
+  if (!taken && !words.IN.some((word) => holds(said, word))) return null;
+  const amount = oneSum(folded);
   if (amount === null) return null;
-  const currency = CURRENCIES.find(([pattern]) => pattern.test(words))?.[1] ?? 'ILS';
+  const currency = CURRENCIES.find(([pattern]) => pattern.test(folded))?.[1] ?? 'ILS';
   return { kind: taken ? 'OUT' : 'IN', amount, currency };
 }
 

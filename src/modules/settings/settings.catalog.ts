@@ -785,6 +785,12 @@ export const SETTINGS: SettingDefinition[] = [
     descriptionEn: 'Chosen on the WhatsApp panel', descriptionAr: 'تُختار من لوحة الواتساب',
   },
   {
+    // What the bot understands in the reverse-movements group: a list of words for each meaning.
+    key: 'bank.reverseWords', category: 'whatsapp', type: 'json', defaultValue: {}, hidden: true,
+    labelEn: 'Words understood in the reverse-movements group', labelAr: 'ما يفهمه البوت في مجموعة الحركات العكسية',
+    descriptionEn: 'Set on the reverse-movements page', descriptionAr: 'يُضبط من صفحة «الحركات العكسية»',
+  },
+  {
     key: 'whatsapp.forwardRules', category: 'whatsapp', type: 'string', defaultValue: '[]', hidden: true,
     labelEn: 'Messages passed from group to group', labelAr: 'نقل الرسائل من مجموعة إلى أخرى',
     descriptionEn: 'Set on the WhatsApp panel', descriptionAr: 'تُضبط من لوحة الواتساب',
