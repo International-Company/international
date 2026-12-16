@@ -73,14 +73,17 @@ export const DEFAULT_WORDS: ReverseWords = {
 const NOT_A_BALANCE = /سعر|اسعار|غرام|جرام|عيار|اونص|[?؟]|(^|\s)كم(\s|$)|متبقي|باقي|بقي/;
 const MONEY_WORD = /^(ش|شيكل|شواكل|شيقل|دولار|دينار|يورو|الف|الاف|usd|ils|jod|eur|nis)$/i;
 
-/** A message's words one by one, «ال» and the marks around them aside: «الذهب» and «ذهب» are one word. */
+/**
+ * A message's words one by one, «ال» and the marks around them aside: «الذهب»
+ * and «ذهب» are one word — and so is «الدهب», the ذ written as it is said.
+ */
 const tokens = (text: string): string[] =>
   fold(text)
     .replace(/\.{2,}/g, ' … ')
     .replace(/[^\p{L}\p{N}…]+/gu, ' ')
     .split(' ')
     .filter(Boolean)
-    .map((word) => (/^(ال|لل).{3,}$/.test(word) ? word.slice(2) : word));
+    .map((word) => (/^(ال|لل).{3,}$/.test(word) ? word.slice(2) : word).replace(/ذ/g, 'د'));
 
 /** Whether the message holds the words, whole and in their order: next to each other, or apart where «…» is written. */
 function holds(message: string[], phrase: string): boolean {
@@ -141,7 +144,7 @@ export function readReverseWord(text: string | null | undefined, words: ReverseW
   if (whole('DONE', said)) return { kind: 'DONE' };
   // «كم المتبقي لدي من قسم الذهب» asks the same as «المتبقي».
   const asked = said[0] === 'كم' ? said.slice(1) : said;
-  const bare = asked.join(' ').replace(/( (لدي|معي|عندي))?( من)?( (قسم|حساب|رصيد))?( ذهب)?$/, '').split(' ');
+  const bare = asked.join(' ').replace(/( (لدي|معي|عندي))?( من)?( (قسم|حساب|رصيد))?( دهب)?$/, '').split(' ');
   if (whole('ASK_LEFT', said) || whole('ASK_LEFT', asked) || whole('ASK_LEFT', bare)) return { kind: 'ASK_LEFT' };
 
   if (NOT_A_BALANCE.test(folded)) return null;

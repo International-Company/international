@@ -64,6 +64,14 @@ describe('the words the office chooses', () => {
     assert.equal(readReverseWord('محمد 500 سحب'), null);
     assert.equal(readReverseWord('2000'), null);
   });
+  it('reads «الدهب» as «الذهب»', () => {
+    for (const text of ['450 شيكل\nقسم الدهب', '450 قسم الدهب', 'قسم دهب 450', 'لدي 450 ش من الدهب']) {
+      assert.deepEqual(readReverseWord(text), held(450n), text);
+    }
+    assert.deepEqual(readReverseWord('كم المتبقي من الدهب'), { kind: 'ASK_LEFT' });
+    assert.equal(readReverseWord('سعر الدهب 250'), null);
+    assert.equal(wordRefusal('IN', 'قسم الدهب', DEFAULT_WORDS), 'موجودة في القائمة');
+  });
   it('understands an added word, and no longer a removed one', () => {
     assert.equal(readReverseWord('2000 ذهب'), null);
     assert.deepEqual(readReverseWord('2000 ذهب', with_({ IN: ['ذهب'] })), held(2000n));
