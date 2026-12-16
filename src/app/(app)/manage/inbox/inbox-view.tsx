@@ -565,6 +565,15 @@ function Conversations({
     window.history.replaceState(window.history.state, '', url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [withNotices]);
+  // Come from a work log: that conversation alone.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const chat = url.searchParams.get('chat');
+    if (!chat || url.searchParams.get('notice')) return;
+    setSelected(chat);
+    url.searchParams.delete('chat');
+    window.history.replaceState(window.history.state, '', url);
+  }, []);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [photo, setPhoto] = useState<{ data: string; preview: string } | null>(null);

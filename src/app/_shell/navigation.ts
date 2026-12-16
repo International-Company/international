@@ -353,6 +353,14 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['exchange.transaction.viewAll'],
       },
       {
+        // What the inquiries desk answered and did, for who watches the conversations.
+        href: '/manage/inquiry-log',
+        labelKey: 'nav.inquiryLog',
+        icon: 'activity',
+        permissions: ['customers.whatsapp.monitor'],
+        notForInquiry: true,
+      },
+      {
         href: '/treasury/differences',
         labelKey: 'nav.differences',
         icon: 'handover',

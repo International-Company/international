@@ -6,6 +6,7 @@ import { toJsonSafe } from '@/core/http/json';
 import { INQUIRY_REMITTANCES } from '@/core/security/inquiry';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import { assertNoticeSeen } from '@/modules/whatsapp/hidden-chats';
+import { logNotice } from '@/modules/whatsapp/inbox-log';
 import {
   decideNotice,
   noticeDetail,
@@ -144,7 +145,11 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
   bodySchema: actionSchema,
   handler: async ({ params, body, actor, session }) => {
     await assertNoticeSeen(actor, params.id);
-    if (body.action === 'send') return sendForCheck(OFFICE_OWNER, params.id, body.agentChat);
+    if (body.action === 'send') {
+      const sent = await sendForCheck(OFFICE_OWNER, params.id, body.agentChat);
+      await logNotice(actor, params.id, 'CHECKED');
+      return sent;
+    }
     if (body.action === 'options') return remitOptions(OFFICE_OWNER, params.id);
     if (body.action === 'pass') return toJsonSafe(await passToCustomer(OFFICE_OWNER, params.id, body.replyId));
     if (body.action === 'remitOut') {
@@ -207,7 +212,9 @@ export const POST = route<z.infer<typeof actionSchema>, unknown, z.infer<typeof 
       );
     }
     if (body.action === 'decide') {
-      return decideNotice(OFFICE_OWNER, params.id, body.decision, session.user.fullNameAr || actor.name);
+      const decided = await decideNotice(OFFICE_OWNER, params.id, body.decision, session.user.fullNameAr || actor.name);
+      await logNotice(actor, params.id, body.decision);
+      return decided;
     }
     return reopenNotice(OFFICE_OWNER, params.id);
   },

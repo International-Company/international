@@ -123,9 +123,12 @@ export async function setHidden(chatId: string, hidden: boolean, from: readonly 
 }
 
 /** Who a conversation can be hidden from: everyone active with the inbox, but those who watch it. */
-export async function inboxStaff() {
+export const inboxStaff = () => staffWho((may) => may('customers.whatsapp') && !may('customers.whatsapp.monitor'));
+
+/** The staff whose permissions answer to what is asked; the active alone, unless those who left are wanted too. */
+export async function staffWho(wanted: (may: (key: string) => boolean) => boolean, everyone = false) {
   const people = await prisma.user.findMany({
-    where: { status: 'ACTIVE' },
+    where: everyone ? {} : { status: 'ACTIVE' },
     orderBy: { fullNameAr: 'asc' },
     select: {
       id: true,
@@ -146,7 +149,7 @@ export async function inboxStaff() {
         !own.some((entry) => entry.effect === 'DENY' && entry.permission.key === key) &&
         (own.some((entry) => entry.permission.key === key) ||
           person.roles.some(({ role }) => role.permissions.some((entry) => entry.permission.key === key)));
-      return may('customers.whatsapp') && !may('customers.whatsapp.monitor');
+      return wanted(may);
     })
     .map((person) => ({
       id: person.id,

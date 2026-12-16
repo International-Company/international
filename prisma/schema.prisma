@@ -2676,8 +2676,10 @@ model TellerChatMessage {
   chat      TellerChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
   /// Written from the teller's number, here or on the phone.
   fromMe    Boolean
-  /// In a group: who wrote it, by their WhatsApp name.
+  /// In a group: who wrote it, by their WhatsApp name. Ours, written from the system: who of the staff.
   authorName String?
+  /// That person's account, so their work log does not hang on how their name is spelled.
+  staffId   String?
   text      String
   /// A photo sent with it, from the system.
   imageId   String?
@@ -2700,6 +2702,9 @@ model TellerChatMessage {
   @@index([waId])
   /// The answers to one message — an agent's word under the notice sent them — found without reading them all.
   @@index([quotedId])
+  /// One person's replies over some days, for their work log.
+  @@index([staffId, createdAt])
+  @@index([authorName, createdAt])
   @@map("teller_chat_messages")
 }
 

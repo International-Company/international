@@ -114,6 +114,12 @@ const quiet = {
 const digitsOf = (jid: string | null | undefined) =>
   jid?.endsWith('@s.whatsapp.net') ? jid.split('@')[0]!.split(':')[0]! : null;
 
+/** Who of the staff wrote a message from the system. */
+export interface StaffMember {
+  id: string;
+  name: string;
+}
+
 interface KeepExtra {
   mediaId?: string | null;
   mediaKind?: string | null;
@@ -125,7 +131,7 @@ interface KeepExtra {
   groupName?: string | null;
   authorName?: string | null;
   /** Ours, written from the system: who of the staff wrote it, shown to the staff alone. */
-  staffName?: string | null;
+  staff?: StaffMember | null;
   /** How far one of ours got: 2 when WhatsApp took it. */
   ack?: number | null;
 }
@@ -192,10 +198,11 @@ async function keep(
       chatId: row.id,
       fromMe,
       authorName: fromMe
-        ? (extra.staffName?.trim().slice(0, 80) || null)
+        ? (extra.staff?.name.trim().slice(0, 80) || null)
         : group
           ? (extra.authorName?.trim().slice(0, 80) || null)
           : null,
+      staffId: fromMe ? (extra.staff?.id ?? null) : null,
       text: text.slice(0, MAX_TEXT),
       imageId: extra.mediaId ?? null,
       mediaKind: extra.mediaKind ?? null,
@@ -877,11 +884,11 @@ export async function listChats(ownerId: string, reader: Reader) {
 
 /** Where the teller puts one of their conversations: open, waiting on the customer, done. */
 export async function setChatStatus(ownerId: string, id: string, status: ChatStatus) {
-  const row = await prisma.tellerChat.findFirst({ where: { id, ownerId }, select: { id: true } });
+  const row = await prisma.tellerChat.findFirst({ where: { id, ownerId }, select: { id: true, status: true } });
   if (!row) throw errors.notFound('TellerChat', id);
   // Put aside by the teller: the wait so far is no longer counted; the customer's next word starts it again.
   await prisma.tellerChat.update({ where: { id: row.id }, data: { status, ...(status !== 'OPEN' ? { waitingSince: null } : {}) } });
-  return { id: row.id, status };
+  return { id: row.id, status, changed: row.status !== status };
 }
 
 const SEARCH_HITS = 40;
@@ -1097,7 +1104,7 @@ export async function answer(
   text: string,
   photo?: string,
   quoteId?: string,
-  by?: string | null,
+  by?: StaffMember | null,
 ) {
   const words = text.trim();
   const image = photo ? readyImage(photo) : null;
@@ -1132,7 +1139,7 @@ export async function answer(
     mediaKind: imageId ? 'image' : null,
     waId,
     quotedWaId: target?.waId ?? null,
-    staffName: by ?? null,
+    staff: by ?? null,
   });
   // With the id WhatsApp gave it: the caller that must find this very message does so by it, not by its words.
   return { ...(await readChat(ownerId, id)), sentWaId: waId };
@@ -1148,7 +1155,7 @@ export async function answerVoice(
   id: string,
   recording: Buffer,
   quoteId?: string,
-  by?: string | null,
+  by?: StaffMember | null,
 ) {
   const row = await prisma.tellerChat.findFirst({ where: { id, ownerId } });
   if (!row) throw errors.notFound('TellerChat', id);
@@ -1178,7 +1185,7 @@ export async function answerVoice(
     mediaKind: kept ? 'audio' : null,
     waId,
     quotedWaId: target?.waId ?? null,
-    staffName: by ?? null,
+    staff: by ?? null,
   });
   return readChat(ownerId, id);
 }
@@ -1259,7 +1266,7 @@ export async function startChat(
   ownerId: string,
   typedPhone: string,
   text: string,
-  by: string | null,
+  by: StaffMember | null,
   reader: Reader,
 ) {
   const words = text.trim();
@@ -1311,5 +1318,5 @@ export async function startChat(
     log.warn('A teller message was not sent', { error });
     throw errors.precondition('WhatsApp did not take the message', 'errors.tellerSendFailed');
   }
-  return { id: await keep(ownerId, chat, jid, true, words, { waId, staffName: by ?? null }) };
+  return { id: await keep(ownerId, chat, jid, true, words, { waId, staff: by ?? null }) };
 }

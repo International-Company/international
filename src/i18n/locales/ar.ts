@@ -168,6 +168,7 @@ const ar: Dictionary = {
     myCounts: 'محاضر جردي',
     tellers: 'تقييم التلرات',
     activity: 'عمليات التلرات',
+    inquiryLog: 'سجل موظف الاستعلامات',
     deals: 'سجل الحركات',
     myReport: 'تقاريري',
     workDays: 'أيام العمل',

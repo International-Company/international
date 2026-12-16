@@ -166,6 +166,7 @@ const en = {
     myCounts: 'My counts',
     tellers: 'Tellers',
     activity: 'Teller activity',
+    inquiryLog: 'Inquiries work log',
     deals: 'Deals',
     myReport: 'My reports',
     workDays: 'Work days',
