@@ -57,6 +57,17 @@ describe('searching the bank log', () => {
     assert.equal(typedSum('059 123 4567'), 591_234_567n * 100_000_000n);
   });
 
+  it('finds a transfer by the number the bank printed on its receipt', () => {
+    const codes = ['2923307366772', 'FT25350XK9'];
+    for (const typed of ['2923307366772', '٢٩٢٣٣٠٧٣٦٦٧٧٢', '7366772', '6772', 'ft25350xk9', 'FT25350']) {
+      assert.equal(fits(typed, { codes }), true, typed);
+    }
+    assert.equal(fits('2923307366999', { codes }), false);
+    // A short number inside it is chance, not this transfer.
+    assert.equal(fits('3307', { codes }), false);
+    assert.equal(fits('2923307366772', {}), false);
+  });
+
   it('gives the database only letters written one way', () => {
     assert.equal(steadyPart('احمد'), 'حمد');
     assert.equal(steadyPart('الخليلي'), 'خل');

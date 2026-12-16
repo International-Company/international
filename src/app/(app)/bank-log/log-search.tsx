@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { plain } from '@/lib/arabic-search';
 import { Marked } from '@/ui/marked';
 import { cn } from '@/ui/utils';
-import { itemFits, itemKey, marksFor, type Item } from './types';
+import { codeFor, itemFits, itemKey, marksFor, OFFICE_ZONE, type Item } from './types';
 
 const RECENT_KEY = 'ifms.bankLog.recentSearches';
 const readRecent = (): string[] => {
@@ -168,16 +168,19 @@ export function LogSearch({
     const date = new Date(iso);
     const now = new Date();
     const tag = locale === 'ar' ? 'ar-u-nu-latn' : 'en-GB';
-    if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' });
+    const dayOf = (value: Date) => value.toLocaleDateString('en-CA', { timeZone: OFFICE_ZONE });
+    if (dayOf(date) === dayOf(now)) return date.toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: OFFICE_ZONE });
     return date.toLocaleDateString(tag, {
       day: 'numeric',
       month: 'short',
-      ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+      timeZone: OFFICE_ZONE,
+      ...(dayOf(date).slice(0, 4) === dayOf(now).slice(0, 4) ? {} : { year: 'numeric' }),
     });
   };
 
   const row = (item: Item, index: number) => {
     const mark = marks(item);
+    const code = codeFor(item, term);
     return (
       <li key={itemKey(item)} role="option" aria-selected={active === index} id={`log-result-${index}`} data-result={index}>
         <button
@@ -194,9 +197,11 @@ export function LogSearch({
           <span className="min-w-0 flex-1">
             <Marked text={item.name?.trim() || '—'} query={mark.name} className="block truncate text-sm font-bold text-content" />
             <span className="flex items-center gap-1.5 text-xs text-content-secondary">
-              {item.account && (
+              {/* Found by the number on its receipt: that number, not the account. */}
+              {code && <span className="shrink-0">{t('inquiryBank.code')}</span>}
+              {(code ?? item.account) && (
                 <span dir="ltr" className="truncate tabular-nums">
-                  <Marked text={item.account} query={mark.account} />
+                  <Marked text={(code ?? item.account)!} query={mark.account || (code ? mark.name : '')} />
                 </span>
               )}
               {item.bank && <span className="shrink-0 text-content-tertiary">· {item.bank}</span>}

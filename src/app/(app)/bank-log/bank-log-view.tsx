@@ -11,7 +11,7 @@ import { Button, Card, EmptyState, Skeleton } from '@/ui/primitives';
 import { Lightbox } from '../manage/inbox/chat-ui';
 import { ItemDialog } from './item-dialog';
 import { LogSearch } from './log-search';
-import { itemKey, marksFor, receiptSrc, type Item } from './types';
+import { codeFor, itemKey, marksFor, OFFICE_ZONE, receiptSrc, type Item } from './types';
 
 const today = (): DayRange => ({ from: keyOf(new Date()), to: keyOf(new Date()) });
 
@@ -95,6 +95,17 @@ export function BankLogView() {
       </span>
     );
 
+  /** Found by the number on its receipt: shown, or the row seems to have nothing to do with the search. */
+  const foundBy = (item: Item) => {
+    const code = answered ? codeFor(item, answered) : null;
+    return code ? (
+      <span className="block text-xs text-content-secondary">
+        {t('inquiryBank.code')}{' '}
+        <Marked text={code} query={marks(item).account || marks(item).name} className="ltr-content inline-block break-all tabular-nums" />
+      </span>
+    ) : null;
+  };
+
   const amount = (item: Item) => (
     <>
       <span className="ltr-content inline-block whitespace-nowrap font-semibold tabular-nums text-content">
@@ -156,7 +167,7 @@ export function BankLogView() {
               {data.items.map((item) => (
                 <tr key={itemKey(item)} className="border-t border-border-subtle align-middle">
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums text-content-secondary">
-                    {formatDateTime(item.at, locale)}
+                    {formatDateTime(item.at, locale, OFFICE_ZONE)}
                   </td>
                   <td className="px-4 py-3">
                     <Marked text={item.name ?? '—'} query={marks(item).name} className="font-medium text-content" />
@@ -165,6 +176,7 @@ export function BankLogView() {
                         <Marked text={item.reference} query={marks(item).account} className="ltr-content inline-block whitespace-nowrap" />
                       </span>
                     )}
+                    {foundBy(item)}
                   </td>
                   <td className="px-4 py-3">
                     <Marked
@@ -197,16 +209,26 @@ export function BankLogView() {
                   {item.bank && ` · ${item.bank}`}
                 </p>
                 <p className="text-xs text-content-tertiary">
-                  <span className="tabular-nums">{formatDateTime(item.at, locale)}</span>
+                  <span className="tabular-nums">{formatDateTime(item.at, locale, OFFICE_ZONE)}</span>
                   {item.by && ` · ${item.by}`}
                 </p>
+                {foundBy(item)}
                 {receipts(item)}
               </li>
             ))}
           </ul>
         </>
       )}
-      <ItemDialog item={opened} open={opened !== null && photo === null} onClose={() => setOpened(null)} onPhoto={setPhoto} />
+      <ItemDialog
+        item={opened}
+        open={opened !== null && photo === null}
+        onClose={() => setOpened(null)}
+        onPhoto={setPhoto}
+        onSearch={(next) => {
+          setOpened(null);
+          apply(next);
+        }}
+      />
       <Lightbox src={photo} onClose={() => setPhoto(null)} label={t('inquiryBank.receipt')} />
     </Card>
   );

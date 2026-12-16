@@ -37,7 +37,8 @@ export function formatDate(
   }).format(date);
 }
 
-export function formatDateTime(value: Date | string | number, locale: Locale): string {
+/** By the device's own clock, or by a place's when the office's time is what matters: a computer set to another country's is an hour out. */
+export function formatDateTime(value: Date | string | number, locale: Locale, timeZone?: string): string {
   const date = toDate(value);
   if (!date) return '—';
 
@@ -48,6 +49,7 @@ export function formatDateTime(value: Date | string | number, locale: Locale): s
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
+    timeZone,
   }).format(date);
 }
 

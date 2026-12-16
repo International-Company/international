@@ -79,6 +79,8 @@ export interface LogRow {
   names: (string | null | undefined)[];
   accounts: (string | null | undefined)[];
   reference: string | null;
+  /** The bank's own numbers for it, as its receipts show them. */
+  codes?: string[];
   amount: bigint;
   currency: string;
 }
@@ -100,9 +102,10 @@ function numberFits(row: LogRow, text: string, money: boolean): boolean {
     return last !== undefined && Number(last) === Number(digits);
   }
   const whole = (value: string | null | undefined) => folded(value ?? '').replace(/\D/g, '');
-  if (digits.length >= INSIDE_DIGITS) return [...row.accounts, row.reference].some((value) => whole(value).includes(digits));
+  if (digits.length >= INSIDE_DIGITS) return [...row.accounts, row.reference, ...(row.codes ?? [])].some((value) => whole(value).includes(digits));
   return (
     whole(row.reference).endsWith(digits) ||
+    (row.codes ?? []).some((code) => whole(code).endsWith(digits)) ||
     row.accounts.some((value) => {
       const account = whole(value);
       const phone = numberKey(account);
@@ -120,7 +123,7 @@ export function logRowFits(row: LogRow, query: LogQuery): boolean {
   if (query.words.length === 0) return true;
   // An account is also read without its spaces: «PS92 PALS» and «PS92PALS».
   const accounts = row.accounts.flatMap((value) => (value ? [value, value.replace(/[\s-]/g, '')] : []));
-  return wordsMatch([...row.names, row.reference, ...accounts].filter(Boolean).join(' '), query.words.join(' '));
+  return wordsMatch([...row.names, row.reference, ...accounts, ...(row.codes ?? [])].filter(Boolean).join(' '), query.words.join(' '));
 }
 
 /**
