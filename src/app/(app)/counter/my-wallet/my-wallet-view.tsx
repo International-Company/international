@@ -127,8 +127,9 @@ export function MyWalletView() {
   const pending = report.pendingCount;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-      <div className="space-y-4">
+    // One column as wide as the screen and no wider: a long name or account folds inside it.
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="min-w-0 space-y-4">
         {/* --- What waits to be sent --- */}
         <Card className="p-0">
           <h3 className="flex items-center gap-2 border-b border-border-subtle px-4 py-2.5 text-sm font-bold text-content">
@@ -146,6 +147,7 @@ export function MyWalletView() {
                   action={
                     <Button
                       size="sm"
+                      className="w-full sm:w-auto"
                       icon={<CheckCircle2 />}
                       onClick={() => {
                         setReceipt(null);
@@ -181,12 +183,12 @@ export function MyWalletView() {
         </Card>
       </div>
 
-      {/* --- The wallet, and its count --- */}
-      <div className="space-y-4">
+      {/* --- The wallet, and its count: above the lists on a phone, beside them on a wide screen --- */}
+      <div className="order-first min-w-0 space-y-4 lg:order-none">
         <Card className="space-y-3 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-content-secondary">{report.wallet.name}</span>
-            <span className="text-2xl font-extrabold tabular-nums text-content">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="min-w-0 break-words text-sm font-semibold text-content-secondary">{report.wallet.name}</span>
+            <span className="whitespace-nowrap text-2xl font-extrabold tabular-nums text-content">
               <Money value={report.wallet.balance} currency={report.wallet.currency} />
             </span>
           </div>

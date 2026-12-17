@@ -83,10 +83,10 @@ export function CopyChip({ value, label }: { value: string | null; label?: strin
       onClick={() => {
         void navigator.clipboard?.writeText(value).then(() => toast.success(t('ewallet.copied'), value));
       }}
-      className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-1 text-[13px] font-semibold text-content ring-1 ring-border-subtle hover:ring-primary"
+      className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-md bg-surface-sunken px-2.5 py-1 text-start text-[13px] sm:min-h-0 sm:gap-1 sm:px-2 font-semibold text-content ring-1 ring-border-subtle hover:ring-primary"
     >
-      <Copy className="size-3 text-content-tertiary" />
-      <span className="ltr-content">{label ?? value}</span>
+      <Copy className="size-3.5 shrink-0 text-content-tertiary sm:size-3" />
+      <span className="ltr-content min-w-0 [overflow-wrap:anywhere]">{label ?? value}</span>
     </button>
   );
 }
@@ -102,12 +102,12 @@ export function WalletSummary({ report }: { report: Report }) {
   const line = (label: string, value: string, tone?: 'in' | 'out' | 'total') => (
     <div
       className={cn(
-        'flex items-center justify-between px-3 py-2 text-sm',
+        'flex items-center justify-between gap-3 px-3 py-2 text-sm',
         tone === 'total' && 'bg-primary-subtle/60 font-bold text-primary-text',
       )}
     >
       <span className={tone === 'total' ? '' : 'text-content-secondary'}>{label}</span>
-      <span className={cn('tabular-nums', tone === 'in' && 'text-success-text', tone === 'out' && 'text-danger-text')}>
+      <span className={cn('shrink-0 whitespace-nowrap tabular-nums', tone === 'in' && 'text-success-text', tone === 'out' && 'text-danger-text')}>
         {tone === 'in' ? '+ ' : tone === 'out' ? '− ' : ''}
         <Money value={value} currency={currency} />
       </span>
@@ -152,7 +152,7 @@ export function AssignmentRow({ row, action }: { row: Assignment; action?: React
             {row.assignedByName ? ` · ${row.assignedByName}` : ''}
           </span>
         )}
-        {action && <span className="ms-auto">{action}</span>}
+        {action && <span className="ms-auto hidden sm:block">{action}</span>}
       </div>
       {!done ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -162,9 +162,11 @@ export function AssignmentRow({ row, action }: { row: Assignment; action?: React
         </div>
       ) : (
         <p className="text-xs text-content-secondary">
-          <span className="ltr-content">{row.account}</span> {row.name ? `· ${row.name}` : ''}
+          <span className="ltr-content [overflow-wrap:anywhere]">{row.account}</span> {row.name ? `· ${row.name}` : ''}
         </p>
       )}
+      {/* On a phone the button has a line of its own, under what is copied before it. */}
+      {action && <div className="pt-1 sm:hidden">{action}</div>}
     </li>
   );
 }
@@ -193,7 +195,7 @@ export function MovementList({ report, onCancel }: { report: Report; onCancel?: 
             {row.direction === 'IN' ? <ArrowDownLeft className="size-3.5" /> : <ArrowUpRight className="size-3.5" />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className={cn('block truncate font-medium text-content', row.cancelledAt && 'text-content-tertiary line-through')}>{row.note ?? row.reason}</span>
+            <span className={cn('line-clamp-2 font-medium text-content [overflow-wrap:anywhere] sm:line-clamp-1', row.cancelledAt && 'text-content-tertiary line-through')}>{row.note ?? row.reason}</span>
             <span className="block text-[10px] text-content-tertiary">
               <DateText value={row.createdAt} withTime />
               {row.createdBy ? ` · ${row.createdBy.fullNameAr}` : ''}
@@ -204,15 +206,18 @@ export function MovementList({ report, onCancel }: { report: Report; onCancel?: 
               )}
             </span>
           </span>
-          <span className={cn('shrink-0 font-semibold tabular-nums', row.direction === 'IN' ? 'text-success-text' : 'text-danger-text')}>
-            {row.direction === 'IN' ? '+' : '−'}
-            <Money value={row.amount} currency={report.wallet.currency} />
-          </span>
-          <span className="w-24 shrink-0 text-end tabular-nums text-content-tertiary">
-            <Money value={row.balanceAfter} currency={report.wallet.currency} />
+          {/* What moved, and what was left after it: one under the other on a phone, side by side on a wide screen. */}
+          <span className="flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums sm:flex-row sm:items-center sm:gap-2">
+            <span className={cn('font-semibold', row.direction === 'IN' ? 'text-success-text' : 'text-danger-text')}>
+              {row.direction === 'IN' ? '+' : '−'}
+              <Money value={row.amount} currency={report.wallet.currency} />
+            </span>
+            <span className="text-end text-[11px] text-content-tertiary sm:w-24 sm:text-xs">
+              <Money value={row.balanceAfter} currency={report.wallet.currency} />
+            </span>
           </span>
           {onCancel && (
-            <span className="w-12 shrink-0 text-end">
+            <span className="w-9 shrink-0 text-end sm:w-12">
               {row.cancellable && (
                 <button type="button" onClick={() => onCancel(row)} className="text-[11px] font-semibold text-danger-text hover:underline">
                   إلغاء
