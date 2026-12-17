@@ -97,6 +97,15 @@ describe('who may give a special price', () => {
   });
 });
 
+describe('when every special price waits for the manager', () => {
+  it('the teller gives none, whatever else the office allows him', () => {
+    assert.equal(
+      mayGrantOwn({ requestedRate: R(2.901), boardRate: R(2.9), costRate: R(3.0), selfPercent: 5, unlimited: true, askManager: true }),
+      false,
+    );
+  });
+});
+
 describe('a dollar price typed in the office’s favour', () => {
   it('applies within the teller’s room below the board', () => {
     assert.equal(withinOwnRoomBelow({ requestedRate: R(2.88), boardRate: R(2.9), selfPercent: 1 }), true);

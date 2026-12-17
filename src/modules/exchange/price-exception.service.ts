@@ -252,7 +252,10 @@ export function mayGrantOwn(input: {
   selfPercent: number;
   /** The office lets the teller set any special price himself. */
   unlimited?: boolean;
+  /** Every special price waits for the manager, whatever the rest allows. */
+  askManager?: boolean;
 }): boolean {
+  if (input.askManager) return false;
   if (input.unlimited) return true;
   if (!(input.selfPercent > 0)) return false;
   const basisPoints = BigInt(Math.round(input.selfPercent * 100));
@@ -303,13 +306,14 @@ export async function request(input: RequestInput, actor: Actor, db: DbClient = 
     throw errors.precondition('That is the board’s own price', 'errors.exceptionSameAsBoard');
   }
 
-  const [reference, day, selfPercent, cost, minutes, unlimited] = await Promise.all([
+  const [reference, day, selfPercent, cost, minutes, unlimited, asksManager] = await Promise.all([
     nextReference('PEX', db),
     currentOpenDay(actor.branchId, db, actor),
     settings.getNumber('exchange.priceException.selfGrantPercent', db),
     costRateFor(input.fromCurrency, input.toCurrency, db),
     settings.getNumber('exchange.priceException.minutes', db),
     settings.getBoolean('exchange.priceException.tellerSetsPrice', db),
+    settings.getBoolean('exchange.priceException.askManager', db),
   ]);
 
   /*
@@ -326,6 +330,10 @@ export async function request(input: RequestInput, actor: Actor, db: DbClient = 
    * is a request like any other — unless the office has let the teller set any
    * special price himself, in which case it always applies at once and the
    * manager is told, loudly when it is at or past cost.
+   *
+   * All of that only while the office has not said that every special price
+   * waits for the manager. Whoever may approve one is not asked to: there may be
+   * no second manager, and nobody approves their own.
    */
   const selfGranted = inOurFavour
     ? withinOwnRoomBelow({ requestedRate: input.requestedRate, boardRate: board.rate, selfPercent, unlimited })
@@ -335,6 +343,7 @@ export async function request(input: RequestInput, actor: Actor, db: DbClient = 
         costRate: cost,
         selfPercent,
         unlimited,
+        askManager: asksManager && !actor.permissions.includes(APPROVE_PERMISSION),
       });
   // In the office's favour beyond the room: refused, there is nobody to ask for it.
   if (inOurFavour && !selfGranted) {

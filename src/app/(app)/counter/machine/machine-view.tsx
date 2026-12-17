@@ -2835,25 +2835,34 @@ function PriceException({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState<Approval | null>(null);
+  /** Every special price waits for the manager, so he is told that before sending it. */
+  const [asksManager, setAsksManager] = useState(false);
+  /** The request last seen waiting: gone with nothing granted, the manager refused it. */
+  const asked = useRef<string | null>(null);
   const [left, setLeft] = useState(0);
 
   const outstanding = waiting !== null || approval !== null;
 
   const poll = useCallback(async () => {
     try {
-      const data = await api.get<{ mine?: Approval[]; anyAmount?: boolean }>(
+      const data = await api.get<{ mine?: Approval[]; anyAmount?: boolean; asksManager?: boolean }>(
         '/api/exchange/price-exceptions',
       );
+      setAsksManager(data.asksManager ?? false);
       const rows = data.mine ?? [];
       const live = rows.find((row) => row.status === 'APPROVED');
       const pending = rows.find((row) => row.status === 'PENDING');
+      const before = asked.current;
+      asked.current = pending?.id ?? null;
       setWaiting(pending ?? null);
+      if (before && live?.id === before) toast.success(t('exception.grantedMine'));
+      else if (before && !rows.some((row) => row.id === before)) toast.error(t('exception.refusedMine'));
       if (live) onApproval({ ...live, anyAmount: data.anyAmount ?? false });
     } catch {
       // A poll that fails changes nothing on screen; the teller still has the
       // board and can trade on it.
     }
-  }, [onApproval]);
+  }, [onApproval, toast, t]);
 
   /*
    * Asked once when the screen opens, whatever the state — the manager may have
@@ -2925,6 +2934,22 @@ function PriceException({
     }
   };
 
+  /** The customer left, or will take the board's price: nothing is left waiting on the manager. */
+  const withdraw = async () => {
+    if (!waiting) return;
+    setBusy(true);
+    asked.current = null;
+    try {
+      await api.post('/api/exchange/price-exceptions', { action: 'cancel', id: waiting.id });
+      setWaiting(null);
+    } catch (cause) {
+      const failure = describeFailure(cause, t as never);
+      toast.error(failure.title, failure.body);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       {approval && fits ? (
@@ -2947,10 +2972,19 @@ function PriceException({
           </Button>
         </div>
       ) : waiting ? (
-        <div className="flex items-center gap-3 rounded-2xl bg-surface-sunken px-4 py-3 text-sm">
-          <Loader2 className="size-4 animate-spin" />
-          {t('exception.pendingMine')}
-          <span className="font-mono ltr-content ms-auto text-xs">{waiting.reference}</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-surface-sunken px-4 py-3 text-sm">
+          <Loader2 className="size-4 shrink-0 animate-spin" />
+          <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
+            {t('exception.pendingMine')}
+            {waiting.requestedPrice && (
+              <span className="ltr-content font-semibold tabular-nums">
+                1 {waiting.base ?? base} = {rateText(waiting.requestedPrice)} {waiting.counter ?? counter}
+              </span>
+            )}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => void withdraw()} loading={busy}>
+            {t('exception.withdraw')}
+          </Button>
         </div>
       ) : (
         <Button
@@ -2967,14 +3001,14 @@ function PriceException({
         open={asking}
         onClose={() => setAsking(false)}
         title={t('exception.ask')}
-        description={t('exception.askHint')}
+        description={t(asksManager ? 'exception.askHintManager' : 'exception.askHint')}
         footer={
           <>
             <Button variant="ghost" onClick={() => setAsking(false)}>
               {t('common.cancel')}
             </Button>
             <Button variant="primary" onClick={ask} loading={busy} disabled={!wanted}>
-              {t('common.confirm')}
+              {t(asksManager ? 'exception.sendAsk' : 'common.confirm')}
             </Button>
           </>
         }

@@ -70,8 +70,12 @@ function readings() {
   };
 }
 
-export const GET = route({
-  handler: async ({ actor }) => {
+/** `waiting` leaves out what was decided: asked every few seconds by the card shown on any page. */
+const querySchema = z.object({ waiting: z.string().optional() });
+
+export const GET = route<unknown, z.infer<typeof querySchema>>({
+  querySchema,
+  handler: async ({ actor, query }) => {
     const canApprove = actor.permissions.includes(exceptions.APPROVE_PERMISSION);
     const read = readings();
 
@@ -81,6 +85,8 @@ export const GET = route({
         role: 'teller' as const,
         // Whether a granted price holds past the amount it was asked for.
         anyAmount: await settings.getBoolean('exchange.priceException.anyAmount'),
+        // Whether what he types waits for the manager, to be told before he sends it.
+        asksManager: await settings.getBoolean('exchange.priceException.askManager'),
         mine: await Promise.all(
           rows.map(async (row) => ({
             id: row.id,
@@ -104,7 +110,7 @@ export const GET = route({
 
     const [waiting, done] = await Promise.all([
       exceptions.pending(actor.branchId ?? null),
-      exceptions.recent(actor.branchId ?? null),
+      query.waiting ? [] : exceptions.recent(actor.branchId ?? null),
     ]);
 
     /*

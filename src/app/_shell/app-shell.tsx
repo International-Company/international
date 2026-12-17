@@ -37,6 +37,7 @@ import { useInboxUnread } from './inbox-unread';
 import { UsdtArrivalAlert } from './usdt-arrivals';
 import { GroupDoneAlert } from './group-done';
 import { AuditPrompt } from './audit-prompt';
+import { PriceRequestAlert } from './price-request-alert';
 
 /**
  * The application shell.
@@ -536,6 +537,8 @@ export function AppShell({
       />
       {/* A transfer passed on to a group and carried out there: told to the bank desk on any page. */}
       <GroupDoneAlert enabled={user.permissions.includes('exchange.transfer.confirm') || user.permissions.includes('bank.execute')} />
+      {/* A teller asking for a special price: in front of whoever decides it, on any page. */}
+      <PriceRequestAlert enabled={user.permissions.includes('exchange.priceException.approve')} />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}

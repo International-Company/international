@@ -375,6 +375,18 @@ export const SETTINGS: SettingDefinition[] = [
       'عدد الدقائق التي يبقى فيها السعر المُوافق عليه صالحاً. المقصود هو الزبون الواقف الآن — مدة تكفي لإتمام الصفقة ولا تكفي لتتحول موافقة غير مستعملة إلى خصم جاهز غداً.',
   },
   {
+    // Every special price waits for the manager, whatever the two settings below
+    // allow. Off, they decide again what the teller may apply on his own.
+    key: 'exchange.priceException.askManager', category: 'machine', type: 'boolean',
+    defaultValue: true,
+    labelEn: 'Every special price needs the manager',
+    labelAr: 'كل سعر مميز يحتاج موافقة المدير',
+    descriptionEn:
+      'When on, a special price a teller enters is sent to the manager and cannot be used until it is approved; the two settings below are not applied. When off, those two decide what a teller may apply himself.',
+    descriptionAr:
+      'عند التفعيل، أي سعر مميز يكتبه التلر يُرسل طلباً للمدير ولا يُستعمل قبل موافقته، ولا يُعمل بالإعدادين التاليين. عند الإيقاف، يحدد الإعدادان التاليان ما يطبّقه التلر بنفسه.',
+  },
+  {
     // The teller's own room to give a regular a better price, without waiting
     // for the manager. Inside it the price applies at once; beyond it, or below
     // the office's cost, it goes to the manager as before. Every one is still a
