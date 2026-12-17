@@ -467,6 +467,7 @@ function Conversations({
   canPay = true,
   canShare = false,
   canHide = false,
+  canGroup = false,
   monitor = false,
 }: {
   base: string;
@@ -486,6 +487,8 @@ function Conversations({
   canShare?: boolean;
   /** May keep a conversation from the staff: the manager. */
   canHide?: boolean;
+  /** May make groups and add people to them: the supervisor and the manager. */
+  canGroup?: boolean;
   /** Shows who waits on an answer and who has waited too long, above the list: the inquiries desk. */
   monitor?: boolean;
 }) {
@@ -1629,7 +1632,7 @@ function Conversations({
                     <span className="hidden sm:inline">{t('inbox.numberGroups')}</span>
                   </Button>
                 )}
-                {groupsApi && (
+                {groupsApi && canGroup && (
                   <Button
                     variant="secondary"
                     icon={<UserPlus />}
@@ -2972,6 +2975,7 @@ ${text}` : text));
                 phone={thread.phone}
                 group={thread.group}
                 candidates={groupsApi ? (rows ?? []) : undefined}
+                canGroup={canGroup}
                 onMention={(person) => {
                   // On a small screen the panel covers the box.
                   if (!window.matchMedia('(min-width: 1280px)').matches) setProfileOpen(false);
@@ -3310,11 +3314,13 @@ interface Watched {
  */
 export function InboxView({
   canWatch = false,
+  canGroup = false,
   canNotice = true,
   canPay = true,
   monitor = false,
 }: {
   canWatch?: boolean;
+  canGroup?: boolean;
   canNotice?: boolean;
   canPay?: boolean;
   monitor?: boolean;
@@ -3375,6 +3381,7 @@ export function InboxView({
         canPay={canPay}
         canShare={canWatch}
         canHide={canWatch}
+        canGroup={canGroup}
         monitor={monitor}
       />
     );

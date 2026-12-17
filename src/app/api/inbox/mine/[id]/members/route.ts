@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
-import { peopleSchema } from '@/modules/whatsapp/group-schemas';
+import { GROUP_KEEPERS, peopleSchema } from '@/modules/whatsapp/group-schemas';
 import { assertChatSeen } from '@/modules/whatsapp/hidden-chats';
 import { logInbox } from '@/modules/whatsapp/inbox-log';
 import { addMembers, groupMembers } from '@/modules/whatsapp/teller-groups.service';
@@ -23,6 +23,7 @@ const bodySchema = z.object({ people: peopleSchema });
 /** People added to it. */
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  anyPermission: GROUP_KEEPERS,
   paramsSchema,
   bodySchema,
   rateLimit: { key: 'inbox-group-add', limit: 30, windowSeconds: 3600 },

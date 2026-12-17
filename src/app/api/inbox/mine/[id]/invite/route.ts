@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
-import { personSchema } from '@/modules/whatsapp/group-schemas';
+import { GROUP_KEEPERS, personSchema } from '@/modules/whatsapp/group-schemas';
 import { assertChatSeen } from '@/modules/whatsapp/hidden-chats';
 import { inviteToGroup } from '@/modules/whatsapp/teller-groups.service';
 
@@ -11,6 +11,7 @@ const bodySchema = z.object({ person: personSchema });
 /** The group's link, sent to a person WhatsApp would not add to it. */
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  anyPermission: GROUP_KEEPERS,
   paramsSchema,
   bodySchema,
   handler: async ({ params, body, actor, session }) => {

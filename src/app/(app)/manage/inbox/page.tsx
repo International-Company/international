@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { inquiryOnly, noticesRefused } from '@/core/security/inquiry';
 import { requirePagePermission } from '@/modules/auth/context';
+import { keepsGroups } from '@/modules/whatsapp/group-schemas';
 import { InboxView } from './inbox-view';
 
 export const metadata: Metadata = { title: 'Customer WhatsApp' };
@@ -12,6 +13,8 @@ export default async function InboxPage() {
   return (
     <InboxView
       canWatch={session.user.permissions.includes('customers.whatsapp.monitor')}
+      // Making groups and adding people to them: the supervisor and the manager.
+      canGroup={keepsGroups(session.user.permissions)}
       // The inquiries desk answers; it takes remittances only when the manager allowed it,
       // and never records their money.
       canNotice={!noticesRefused(session.user.permissions)}

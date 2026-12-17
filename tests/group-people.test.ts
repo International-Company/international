@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { keepsGroups } from '../src/modules/whatsapp/group-schemas.ts';
+import { SYSTEM_ROLES, resolveRolePermissions } from '../src/core/security/permissions.ts';
 import { addTo, makeGroup, plainJid, refusalFrom, refusals, type AddAnswer, type GroupSocket, type Member } from '../src/modules/whatsapp/group-people.ts';
 
 const A = '970599000001@s.whatsapp.net';
@@ -53,6 +55,20 @@ describe('WhatsApp’s answer for a person added to a group', () => {
 
   it('never counts a person with no answer as added', () => {
     assert.deepEqual([...refusals([A, B], [{ status: '200', jid: A }])], [[B, 'failed']]);
+  });
+});
+
+describe('who adds people to groups', () => {
+  const of = (key: string) => resolveRolePermissions(SYSTEM_ROLES.find((role) => role.key === key)!);
+
+  it('is the manager, and the teller named supervisor', () => {
+    assert.equal(keepsGroups(of('ADMIN')), true);
+    assert.equal(keepsGroups([...of('TELLER'), 'treasury.supervise']), true);
+  });
+
+  it('is no teller, nor the inquiries desk', () => {
+    assert.equal(keepsGroups(of('TELLER')), false);
+    assert.equal(keepsGroups(of('INQUIRY')), false);
   });
 });
 

@@ -82,6 +82,7 @@ export function CustomerPanel({
   phone,
   group,
   candidates,
+  canGroup = false,
   onMention,
   media,
   onOpenPhoto,
@@ -94,6 +95,8 @@ export function CustomerPanel({
   group?: boolean;
   /** Who can be added, when this is a group of the number's own. */
   candidates?: GroupCandidate[];
+  /** May add to it. */
+  canGroup?: boolean;
   onMention?: (person: Mention) => void;
   media: Media[];
   onOpenPhoto: (src: string) => void;
@@ -206,7 +209,7 @@ export function CustomerPanel({
           )}
         </div>
 
-        {group && candidates && <GroupMembers chatId={chatId} candidates={candidates} onMention={onMention} />}
+        {group && candidates && <GroupMembers chatId={chatId} candidates={candidates} mayAdd={canGroup} onMention={onMention} />}
 
         {!profile ? (
           <Skeleton className="h-48 w-full rounded-2xl" />

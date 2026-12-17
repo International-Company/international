@@ -364,10 +364,13 @@ export interface Members {
 export function GroupMembers({
   chatId,
   candidates,
+  mayAdd,
   onMention,
 }: {
   chatId: string;
   candidates: GroupCandidate[];
+  /** The supervisor and the manager; the others see who is in it. */
+  mayAdd: boolean;
   /** Asks one of them something in the group: their name put in the box. */
   onMention?: (person: Mention) => void;
 }) {
@@ -432,13 +435,13 @@ export function GroupMembers({
       <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-content-tertiary">
         <Users className="size-3.5" />
         <span className="flex-1">{group ? t('inbox.groupMembers', { count: group.members.length }) : t('inbox.groupMake.members')}</span>
-        {group?.canAdd && (
+        {mayAdd && group?.canAdd && (
           <Button size="sm" variant="secondary" icon={<UserPlus />} onClick={() => setAdding(true)}>
             {t('inbox.groupMake.add')}
           </Button>
         )}
       </div>
-      {group && !group.canAdd && <p className="mb-2 text-xs text-content-tertiary">{t('inbox.groupMake.adminsOnly')}</p>}
+      {mayAdd && group && !group.canAdd && <p className="mb-2 text-xs text-content-tertiary">{t('inbox.groupMake.adminsOnly')}</p>}
       {failed ? (
         <div className="space-y-2 py-3 text-center">
           <p className="text-sm text-content-tertiary">{t('errors.groupNoAnswer')}</p>
