@@ -23,6 +23,9 @@ import { jsonResponse } from './json';
 
 const log = createLogger('http');
 
+/** An answer slower than this is written down, by its path and time alone. */
+const SLOW_MS = 1_500;
+
 export interface RouteContext<TBody, TQuery, TParams> {
   request: NextRequest;
   body: TBody;
@@ -186,7 +189,9 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
         },
       });
 
-      log.debug('request', { path, method: request.method, ms: Date.now() - startedAt });
+      const ms = Date.now() - startedAt;
+      if (ms > SLOW_MS) log.warn('Slow answer', { path, method: request.method, ms });
+      else log.debug('request', { path, method: request.method, ms });
 
       if (result instanceof Response) return result;
       if (result === undefined || result === null) return new Response(null, { status: 204 });

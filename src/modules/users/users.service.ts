@@ -6,6 +6,7 @@ import { generatePassword } from '@/core/security/password';
 import { PERMISSIONS_BY_KEY } from '@/core/security/permissions';
 import * as audit from '@/modules/audit/audit.service';
 import { applyNewPassword } from '@/modules/auth/auth.service';
+import { forgetRights } from '@/modules/auth/rights-cache';
 import { revokeAllUserSessions } from '@/modules/auth/session.service';
 import { containsInsensitive } from '@/core/db/search';
 
@@ -328,6 +329,7 @@ export async function updateUser(
       await revokeAllUserSessions(id, `STATUS_${input.status}`, {}, tx);
     }
   }, db);
+  forgetRights();
 }
 
 export async function resetPassword(
@@ -511,6 +513,7 @@ export async function setUserRoles(
     // Session snapshots carry resolved permissions, so they must be rebuilt.
     await revokeAllUserSessions(id, 'ROLES_CHANGED', {}, tx);
   }, db);
+  forgetRights();
 }
 
 export async function setUserPermissionOverrides(
@@ -562,6 +565,7 @@ export async function setUserPermissionOverrides(
 
     await revokeAllUserSessions(id, 'PERMISSIONS_CHANGED', {}, tx);
   }, db);
+  forgetRights();
 }
 
 // ---------------------------------------------------------------------------
@@ -637,4 +641,5 @@ export async function setRolePermissions(
       await revokeAllUserSessions(holder.userId, 'ROLE_PERMISSIONS_CHANGED', {}, tx);
     }
   }, db);
+  forgetRights();
 }

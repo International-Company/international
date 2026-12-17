@@ -729,8 +729,21 @@ export async function cancelledLog(actor: Actor, range: { from: Date; to: Date }
  * seconds by the open desk, so it shows what changed at once; each figure is
  * read from an index or a small table, so asking is cheap.
  */
-export async function deskPulse(actor: Actor, db: DbClient = prisma): Promise<string> {
+let beat: { at: number; pulse: Promise<string> } | null = null;
+
+export async function deskPulse(actor: Actor): Promise<string> {
   requireDesk(actor);
+  // The same for everyone at the desk: those asking within a second and a half share one reading.
+  if (beat && Date.now() - beat.at < 1_500) return beat.pulse;
+  const mine = { at: Date.now(), pulse: readPulse(prisma) };
+  beat = mine;
+  mine.pulse.catch(() => {
+    if (beat === mine) beat = null;
+  });
+  return mine.pulse;
+}
+
+async function readPulse(db: DbClient): Promise<string> {
   const bank = await bankGroup();
   const [waiting, newest, requests, requestSent, payments, forwards, tiktok, talk] = await Promise.all([
     db.transaction.count({ where: { status: 'PENDING_TRANSFER' } }),

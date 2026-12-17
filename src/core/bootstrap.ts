@@ -53,6 +53,7 @@ export function bootstrap(): void {
   registerPrivateBot();
   registerJobHandlers();
   startWorker();
+  watchForStalls();
   // The linked WhatsApp number, back on after a restart or a deploy.
   void resumeWhatsapp().catch((error) => log.warn('WhatsApp did not resume', { error }));
   // Each teller's own number, linked from the inbox — after the office's own numbers have settled.
@@ -61,6 +62,21 @@ export function bootstrap(): void {
   }, 20_000).unref?.();
 
   log.info('Application bootstrapped');
+}
+
+/**
+ * Says when the server was too busy to answer anyone: everything here runs on
+ * one thread, so a long piece of work holds every screen until it is done.
+ */
+function watchForStalls(): void {
+  const EVERY_MS = 1_000;
+  let last = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    const held = now - last - EVERY_MS;
+    last = now;
+    if (held > 700) log.warn('The server was held up', { ms: held });
+  }, EVERY_MS).unref?.();
 }
 
 function registerJobHandlers(): void {

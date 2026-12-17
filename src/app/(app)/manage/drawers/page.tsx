@@ -5,8 +5,7 @@ import {
   DRAWER_KINDS,
   listDrawers,
   verifyBalances,
-  history,
-  type DrawerKind,
+  recentMovements,
 } from '@/modules/drawers/drawer.service';
 import { prisma } from '@/core/db/prisma';
 import { toJsonSafe } from '@/core/http/json';
@@ -31,13 +30,12 @@ export default async function DrawersPage() {
   // on the same screen rather than one click away. Keyed by currency *and* kind,
   // because a currency now has a till and a bank balance and they are two
   // different stories.
-  const movements = await Promise.all(
+  const recent = await recentMovements(drawers.map((drawer) => drawer.id), 12);
+  const movements = drawers.map((drawer) => ({
     // Each drawer's own: a teller's wallet or till is read under the teller, not the treasury.
-    drawers.map(async (drawer) => ({
-      key: `${drawer.ownerKey}:${drawer.currencyCode}:${drawer.kind}`,
-      rows: await history(drawer.currencyCode, { limit: 12, kind: drawer.kind as DrawerKind, owner: drawer.ownerKey }),
-    })),
-  );
+    key: `${drawer.ownerKey}:${drawer.currencyCode}:${drawer.kind}`,
+    rows: recent.get(drawer.id) ?? [],
+  }));
 
   const agrees = new Map(
     // By drawer id: a currency and a kind no longer name one drawer.

@@ -14,6 +14,7 @@ import {
   type InboxRights,
 } from '@/core/security/inbox-access';
 import { inquiryOnly, INQUIRY_REMITTANCES } from '@/core/security/inquiry';
+import { forgetRights } from '@/modules/auth/rights-cache';
 import * as audit from '@/modules/audit/audit.service';
 import * as settings from '@/modules/settings/settings.service';
 import { assertOutranks } from '@/modules/users/users.service';
@@ -160,5 +161,6 @@ export const setInboxAccess = (ids: readonly string[], right: InboxSwitch, on: b
       await settings.set(INBOX_SETTING, choices, actor, tx);
     });
     settings.invalidateSettingsCache();
+    forgetRights();
     return inboxAccess();
   });

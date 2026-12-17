@@ -33,6 +33,7 @@
  */
 
 import 'server-only';
+import { forgetRights } from '@/modules/auth/rights-cache';
 import { prisma, type DbClient } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
@@ -214,6 +215,7 @@ async function ensureCanReachTransfers(userId: string, actor: Actor, db: DbClien
   await db.userPermission.create({
     data: { userId, permissionId: permission.id, effect: 'ALLOW', assignedBy: actor.id },
   });
+  forgetRights();
 
   await audit.record({
     action: 'PERMISSION_CHANGE',

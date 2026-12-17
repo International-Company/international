@@ -968,6 +968,44 @@ export async function history(
 }
 
 /**
+ * The latest movements of several drawers at once, for the screen that shows
+ * them all: one short reading a drawer, and the deals and names behind them
+ * read together rather than again for each.
+ */
+export async function recentMovements(drawerIds: string[], limit: number, db: DbClient = prisma) {
+  const lists = await Promise.all(
+    drawerIds.map((drawerId) =>
+      db.drawerMovement.findMany({ where: { drawerId }, orderBy: { createdAt: 'desc' }, take: limit }),
+    ),
+  );
+  const all = lists.flat();
+  const ids = (values: (string | null)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
+  const [deals, people] = await Promise.all([
+    db.transaction.findMany({
+      where: { id: { in: ids(all.map((row) => row.transactionId)) } },
+      select: { id: true, reference: true, type: true },
+    }),
+    db.user.findMany({
+      where: { id: { in: ids(all.map((row) => row.createdById)) } },
+      select: { id: true, fullNameEn: true, fullNameAr: true },
+    }),
+  ]);
+  const deal = new Map(deals.map((row) => [row.id, row]));
+  const person = new Map(people.map(({ id, ...names }) => [id, names]));
+  return new Map(
+    drawerIds.map((id, index) => [
+      id,
+      lists[index]!.map((row) => ({
+        ...row,
+        transaction: (row.transactionId && deal.get(row.transactionId)) || null,
+        // Always there: a movement cannot be kept without the person who made it.
+        createdBy: person.get(row.createdById)!,
+      })),
+    ]),
+  );
+}
+
+/**
  * What went through the broker, account by account, for checking his statement.
  *
  * Not a set of balances. The office's claim is on the broker as a whole — it
@@ -1047,16 +1085,13 @@ export async function brokerActivity(
 export async function verifyBalances(db: DbClient = prisma) {
   const drawers = await db.drawer.findMany({ orderBy: { sortOrder: 'asc' } });
   const results = [];
+  // Every drawer's totals in one question.
+  const totals = await db.drawerMovement.groupBy({ by: ['drawerId', 'direction'], _sum: { amount: true } });
+  const total = new Map(totals.map((row) => [`${row.drawerId}:${row.direction}`, row._sum.amount ?? 0n]));
 
   for (const drawer of drawers) {
-    const sums = await db.drawerMovement.groupBy({
-      by: ['direction'],
-      where: { drawerId: drawer.id },
-      _sum: { amount: true },
-    });
-
-    const inflow = sums.find((s) => s.direction === 'IN')?._sum.amount ?? 0n;
-    const outflow = sums.find((s) => s.direction === 'OUT')?._sum.amount ?? 0n;
+    const inflow = total.get(`${drawer.id}:IN`) ?? 0n;
+    const outflow = total.get(`${drawer.id}:OUT`) ?? 0n;
     const derived = inflow - outflow;
 
     results.push({

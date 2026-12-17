@@ -1,4 +1,5 @@
 import 'server-only';
+import { keptRights } from './rights-cache';
 import { prisma, type DbClient } from '@/core/db/prisma';
 import {
   BANK_EXECUTE,
@@ -54,6 +55,8 @@ export interface ResolvedSession {
   user: SessionUser;
   expiresAt: Date;
   absoluteExpiresAt: Date;
+  /** When the deadline was last moved on: it is moved at most once a minute. */
+  lastSeenAt: Date;
   twoFactorSatisfied: boolean;
 }
 
@@ -115,21 +118,7 @@ export async function resolveSession(
 
   const session = await db.session.findUnique({
     where: { tokenHash: sha256(token) },
-    include: {
-      user: {
-        include: {
-          branch: { select: { nameEn: true, nameAr: true } },
-          roles: {
-            include: {
-              role: {
-                include: { permissions: { include: { permission: { select: { key: true } } } } },
-              },
-            },
-          },
-          permissions: { include: { permission: { select: { key: true } } } },
-        },
-      },
-    },
+    include: { user: true },
   });
 
   if (!session) return null;
@@ -139,17 +128,21 @@ export async function resolveSession(
   if (session.expiresAt <= now || session.absoluteExpiresAt <= now) return null;
   if (session.user.status !== 'ACTIVE') return null;
 
+  // The session and the account are read each time; what they may do is remembered for seconds.
+  const rights = await keptRights(session.user.id, db);
+  if (!rights) return null;
+
   const granted = new Set<string>();
   const denied = new Set<string>();
 
-  for (const userRole of session.user.roles) {
+  for (const userRole of rights.roles) {
     if (!userRole.role.isActive) continue;
     for (const rolePermission of userRole.role.permissions) {
       granted.add(rolePermission.permission.key);
     }
   }
 
-  for (const override of session.user.permissions) {
+  for (const override of rights.permissions) {
     if (override.expiresAt && override.expiresAt <= now) continue;
     if (override.effect === 'DENY') denied.add(override.permission.key);
     else granted.add(override.permission.key);
@@ -178,7 +171,7 @@ export async function resolveSession(
 
   const permissions = [...granted].filter((key) => !denied.has(key)).sort();
 
-  const roles = session.user.roles
+  const roles = rights.roles
     .filter((r) => r.role.isActive)
     .map((r) => ({
       key: r.role.key,
@@ -191,6 +184,7 @@ export async function resolveSession(
     sessionId: session.id,
     expiresAt: session.expiresAt,
     absoluteExpiresAt: session.absoluteExpiresAt,
+    lastSeenAt: session.lastSeenAt,
     twoFactorSatisfied: session.twoFactorAt !== null,
     user: {
       id: session.user.id,
@@ -205,8 +199,8 @@ export async function resolveSession(
       theme: session.user.theme,
       density: session.user.density,
       branchId: session.user.branchId,
-      branchNameEn: session.user.branch?.nameEn ?? null,
-      branchNameAr: session.user.branch?.nameAr ?? null,
+      branchNameEn: rights.branch?.nameEn ?? null,
+      branchNameAr: rights.branch?.nameAr ?? null,
       mustChangePassword: session.user.mustChangePassword,
       twoFactorEnabled: session.user.twoFactorEnabled,
       isSystem: session.user.isSystem,

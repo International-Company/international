@@ -1,4 +1,5 @@
 import 'server-only';
+import { forgetRights } from '@/modules/auth/rights-cache';
 import { prisma, withTransaction, type DbClient } from '@/core/db/prisma';
 import { messageIdOf } from '@/modules/bank/request-parts';
 import { errors } from '@/core/errors/app-error';
@@ -133,6 +134,7 @@ export async function openWallet(tellerId: string, label: string | null, actor: 
         update: { effect: 'ALLOW' },
       })
       .catch((error) => log.warn('Could not give a teller their wallet page', { error }));
+    forgetRights();
   }
   log.info('An e-wallet was opened for a teller');
   return { id: drawer.id };

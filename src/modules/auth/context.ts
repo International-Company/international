@@ -67,7 +67,8 @@ export const getSession = cache(async (): Promise<ResolvedSession | null> => {
   if (!session) return null;
 
   // Sliding expiry. Fire-and-forget: a failed touch must not fail the request.
-  void touchSession(session.sessionId, session.absoluteExpiresAt);
+  // Moved on within the minute already: nothing to write, so nothing is asked.
+  if (Date.now() - session.lastSeenAt.getTime() > 60_000) void touchSession(session.sessionId, session.absoluteExpiresAt);
 
   return session;
 });

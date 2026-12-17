@@ -1036,6 +1036,7 @@ model DrawerMovement {
   @@index([transactionId])
   @@index([businessDayId])
   @@index([account])
+  @@index([createdAt])
   @@map("drawer_movements")
 }
 
@@ -1355,6 +1356,8 @@ model Transaction {
   @@index([approvalState, createdAt])
   @@index([type, createdAt])
   @@index([createdById, createdAt])
+  @@index([createdAt])
+  @@index([transferConfirmedAt])
   @@index([customerId])
   @@map("transactions")
 }
@@ -2482,6 +2485,7 @@ model RemittanceNotice {
   updatedAt     DateTime? @updatedAt
 
   @@index([ownerId, status, createdAt])
+  @@index([createdAt])
   @@index([chatId])
   @@map("remittance_notices")
 }
