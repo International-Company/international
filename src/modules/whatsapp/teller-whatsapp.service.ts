@@ -856,7 +856,7 @@ export async function resumeTellerNumbers(): Promise<void> {
   await open(OFFICE_OWNER).catch((error) => fail(OFFICE_OWNER, error));
 }
 
-function socketOf(userId: string): WASocket {
+export function socketOf(userId: string): WASocket {
   const holder = holderOf(userId);
   if (holder.status !== 'CONNECTED' || !holder.sock) {
     throw errors.precondition('Your number is not linked', 'errors.tellerNumberNotLinked');

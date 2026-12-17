@@ -25,6 +25,7 @@ import { Button, Skeleton } from '@/ui/primitives';
 import { Textarea } from '@/ui/form';
 import { DateText, Money } from '@/ui/display';
 import { Avatar } from './chat-ui';
+import { GroupMembers, type GroupCandidate } from './group-people';
 
 interface Profile {
   phone: string | null;
@@ -79,6 +80,7 @@ export function CustomerPanel({
   name,
   phone,
   group,
+  candidates,
   media,
   onOpenPhoto,
   onClose,
@@ -88,6 +90,8 @@ export function CustomerPanel({
   name: string | null;
   phone: string | null;
   group?: boolean;
+  /** Who can be added, when this is a group of the number's own. */
+  candidates?: GroupCandidate[];
   media: Media[];
   onOpenPhoto: (src: string) => void;
   onClose: () => void;
@@ -198,6 +202,8 @@ export function CustomerPanel({
             </p>
           )}
         </div>
+
+        {group && candidates && <GroupMembers chatId={chatId} candidates={candidates} />}
 
         {!profile ? (
           <Skeleton className="h-48 w-full rounded-2xl" />

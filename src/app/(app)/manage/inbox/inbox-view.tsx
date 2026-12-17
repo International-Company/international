@@ -31,6 +31,7 @@ import {
   Eye,
   EyeOff,
   Users,
+  UserPlus,
   Headset,
   ExternalLink,
   FileText,
@@ -95,6 +96,7 @@ import {
   type QuickReply,
 } from './organise-ui';
 import { InfoDialog } from './info-dialog';
+import { NewGroupDialog } from './group-people';
 
 interface ChatRow {
   id: string;
@@ -592,6 +594,8 @@ function Conversations({
   >(null);
   const [groupQuery, setGroupQuery] = useState('');
   const [following, setFollowing] = useState<string | null>(null);
+  /** A group being made. */
+  const [makingGroup, setMakingGroup] = useState(false);
 
   const openGroups = async () => {
     if (!groupsApi) return;
@@ -1402,6 +1406,18 @@ function Conversations({
                     className="shrink-0"
                   >
                     <span className="hidden sm:inline">{t('inbox.numberGroups')}</span>
+                  </Button>
+                )}
+                {groupsApi && (
+                  <Button
+                    variant="secondary"
+                    icon={<UserPlus />}
+                    aria-label={t('inbox.groupMake.title')}
+                    title={t('inbox.groupMake.title')}
+                    onClick={() => setMakingGroup(true)}
+                    className="shrink-0"
+                  >
+                    <span className="hidden sm:inline">{t('inbox.groupMake.title')}</span>
                   </Button>
                 )}
                 <Button
@@ -2605,6 +2621,7 @@ ${text}` : text));
                 name={thread.name}
                 phone={thread.phone}
                 group={thread.group}
+                candidates={groupsApi ? (rows ?? []) : undefined}
                 media={thread.messages.filter((message) => message.imageId && !message.deleted)}
                 onOpenPhoto={setViewing}
                 onClose={() => setProfileOpen(false)}
@@ -2813,6 +2830,17 @@ ${text}` : text));
           </div>
         ) : null}
       </Dialog>
+      {makingGroup && (
+        <NewGroupDialog
+          candidates={rows ?? []}
+          onClose={() => setMakingGroup(false)}
+          onMade={(id) => {
+            setListView('groups');
+            openChat(id);
+            void load();
+          }}
+        />
+      )}
       <Dialog
         open={fresh.open}
         onClose={() => setFresh((current) => ({ ...current, open: false }))}

@@ -20,6 +20,8 @@ const SAID: Record<InboxEvent, [ar: string, en: string]> = {
   CHECKED: ['أرسل حوالة من واتساب للفحص', 'Sent a remittance from WhatsApp to be checked'],
   CONFIRMED: ['أكّد حوالة من واتساب', 'Confirmed a remittance from WhatsApp'],
   REJECTED: ['رفض حوالة من واتساب', 'Refused a remittance from WhatsApp'],
+  GROUP_MADE: ['أنشأ قروب واتساب', 'Made a WhatsApp group'],
+  GROUP_ADDED: ['أضاف أفراداً إلى قروب واتساب', 'Added people to a WhatsApp group'],
 };
 
 export async function logInbox(actor: audit.AuditActor, chatId: string, event: InboxEvent): Promise<void> {

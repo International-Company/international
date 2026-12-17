@@ -65,6 +65,8 @@ const WORDS: Record<string, string> = {
   CHECKED: 'أرسل للفحص حوالة',
   CONFIRMED: 'أكّد حوالة',
   REJECTED: 'رفض حوالة',
+  GROUP_MADE: 'أنشأ قروب',
+  GROUP_ADDED: 'أضاف أفراداً إلى قروب',
 };
 
 const today = (): DayRange => ({ from: keyOf(new Date()), to: keyOf(new Date()) });

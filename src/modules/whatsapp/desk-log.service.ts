@@ -34,7 +34,7 @@ export interface LogLine {
   text?: string;
 }
 
-const EVENTS: readonly string[] = ['DONE', 'PENDING', 'OPEN', 'EDITED', 'DELETED', 'CHECKED', 'CONFIRMED', 'REJECTED'];
+const EVENTS: readonly string[] = ['DONE', 'PENDING', 'OPEN', 'EDITED', 'DELETED', 'CHECKED', 'CONFIRMED', 'REJECTED', 'GROUP_MADE', 'GROUP_ADDED'];
 const eventOf = (metadata: string | null): InboxEvent | null => {
   try {
     const event = (JSON.parse(metadata ?? '') as { event?: unknown }).event;

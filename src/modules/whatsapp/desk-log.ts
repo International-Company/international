@@ -6,7 +6,7 @@
  * Pure: the messages in, the figures out, so it is tested without a database.
  */
 
-export type InboxEvent = 'DONE' | 'PENDING' | 'OPEN' | 'EDITED' | 'DELETED' | 'CHECKED' | 'CONFIRMED' | 'REJECTED';
+export type InboxEvent = 'DONE' | 'PENDING' | 'OPEN' | 'EDITED' | 'DELETED' | 'CHECKED' | 'CONFIRMED' | 'REJECTED' | 'GROUP_MADE' | 'GROUP_ADDED';
 
 export interface LogMessage {
   chatId: string;
