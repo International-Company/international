@@ -70,12 +70,8 @@ function readings() {
   };
 }
 
-/** `waiting` leaves out what was decided: asked every few seconds by the card shown on any page. */
-const querySchema = z.object({ waiting: z.string().optional() });
-
-export const GET = route<unknown, z.infer<typeof querySchema>>({
-  querySchema,
-  handler: async ({ actor, query }) => {
+export const GET = route({
+  handler: async ({ actor }) => {
     const canApprove = actor.permissions.includes(exceptions.APPROVE_PERMISSION);
     const read = readings();
 
@@ -110,7 +106,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
 
     const [waiting, done] = await Promise.all([
       exceptions.pending(actor.branchId ?? null),
-      query.waiting ? [] : exceptions.recent(actor.branchId ?? null),
+      exceptions.recent(actor.branchId ?? null),
     ]);
 
     /*

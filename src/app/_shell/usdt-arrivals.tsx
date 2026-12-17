@@ -31,7 +31,7 @@ const SEEN_KEY = 'ifms.usdt.seen';
 const FRESH_MS = 10 * 60_000;
 
 /** Two rising notes: money, not a message. Silent where the browser will not play it. */
-export function ring() {
+function ring() {
   try {
     const Context =
       window.AudioContext ??
