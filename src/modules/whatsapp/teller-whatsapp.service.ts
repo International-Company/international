@@ -27,7 +27,10 @@ import { mediaMark } from './bot-store';
 import { keepImage, keepMedia, MAX_KEPT_MEDIA, readyImage, type MediaKind } from './chat-images';
 import { customerNames, shownName } from './chat-names';
 import { lastTellerMessages } from './last-messages';
-import { quoteOf, quotedStanzaId } from './wa-quote';
+import { plainJid } from './group-people';
+import { distinct, fromWhatsapp, mentionName, readMentions, toWhatsapp, writeMentions, type Mention } from './mentions';
+import { readFile } from './outgoing-file';
+import { mentionedIn, quoteOf, quotedStanzaId } from './wa-quote';
 import { changeRefusal, changesAllowed } from './message-change';
 import { candidateNumbers } from './inbox-numbers';
 import { afterMessage, snippetAround, waitingSinceOf, type ChatStatus } from './chat-status';
@@ -146,6 +149,12 @@ interface KeepExtra {
   /** In a group: the group's own name, and who wrote this message. */
   groupName?: string | null;
   authorName?: string | null;
+  /** In a group: the writer's address. */
+  authorJid?: string | null;
+  /** Whom the words mention, their names already in them. */
+  mentions?: Mention[];
+  /** The words as WhatsApp gave them, for what reads an agent's answer by itself. */
+  heard?: string;
   /** Ours, written from the system: who of the staff wrote it, shown to the staff alone. */
   staff?: StaffMember | null;
   /** How far one of ours got, see `send-ack`: taken, unless said to be still on its way. */
@@ -190,7 +199,8 @@ async function keep(
     : !fromMe && extra.name?.trim()
       ? { name: extra.name.trim().slice(0, 80) }
       : {};
-  const counted = fromMe ? {} : { unread: { increment: 1 } };
+  const mentionsUs = !fromMe && group && Boolean(extra.mentions?.some((one) => one.me));
+  const counted = fromMe ? {} : { unread: { increment: 1 }, ...(mentionsUs ? { mentioned: { increment: 1 } } : {}) };
   const standing = afterMessage(found ?? { status: 'OPEN', waitingSince: null }, { fromMe, group, at: now });
   const row = found
     ? await prisma.tellerChat.update({
@@ -199,7 +209,7 @@ async function keep(
         select: { id: true },
       })
     : await prisma.tellerChat.create({
-        data: { ownerId, chat, phone, lastMessageAt: now, ...named, unread: fromMe ? 0 : 1, ...standing },
+        data: { ownerId, chat, phone, lastMessageAt: now, ...named, unread: fromMe ? 0 : 1, mentioned: mentionsUs ? 1 : 0, ...standing },
         select: { id: true },
       });
   const quoted = extra.quotedWaId
@@ -219,6 +229,8 @@ async function keep(
           ? (extra.authorName?.trim().slice(0, 80) || null)
           : null,
       staffId: fromMe ? (extra.staff?.id ?? null) : null,
+      authorJid: group && !fromMe ? (extra.authorJid ?? null) : null,
+      mentions: group ? writeMentions(extra.mentions ?? []) : null,
       text: text.slice(0, MAX_TEXT),
       imageId: extra.mediaId ?? null,
       mediaKind: extra.mediaKind ?? null,
@@ -232,6 +244,7 @@ async function keep(
   if (answered !== undefined) await noteAck(ownerId, extra.waId!, answered).catch(() => undefined);
   if (learned) void mergeTwins(ownerId).catch((error) => log.warn('Could not merge conversations', { error }));
   // An agent's word in their group: a plain yes under a notice confirms it.
+  const heard = extra.heard ?? text;
   if (group && !fromMe && text.trim()) {
     void import('./agent-auto-confirm')
       .then(({ confirmFromAgentReply }) =>
@@ -240,7 +253,7 @@ async function keep(
           chatId: row.id,
           agentChat: chat,
           quotedId: quoted?.id ?? null,
-          text,
+          text: heard,
           author: extra.authorName ?? null,
         }),
       )
@@ -248,7 +261,7 @@ async function keep(
     // And read for what it says — confirmed, refused, asking, another sum — to show beside the remittance.
     void import('./agent-reading.service')
       .then(({ readAgentReply }) =>
-        readAgentReply({ ownerId, agentChat: chat, messageId: kept.id, quotedId: quoted?.id ?? null, text }),
+        readAgentReply({ ownerId, agentChat: chat, messageId: kept.id, quotedId: quoted?.id ?? null, text: heard }),
       )
       .catch(() => undefined);
   }
@@ -422,6 +435,71 @@ async function groupNameOf(holder: Holder, sock: WASocket, chat: string): Promis
   return subject;
 }
 
+/** What the company's number is called where it is mentioned. */
+const OUR_NAME = 'رقم الشركة';
+
+/** The names people are known by here, by their addresses: the office's record, their conversation, or what they wrote in a group under. */
+export async function namesOf(ownerId: string, people: readonly { jid: string; phone: string | null }[]): Promise<Map<string, string>> {
+  const jids = people.map((person) => person.jid);
+  const phones = people.map((person) => person.phone).filter((phone): phone is string => Boolean(phone));
+  if (jids.length === 0) return new Map();
+  const [records, chats] = await Promise.all([
+    customerNames(phones),
+    prisma.tellerChat.findMany({
+      // One kept from the staff is not named: the words are read by all of them.
+      where: { ownerId, hidden: false, hiddenFrom: '', OR: [{ chat: { in: jids } }, { phone: { in: phones } }] },
+      select: { chat: true, phone: true, name: true },
+    }),
+  ]);
+  const names = new Map<string, string>();
+  for (const { jid, phone } of people) {
+    const chat = chats.find((row) => row.chat === jid || (phone && row.phone === phone));
+    const name = shownName(phone, chat?.name, records);
+    if (name) names.set(jid, name);
+  }
+  // Nobody's conversation: the name they go by on WhatsApp, from the last they wrote in a group.
+  const unnamed = jids.filter((jid) => !names.has(jid));
+  await Promise.all(
+    unnamed.map(async (jid) => {
+      const said = await prisma.tellerChatMessage.findFirst({
+        where: { authorJid: jid, authorName: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        select: { authorName: true },
+      });
+      if (said?.authorName) names.set(jid, said.authorName);
+    }),
+  );
+  return names;
+}
+
+/** Whom a message mentions, with the names they are known by here. */
+async function whoIs(ownerId: string, sock: WASocket, chat: string, mentioned: readonly string[]): Promise<Mention[]> {
+  const jids = [...new Set(mentioned.map(plainJid).filter((jid): jid is string => Boolean(jid)))].slice(0, 30);
+  if (jids.length === 0) return [];
+  const mine = [plainJid(sock.user?.id), plainJid(sock.user?.lid)];
+  const people = await Promise.all(
+    jids.map(async (jid) => ({
+      jid,
+      phone:
+        digitsOf(jid) ??
+        (jid.endsWith('@lid') && !mine.includes(jid)
+          ? digitsOf(await sock.signalRepository.lidMapping.getPNForLID(jid).catch(() => null))
+          : null),
+    })),
+  );
+  const names = await namesOf(ownerId, people).catch((error) => {
+    log.warn('Could not name those mentioned in a group', { error, chat });
+    return new Map<string, string>();
+  });
+  return distinct(
+    people.flatMap(({ jid, phone }): Mention[] => {
+      if (mine.includes(jid)) return [{ jid, name: OUR_NAME, me: true }];
+      const name = mentionName(names.get(jid) ?? '') || phone;
+      return name ? [{ jid, name }] : [];
+    }),
+  );
+}
+
 async function open(userId: string): Promise<void> {
   const holder = holderOf(userId);
   const generation = ++holder.generation;
@@ -502,8 +580,9 @@ async function open(userId: string): Promise<void> {
       const content = normalizeMessageContent(message.message);
       // A reaction is kept on the message it is on: the customer's, or one put from the phone.
       const reacted = content?.reactionMessage;
-      if (reacted?.key?.id && !inGroup) {
-        const who = message.key.fromMe ? 'me' : 'them';
+      if (reacted?.key?.id) {
+        // In a group each person's is their own, by their address.
+        const who = message.key.fromMe ? 'me' : inGroup ? (plainJid(message.key.participant) ?? 'them') : 'them';
         void (async () => {
           const target = await prisma.tellerChatMessage.findFirst({
             where: { waId: reacted.key!.id!, chat: { ownerId: userId } },
@@ -568,7 +647,11 @@ async function open(userId: string): Promise<void> {
           }
         }
         const text = kept ? (words ?? '') : words ? (media ? `📎 ${words}` : words) : '📎';
-        await keep(userId, chat, inGroup ? null : phoneJid, fromMe, text, {
+        const mentions = inGroup ? await whoIs(userId, sock, chat, mentionedIn(message)) : [];
+        await keep(userId, chat, inGroup ? null : phoneJid, fromMe, fromWhatsapp(text, mentions), {
+          heard: text,
+          mentions,
+          authorJid: inGroup ? plainJid(message.key.participant) : null,
           mediaId: kept?.id ?? null,
           mediaKind: kept?.kind ?? null,
           waId: message.key.id ?? null,
@@ -913,6 +996,9 @@ export async function listChats(ownerId: string, reader: Reader) {
       ? '🚫'
       : last?.text || mediaMark(last?.mediaKind, last?.imageId),
     group: row.chat.endsWith('@g.us'),
+    /** In a group: who wrote the last of it, and how many unread mention this number. */
+    lastAuthor: last && !last.fromMe && row.chat.endsWith('@g.us') ? (last.authorName ?? null) : null,
+    mentioned: row.mentioned,
     /** The last message was ours, and how far it got: the list shows its ticks. */
     lastFromMe: Boolean(last?.fromMe),
     lastAck: last?.fromMe ? (last.ack ?? null) : null,
@@ -1095,16 +1181,24 @@ export async function readChat(ownerId: string, id: string, options: { watching?
   // Another teller's conversation is not found, rather than forbidden: it is not theirs to know of.
   if (!row) throw errors.notFound('TellerChat', id);
   // Read by the manager watching, it is still unread for the teller whose customer wrote.
-  if (row.unread > 0 && !options.watching) {
-    await prisma.tellerChat.update({ where: { id: row.id }, data: { unread: 0 } });
+  if ((row.unread > 0 || row.mentioned > 0) && !options.watching) {
+    await prisma.tellerChat.update({ where: { id: row.id }, data: { unread: 0, mentioned: 0 } });
   }
+  const group = row.chat.endsWith('@g.us');
+  // The first not read yet, the newest coming first: the screen draws its line above it.
+  const newFrom = row.unread > 0 ? (row.messages.filter((message) => !message.fromMe).slice(0, row.unread).at(-1)?.id ?? null) : null;
+  const files = row.messages.flatMap((message) => (message.mediaKind === 'document' && message.imageId && !message.deletedAt ? [message.imageId] : []));
+  const fileNames = files.length
+    ? new Map((await prisma.chatImage.findMany({ where: { id: { in: files } }, select: { id: true, fileName: true } })).map((file) => [file.id, file.fileName]))
+    : new Map<string, string | null>();
   const records = await customerNames([row.phone]);
   const now = Date.now();
   return {
     id: row.id,
     phone: row.phone,
     name: shownName(row.phone, row.name, records),
-    group: row.chat.endsWith('@g.us'),
+    group,
+    newFrom,
     messages: row.messages.reverse().map((message) => {
       const kind = message.mediaKind ?? (message.imageId ? 'image' : null);
       const deleted = Boolean(message.deletedAt);
@@ -1114,12 +1208,16 @@ export async function readChat(ownerId: string, id: string, options: { watching?
         text: deleted ? '' : message.text,
         imageId: deleted ? null : message.imageId,
         mediaKind: deleted ? null : kind,
+        fileName: deleted || !message.imageId ? null : (fileNames.get(message.imageId) ?? null),
         quotedId: message.quotedId,
         quotable: Boolean(message.waId) && !deleted,
         authorName: message.authorName ?? null,
+        authorJid: message.authorJid,
+        mentions: deleted ? [] : readMentions(message.mentions),
         ack: message.fromMe ? (message.ack ?? null) : null,
         reactions: reactionsOf(message.reactions),
-        reactable: Boolean(message.waId) && !deleted && !row.chat.endsWith('@g.us'),
+        // In a group WhatsApp asks whose message it is: one kept before that was written down takes none.
+        reactable: Boolean(message.waId) && !deleted && (!group || message.fromMe || Boolean(message.authorJid)),
         createdAt: message.createdAt,
         edited: Boolean(message.editedAt),
         deleted,
@@ -1149,27 +1247,34 @@ export async function answer(
   photo?: string,
   quoteId?: string,
   by?: StaffMember | null,
+  more: { mentions?: Mention[]; file?: { name: string; data: string } } = {},
 ) {
-  const words = text.trim();
+  const words = text.trim().slice(0, MAX_TEXT);
   const image = photo ? readyImage(photo) : null;
-  if (!words && !image) throw errors.validation([{ path: 'text', message: 'Write the answer' }]);
+  const file = more.file && !image ? readFile(more.file.name, Buffer.from(more.file.data, 'base64')) : null;
+  if (typeof file === 'string') throw errors.precondition('Not a file that can be sent', file);
+  if (!words && !image && !file) throw errors.validation([{ path: 'text', message: 'Write the answer' }]);
   const row = await prisma.tellerChat.findFirst({ where: { id, ownerId } });
   if (!row) throw errors.notFound('TellerChat', id);
   const target = quoteId
     ? await prisma.tellerChatMessage.findFirst({
         where: { id: quoteId, chatId: row.id, waId: { not: null } },
-        select: { waId: true, fromMe: true, text: true },
+        select: { waId: true, fromMe: true, text: true, authorJid: true },
       })
     : null;
-  const quoted = target?.waId ? quoteOf(row.chat, target.waId, target.fromMe, target.text) : null;
+  const quoted = target?.waId ? quoteOf(row.chat, target.waId, target.fromMe, target.text, target.authorJid) : null;
   const sock = socketOf(ownerId);
+  const out = toWhatsapp(words, row.chat.endsWith('@g.us') ? (more.mentions ?? []) : []);
+  const mentions = out.jids.length ? { mentions: out.jids } : {};
   let waId: string | null = null;
   try {
     const sent = await sock.sendMessage(
       row.chat,
       image
-        ? { image: image.bytes, mimetype: image.mimeType, caption: words.slice(0, MAX_TEXT) }
-        : { text: words.slice(0, MAX_TEXT) },
+        ? { image: image.bytes, mimetype: image.mimeType, caption: out.text, ...mentions }
+        : file
+          ? { document: Buffer.from(file.bytes), mimetype: file.mimeType, fileName: file.fileName, ...(out.text ? { caption: out.text } : {}), ...mentions }
+          : { text: out.text, ...mentions },
       quoted ? { quoted } : undefined,
     );
     waId = sent?.key.id ?? null;
@@ -1177,10 +1282,11 @@ export async function answer(
     log.warn('A teller message was not sent', { error });
     throw errors.precondition('WhatsApp did not take the message', 'errors.tellerSendFailed');
   }
-  const imageId = image ? await keepImage(image, ownerId) : null;
+  const imageId = image ? await keepImage(image, ownerId) : file ? ((await keepMedia({ ...file, bytes: Buffer.from(file.bytes) }, ownerId))?.id ?? null) : null;
   await keep(ownerId, row.chat, row.phone ? `${row.phone}@s.whatsapp.net` : null, true, words, {
     mediaId: imageId,
-    mediaKind: imageId ? 'image' : null,
+    mediaKind: imageId ? (file ? 'document' : 'image') : null,
+    mentions: out.kept,
     waId,
     ack: ON_ITS_WAY,
     quotedWaId: target?.waId ?? null,
@@ -1208,10 +1314,10 @@ export async function answerVoice(
   const target = quoteId
     ? await prisma.tellerChatMessage.findFirst({
         where: { id: quoteId, chatId: row.id, waId: { not: null } },
-        select: { waId: true, fromMe: true, text: true },
+        select: { waId: true, fromMe: true, text: true, authorJid: true },
       })
     : null;
-  const quoted = target?.waId ? quoteOf(row.chat, target.waId, target.fromMe, target.text) : null;
+  const quoted = target?.waId ? quoteOf(row.chat, target.waId, target.fromMe, target.text, target.authorJid) : null;
   let waId: string | null = null;
   try {
     const sent = await socketOf(ownerId).sendMessage(
@@ -1266,10 +1372,12 @@ export async function changeMine(
   if (refusal) throw errors.precondition('This message cannot be changed', refusal);
 
   const key = { remoteJid: row.chat, fromMe: true, id: message.waId! };
+  // Whom it mentioned, it still does, where their names were left in the words.
+  const out = toWhatsapp(words, readMentions(message.mentions));
   try {
     await socketOf(ownerId).sendMessage(
       row.chat,
-      'text' in change ? { text: words, edit: key } : { delete: key },
+      'text' in change ? { text: out.text, edit: key, ...(out.jids.length ? { mentions: out.jids } : {}) } : { delete: key },
     );
   } catch (error) {
     log.warn('A teller message was not changed', { error });
@@ -1277,7 +1385,7 @@ export async function changeMine(
   }
   await prisma.tellerChatMessage.update({
     where: { id: message.id },
-    data: 'text' in change ? { text: words, editedAt: new Date() } : { deletedAt: new Date() },
+    data: 'text' in change ? { text: words, mentions: writeMentions(out.kept), editedAt: new Date() } : { deletedAt: new Date() },
   });
   return readChat(ownerId, id);
 }
@@ -1289,12 +1397,19 @@ export async function changeMine(
 export async function reactMine(ownerId: string, id: string, messageId: string, emoji: string) {
   const row = await prisma.tellerChat.findFirst({ where: { id, ownerId } });
   if (!row) throw errors.notFound('TellerChat', id);
-  if (row.chat.endsWith('@g.us')) throw errors.precondition('Not in a group', 'errors.tellerSendFailed');
   const message = await prisma.tellerChatMessage.findFirst({ where: { id: messageId, chatId: row.id } });
   if (!message?.waId || message.deletedAt) throw errors.notFound('TellerChatMessage', messageId);
+  // In a group WhatsApp finds a message by who wrote it as well.
+  const author = row.chat.endsWith('@g.us') && !message.fromMe ? message.authorJid : null;
+  if (row.chat.endsWith('@g.us') && !message.fromMe && !author) {
+    throw errors.precondition('Its writer is not known', 'errors.inboxOldMessage');
+  }
   try {
     await socketOf(ownerId).sendMessage(row.chat, {
-      react: { text: emoji, key: { remoteJid: row.chat, fromMe: message.fromMe, id: message.waId } },
+      react: {
+        text: emoji,
+        key: { remoteJid: row.chat, fromMe: message.fromMe, id: message.waId, ...(author ? { participant: author } : {}) },
+      },
     });
   } catch (error) {
     log.warn('A teller reaction was not sent', { error });

@@ -7,7 +7,8 @@ import { customerNames, shownName } from './chat-names';
 import { addressesOf, addTo, canInvite, makeGroup, plainJid, type Refusal } from './group-people';
 import { assertChatSeen, isHiddenTo, shownTo, type Reader } from './hidden-chats';
 import { candidateNumbers } from './inbox-numbers';
-import { answer, followGroup, socketOf, startChat, type StaffMember } from './teller-whatsapp.service';
+import { distinct, mentionName } from './mentions';
+import { answer, followGroup, namesOf, socketOf, startChat, type StaffMember } from './teller-whatsapp.service';
 
 /**
  * Groups made from the inbox: real WhatsApp groups of the number, with its
@@ -167,14 +168,31 @@ export async function groupMembers(ownerId: string, id: string, reader: Reader) 
     customerNames(phones),
   ]);
   const me = members.find((member) => member.me);
+  const named = members.map(({ addresses, ...member }) => {
+    const chat = chats.find((entry) => (member.phone && entry.phone === member.phone) || addresses.includes(entry.chat));
+    const phone = member.phone ?? chat?.phone ?? null;
+    return { ...member, phone, chatId: chat?.id ?? null, name: shownName(phone, chat?.name, records) };
+  });
+  // Nobody's conversation here: the name they write under in groups.
+  const jidOf = (member: { id: string }) => plainJid(member.id) ?? member.id;
+  const written = await namesOf(
+    ownerId,
+    named.filter((member) => !member.name && !member.me).map((member) => ({ jid: jidOf(member), phone: member.phone })),
+  );
+  const people = named.map((member) => ({ ...member, name: member.name ?? written.get(jidOf(member)) ?? null }));
+  // What each is written as after an @.
+  const mentions = new Map(
+    distinct(
+      people.flatMap((member) => {
+        const name = mentionName(member.name ?? '') || member.phone;
+        return name && !member.me ? [{ jid: jidOf(member), name }] : [];
+      }),
+    ).map((one) => [one.jid, one]),
+  );
   return {
     canAdd: Boolean(me?.admin || meta.memberAddMode),
-    members: members
-      .map(({ addresses, ...member }) => {
-        const chat = chats.find((entry) => (member.phone && entry.phone === member.phone) || addresses.includes(entry.chat));
-        const phone = member.phone ?? chat?.phone ?? null;
-        return { ...member, phone, chatId: chat?.id ?? null, name: shownName(phone, chat?.name, records) };
-      })
+    members: people
+      .map((member) => ({ ...member, mention: mentions.get(jidOf(member)) ?? null }))
       .sort((a, b) => Number(b.me) - Number(a.me) || Number(b.admin) - Number(a.admin) || Number(!a.name) - Number(!b.name) || (a.name ?? '').localeCompare(b.name ?? '', 'ar')),
   };
 }

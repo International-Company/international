@@ -2653,6 +2653,8 @@ model TellerChat {
   name          String?
   /// Their messages since the teller last opened it.
   unread        Int                 @default(0)
+  /// In a group: how many of those mention the number itself.
+  mentioned     Int                 @default(0)
   /// OPEN | PENDING (waiting on the customer) | DONE; a customer writing opens it again.
   status        String              @default("OPEN")
   /// Since when the customer has waited for an answer; cleared by anything sent from the number.
@@ -2680,6 +2682,10 @@ model TellerChatMessage {
   authorName String?
   /// That person's account, so their work log does not hang on how their name is spelled.
   staffId   String?
+  /// In a group: the writer's address, to mention them, quote them and react to what they wrote.
+  authorJid String?
+  /// Who the words mention, as JSON of address and name; the words themselves carry the names.
+  mentions  String?
   text      String
   /// A photo sent with it, from the system.
   imageId   String?
@@ -2705,6 +2711,8 @@ model TellerChatMessage {
   /// One person's replies over some days, for their work log.
   @@index([staffId, createdAt])
   @@index([authorName, createdAt])
+  /// The name a member goes by, from the last they wrote.
+  @@index([authorJid, createdAt])
   @@map("teller_chat_messages")
 }
 

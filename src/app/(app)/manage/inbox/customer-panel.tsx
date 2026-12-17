@@ -25,6 +25,7 @@ import { Button, Skeleton } from '@/ui/primitives';
 import { Textarea } from '@/ui/form';
 import { DateText, Money } from '@/ui/display';
 import { Avatar } from './chat-ui';
+import type { Mention } from '@/modules/whatsapp/mentions';
 import { GroupMembers, type GroupCandidate } from './group-people';
 
 interface Profile {
@@ -81,6 +82,7 @@ export function CustomerPanel({
   phone,
   group,
   candidates,
+  onMention,
   media,
   onOpenPhoto,
   onClose,
@@ -92,6 +94,7 @@ export function CustomerPanel({
   group?: boolean;
   /** Who can be added, when this is a group of the number's own. */
   candidates?: GroupCandidate[];
+  onMention?: (person: Mention) => void;
   media: Media[];
   onOpenPhoto: (src: string) => void;
   onClose: () => void;
@@ -161,7 +164,7 @@ export function CustomerPanel({
         >
           <X className="size-5" />
         </button>
-        <p className="text-sm font-semibold text-content">{t('inbox.profile.title')}</p>
+        <p className="text-sm font-semibold text-content">{t(group ? 'inbox.groupMake.about' : 'inbox.profile.title')}</p>
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-surface-sunken p-3">
@@ -203,7 +206,7 @@ export function CustomerPanel({
           )}
         </div>
 
-        {group && candidates && <GroupMembers chatId={chatId} candidates={candidates} />}
+        {group && candidates && <GroupMembers chatId={chatId} candidates={candidates} onMention={onMention} />}
 
         {!profile ? (
           <Skeleton className="h-48 w-full rounded-2xl" />

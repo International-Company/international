@@ -16,6 +16,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { withMentions, type Mention } from '@/modules/whatsapp/mentions';
 import { wasRefused } from '@/modules/whatsapp/send-ack';
 import { ReaderButtons, ReaderPanel, SelectLayer, useImageReader } from '@/ui/image-reader';
 
@@ -180,6 +181,24 @@ export function Marked({ text, term }: { text: string; term: string }) {
   }
   parts.push(text.slice(from));
   return <>{parts}</>;
+}
+
+/** A message's words with whom they mention in colour, and our own number's name lit. */
+export function Mentioned({ text, term, mentions }: { text: string; term: string; mentions?: Mention[] }) {
+  if (!mentions?.length) return <Marked text={text} term={term} />;
+  return (
+    <>
+      {withMentions(text, mentions).map((part, index) =>
+        part.mention ? (
+          <bdi key={index} className={part.mention.me ? 'wa-mention-me' : 'wa-mention'}>
+            <Marked text={part.text} term={term} />
+          </bdi>
+        ) : (
+          <Marked key={index} text={part.text} term={term} />
+        ),
+      )}
+    </>
+  );
 }
 
 /** A photo opened over everything, as tapping one in WhatsApp does. */

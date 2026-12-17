@@ -605,6 +605,21 @@
 .wa-accent-bg {
   background: var(--wa-accent);
 }
+/* Someone mentioned in a group, and the company's number itself. */
+.wa-mention,
+.wa-mention-me {
+  font-weight: 600;
+  color: #027eb5;
+}
+.dark .wa-mention,
+.dark .wa-mention-me {
+  color: #53bdeb;
+}
+.wa-mention-me {
+  border-radius: 4px;
+  padding-inline: 3px;
+  background: color-mix(in srgb, var(--wa-accent) 22%, transparent);
+}
 .wa-accent-text {
   color: var(--wa-accent);
 }

@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, MessageSquarePlus, Phone, Search, SendHorizontal, UserPlus, Users, X } from 'lucide-react';
+import { AtSign, Check, MessageSquarePlus, Phone, Search, SendHorizontal, UserPlus, Users, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import type { TranslateFn } from '@/i18n/translate';
 import { api, ApiError } from '@/lib/api-client';
 import { wordsMatch } from '@/lib/arabic-search';
 import { say } from '@/lib/failure';
+import type { Mention } from '@/modules/whatsapp/mentions';
 import { candidateNumbers } from '@/modules/whatsapp/inbox-numbers';
 import { MAX_GROUP_NAME, MAX_PEOPLE_AT_ONCE } from '@/modules/whatsapp/group-schemas';
 import { Field, Input } from '@/ui/form';
@@ -354,13 +355,22 @@ export function NewGroupDialog({
   );
 }
 
-interface Members {
+export interface Members {
   canAdd: boolean;
-  members: { id: string; name: string | null; phone: string | null; admin: boolean; me: boolean; chatId: string | null }[];
+  members: { id: string; name: string | null; phone: string | null; admin: boolean; me: boolean; chatId: string | null; mention: Mention | null }[];
 }
 
 /** Who is in the group, in the panel beside it, and people added to it. */
-export function GroupMembers({ chatId, candidates }: { chatId: string; candidates: GroupCandidate[] }) {
+export function GroupMembers({
+  chatId,
+  candidates,
+  onMention,
+}: {
+  chatId: string;
+  candidates: GroupCandidate[];
+  /** Asks one of them something in the group: their name put in the box. */
+  onMention?: (person: Mention) => void;
+}) {
   const { t } = useLocale();
   const toast = useToast();
   const failure = useFailure();
@@ -445,6 +455,17 @@ export function GroupMembers({ chatId, candidates }: { chatId: string; candidate
               <Avatar name={member.me ? t('inbox.you') : member.name} phone={member.phone} size="sm" />
               <Who name={member.me ? t('inbox.you') : member.name} phone={member.phone} t={t} />
               {member.admin && <Badge tone="success">{t('inbox.groupMake.admin')}</Badge>}
+              {onMention && member.mention && (
+                <button
+                  type="button"
+                  aria-label={t('inbox.mention.one', { name: member.mention.name })}
+                  title={t('inbox.mention.one', { name: member.mention.name })}
+                  onClick={() => onMention(member.mention!)}
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-tertiary hover:bg-surface-sunken hover:text-primary-text"
+                >
+                  <AtSign className="size-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

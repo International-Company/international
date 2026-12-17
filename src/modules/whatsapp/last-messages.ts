@@ -22,7 +22,7 @@ export async function lastTellerMessages(chatIds: string[]) {
     FROM "teller_chats" c WHERE c."id" IN (${Prisma.join(chatIds)})`;
   const rows = await prisma.tellerChatMessage.findMany({
     where: { id: { in: idsOf(newest) } },
-    select: { chatId: true, text: true, fromMe: true, imageId: true, mediaKind: true, deletedAt: true, ack: true },
+    select: { chatId: true, text: true, fromMe: true, authorName: true, imageId: true, mediaKind: true, deletedAt: true, ack: true },
   });
   return new Map(rows.map((row) => [row.chatId, row]));
 }

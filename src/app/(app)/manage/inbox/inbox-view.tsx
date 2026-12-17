@@ -14,6 +14,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ArrowLeft,
+  AtSign,
   BadgeDollarSign,
   ChevronDown,
   ChevronUp,
@@ -58,6 +59,8 @@ import type { TranslateFn } from '@/i18n/translate';
 import { wordsMatch } from '@/lib/arabic-search';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
+import { mentionName, typingMention, type Mention } from '@/modules/whatsapp/mentions';
+import { FILE_TYPES, MAX_FILE, sendable } from '@/modules/whatsapp/outgoing-file';
 import { refusalOf, wasRefused } from '@/modules/whatsapp/send-ack';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { PhoneWithCountry } from '@/ui/phone-country';
@@ -78,7 +81,7 @@ import {
   listTime,
   PhotoViewer,
   type ViewerPhoto,
-  Marked,
+  Mentioned,
   QUICK_REACTIONS,
   Ticks,
 } from './chat-ui';
@@ -96,7 +99,7 @@ import {
   type QuickReply,
 } from './organise-ui';
 import { InfoDialog } from './info-dialog';
-import { NewGroupDialog } from './group-people';
+import { NewGroupDialog, type Members } from './group-people';
 
 interface ChatRow {
   id: string;
@@ -112,6 +115,9 @@ interface ChatRow {
   /** The last message was ours, and how far it got. */
   lastFromMe?: boolean;
   lastAck?: number | null;
+  /** In a group: who wrote the last of it, and how many unread mention the company's number. */
+  lastAuthor?: string | null;
+  mentioned?: number;
   /** On the teller's own number: where it stands, and since when the customer has waited. */
   status?: ChatStatus;
   waitingSince?: string | null;
@@ -151,6 +157,11 @@ interface Message {
   /** A file that came with it, and what kind. */
   imageId?: string | null;
   mediaKind?: 'image' | 'audio' | 'video' | 'document' | 'sticker' | null;
+  /** A document's own name. */
+  fileName?: string | null;
+  /** In a group: the writer's address, and whom the words mention. */
+  authorJid?: string | null;
+  mentions?: Mention[];
   /** The message of the conversation it answered. */
   quotedId?: string | null;
   /** Whether it can be answered by quoting it. */
@@ -174,8 +185,23 @@ interface Thread {
   phone: string | null;
   name: string | null;
   group?: boolean;
+  /** The first message not read before this opening. */
+  newFrom?: string | null;
   messages: Message[];
 }
+
+/** What is being written in a conversation, kept while another is open. */
+interface Writing {
+  draft: string;
+  photo: { data: string; preview: string } | null;
+  file: { name: string; data: string; size: number } | null;
+  quote: Message | null;
+  mentions: Mention[];
+}
+const BLANK: Writing = { draft: '', photo: null, file: null, quote: null, mentions: [] };
+
+const sizeOf = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const phoneOf = (phone: string | null) => (phone ? `+${phone}` : null);
 
@@ -224,7 +250,7 @@ function MediaView({
           className="mb-1 flex items-center gap-2 rounded-md bg-black/5 px-3 py-2.5 text-sm font-medium hover:underline dark:bg-white/5"
         >
           <FileText className="size-5 shrink-0" />
-          {t('inbox.document')}
+          <bdi className="min-w-0 break-words">{message.fileName ?? t('inbox.document')}</bdi>
         </a>
       );
     default:
@@ -260,7 +286,7 @@ const MAP_LINK = /https:\/\/maps\.google\.com\/\?q=(-?[\d.]+),(-?[\d.]+)/;
  * map card, a contact as a card with its number, a file that never arrived as
  * a plain note rather than a lone clip.
  */
-function MessageWords({ text, term }: { text: string; term: string }) {
+function MessageWords({ text, term, mentions }: { text: string; term: string; mentions?: Mention[] }) {
   const { t } = useLocale();
   const toast = useToast();
   const trimmed = text.trim();
@@ -281,7 +307,7 @@ function MessageWords({ text, term }: { text: string; term: string }) {
           <Paperclip className="size-3.5" />
           {t('inbox.fileMissing')}
         </span>
-        <Marked text={trimmed.slice(2).trim()} term={term} />
+        <Mentioned text={trimmed.slice(2).trim()} term={term} mentions={mentions} />
       </span>
     );
   }
@@ -345,7 +371,7 @@ function MessageWords({ text, term }: { text: string; term: string }) {
 
   return (
     <span className="whitespace-pre-wrap break-words">
-      <Marked text={text} term={term} />
+      <Mentioned text={text} term={term} mentions={mentions} />
     </span>
   );
 }
@@ -584,6 +610,37 @@ function Conversations({
   const [starting, setStarting] = useState(false);
   const [fresh, setFresh] = useState({ open: false, phone: '', text: '' });
   const [quote, setQuote] = useState<Message | null>(null);
+  const [file, setFile] = useState<Writing['file']>(null);
+  /** Where the cursor is in the box, for the @ being typed at it. */
+  const [cursor, setCursor] = useState(0);
+  /** Whom the «@name»s in the box stand for. */
+  const [mentions, setMentions] = useState<Mention[]>([]);
+  /*
+   * What is being written belongs to its conversation: put aside when another
+   * is opened, and back in the box on return — never lost, and never sent to
+   * the one opened meanwhile.
+   */
+  const writing = useRef<Writing>(BLANK);
+  useLayoutEffect(() => {
+    writing.current = { draft, photo, file, quote, mentions };
+  }, [draft, photo, file, quote, mentions]);
+  const drafts = useRef(new Map<string, Writing>());
+  /** The same, for the list to show. */
+  const [unsent, setUnsent] = useState<Record<string, string>>({});
+  const showUnsent = useCallback(() => {
+    setUnsent(Object.fromEntries([...drafts.current].map(([id, kept]) => [id, kept.draft.trim() || kept.file?.name || '📷'])));
+  }, []);
+  const take = useCallback((next: Writing) => {
+    writing.current = next;
+    setDraft(next.draft);
+    setPhoto(next.photo);
+    setFile(next.file);
+    setQuote(next.quote);
+    setMentions(next.mentions);
+    setCursor(next.draft.length);
+  }, []);
+  /** Where reading had got to when the conversation was opened: its line stays while it is. */
+  const [newFrom, setNewFrom] = useState<{ chat: string; id: string | null } | null>(null);
   /** A sent message being put right: its new words, or about to be deleted. */
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [deleting, setDeleting] = useState<Message | null>(null);
@@ -683,6 +740,7 @@ function Conversations({
         const fresh = await api.get<Thread>(`${base}/${id}`);
         threads.current.set(id, { thread: fresh, at: Date.now() });
         if (openNow.current !== id) return;
+        setNewFrom((current) => (current?.chat === id ? current : { chat: id, id: fresh.newFrom ?? null }));
         // Asked every few seconds: unchanged, the conversation is not drawn again.
         setThread((current) =>
           current && current.id === fresh.id && JSON.stringify(current) === JSON.stringify(fresh) ? current : fresh,
@@ -695,11 +753,12 @@ function Conversations({
           openNow.current = null;
           setSelected(null);
           setThread(null);
+          take(BLANK);
         }
         failure(cause);
       }
     },
-    [failure, base],
+    [failure, base, take],
   );
 
   /** Read ahead — the mouse over it, a finger on it — without marking it read. */
@@ -721,12 +780,52 @@ function Conversations({
     [base],
   );
 
-  /** A conversation opened: at once from what was read before, then read afresh. */
-  const openChat = useCallback((id: string) => {
-    openNow.current = id;
-    setSelected(id);
-    setThread(threads.current.get(id)?.thread ?? null);
+  /** What is in the box, kept for the conversation it was written in. */
+  const putAside = useCallback(() => {
+    const id = openNow.current;
+    if (!id) return;
+    const now = writing.current;
+    if (now.draft.trim() || now.photo || now.file) drafts.current.set(id, now);
+    else drafts.current.delete(id);
   }, []);
+  /** An answer gone: the box emptied, or what was put aside of it when another conversation is open by now. */
+  const gone = (next: Thread) => {
+    threads.current.set(next.id, { thread: next, at: Date.now() });
+    if (openNow.current === next.id) {
+      setThread(next);
+      setNewFrom({ chat: next.id, id: null });
+      take(BLANK);
+    } else {
+      drafts.current.delete(next.id);
+      showUnsent();
+    }
+  };
+
+  /** A conversation opened: at once from what was read before, then read afresh. */
+  const openChat = useCallback(
+    (id: string) => {
+      if (openNow.current !== id) {
+        putAside();
+        take(drafts.current.get(id) ?? BLANK);
+        drafts.current.delete(id);
+        showUnsent();
+        setNewFrom(null);
+      }
+      openNow.current = id;
+      setSelected(id);
+      setThread(threads.current.get(id)?.thread ?? null);
+    },
+    [putAside, showUnsent, take],
+  );
+  /** Back to the list, on a phone. */
+  const closeChat = () => {
+    putAside();
+    take(BLANK);
+    showUnsent();
+    setNewFrom(null);
+    openNow.current = null;
+    setSelected(null);
+  };
 
   const readBusy = useCallback((list: { phone: string; name: string; typing: boolean }[]) => {
     const map = new Map<string, { name: string; typing: boolean }>();
@@ -758,7 +857,7 @@ function Conversations({
    * watcher answers no one.
    */
   const openPhone = !readOnly && selected && thread?.id === selected ? thread.phone : null;
-  const typingNow = draft.trim().length > 0 || photo !== null;
+  const typingNow = draft.trim().length > 0 || photo !== null || file !== null;
   useEffect(() => {
     if (readOnly) return;
     const say = () =>
@@ -1078,10 +1177,12 @@ function Conversations({
               reader.onerror = () => reject(reader.error);
               reader.readAsDataURL(blob);
             });
-            setThread(
-              await api.post<Thread>(`${base}/${thread.id}`, { voice, ...(quote ? { quoteId: quote.id } : {}) }),
-            );
-            setQuote(null);
+            const next = await api.post<Thread>(`${base}/${thread.id}`, { voice, ...(quote ? { quoteId: quote.id } : {}) });
+            threads.current.set(next.id, { thread: next, at: Date.now() });
+            if (openNow.current === next.id) {
+              setThread(next);
+              setQuote(null);
+            }
             void load();
           } catch (cause) {
             failure(cause);
@@ -1298,38 +1399,141 @@ function Conversations({
 
   /** A photo pasted into the box, as WhatsApp takes one. Words pasted are left as they are. */
   const pastePhoto = (event: { clipboardData: DataTransfer | null; preventDefault: () => void }) => {
-    const file = [...(event.clipboardData?.files ?? [])].find((entry) => entry.type.startsWith('image/'));
-    if (!file) return;
+    const pasted = [...(event.clipboardData?.files ?? [])].find((entry) => entry.type.startsWith('image/'));
+    if (!pasted) return;
     event.preventDefault();
-    void choosePhoto(file);
+    void choosePhoto(pasted);
   };
 
-  const choosePhoto = async (file: File | undefined) => {
-    if (!file) return;
+  const choosePhoto = async (picked: File | undefined) => {
+    if (!picked) return;
     try {
       // Shrunk here, as every photo in the system is, before it is sent or kept.
-      const data = await shrinkPhoto(file);
+      const data = await shrinkPhoto(picked);
+      setFile(null);
       setPhoto({ data, preview: `data:image/jpeg;base64,${data}` });
     } catch {
       toast.error(t('errors.title'), t('errors.proofImageInvalid'));
     }
   };
 
+  /** Only the company's number sends documents and mentions. */
+  const ownNumber = canVoice;
+  /** A photo, or a document where they are sent from here: chosen, or dropped on the conversation. */
+  const chooseFile = async (picked: File | undefined) => {
+    if (!picked) return;
+    if (picked.type.startsWith('image/')) {
+      await choosePhoto(picked);
+      return;
+    }
+    if (!ownNumber || !sendable(picked.name)) {
+      toast.error(t('errors.title'), t('errors.inboxFileKind'));
+      return;
+    }
+    if (picked.size > MAX_FILE) {
+      toast.error(t('errors.title'), t('errors.inboxFileTooBig'));
+      return;
+    }
+    const chosenFor = openNow.current;
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(picked);
+      });
+      // Another conversation opened while it was read: not put in its box.
+      if (openNow.current !== chosenFor) return;
+      setPhoto(null);
+      setFile({ name: picked.name, data, size: picked.size });
+      requestAnimationFrame(() => box.current?.focus());
+    } catch {
+      toast.error(t('errors.title'), t('errors.inboxFileKind'));
+    }
+  };
+  /** Something held over the conversation, to be dropped in it. */
+  const [dropping, setDropping] = useState(false);
+
+  /*
+   * A group's people, to mention one: asked of WhatsApp when the group is
+   * opened, and kept a few minutes.
+   */
+  const memberLists = useRef(new Map<string, { list: Members['members']; at: number }>());
+  const [members, setMembers] = useState<Members['members']>([]);
+  const groupOpen = ownNumber && thread?.group ? thread.id : null;
+  useEffect(() => {
+    const kept = groupOpen ? memberLists.current.get(groupOpen) : undefined;
+    setMembers(kept?.list ?? []);
+    if (!groupOpen || (kept && Date.now() - kept.at < 5 * 60_000)) return;
+    let here = true;
+    void api
+      .get<Members>(`/api/inbox/mine/${encodeURIComponent(groupOpen)}/members`)
+      .then((read) => {
+        memberLists.current.set(groupOpen, { list: read.members, at: Date.now() });
+        if (here) setMembers(read.members);
+      })
+      // The number is off, or WhatsApp is slow: the group is read and answered without its names.
+      .catch(() => undefined);
+    return () => {
+      here = false;
+    };
+  }, [groupOpen]);
+  const [mentionShut, setMentionShut] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const typedAt = groupOpen && !mentionShut ? typingMention(draft, Math.min(cursor, draft.length), mentions) : null;
+  const typedName = typedAt?.query ?? null;
+  const people = typedAt
+    ? members.filter(
+        (member) =>
+          member.mention &&
+          (!typedAt.query ||
+            wordsMatch(member.mention.name, typedAt.query) ||
+            (/^\d{3,}$/.test(typedAt.query) && (member.phone ?? '').includes(typedAt.query.replace(/^0/, '')))),
+      )
+    : [];
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [typedName]);
+  /** «@name» put in the box: over the @ being typed, or where the cursor is. */
+  const mention = (person: Mention) => {
+    const now = writing.current.draft;
+    const at = typedAt ? typedAt.at : Math.min(box.current?.selectionStart ?? now.length, now.length);
+    const end = typedAt ? Math.min(cursor, now.length) : at;
+    // Another of the same name chosen before: told apart, so each name stands for one person.
+    const taken = mentions.some((one) => one.name === person.name && one.jid !== person.jid);
+    const name = taken ? `${person.name} ${person.jid.split('@')[0]!.slice(-4)}` : person.name;
+    const gap = at > 0 && !/\s/.test(now[at - 1]!) ? ' ' : '';
+    const put = `${gap}@${name} `;
+    setDraft(now.slice(0, at) + put + now.slice(end).replace(/^ /, ''));
+    setMentions((current) => [...current.filter((one) => one.jid !== person.jid), { jid: person.jid, name }]);
+    setCursor(at + put.length);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(at + put.length, at + put.length);
+    });
+  };
+  /** The writer of a message, as mentioned. */
+  const writerOf = (message: Message): Mention | null => {
+    if (!groupOpen || !message.authorJid) return null;
+    const known = members.find((member) => member.mention?.jid === message.authorJid)?.mention;
+    const name = mentionName(message.authorName ?? '');
+    return known ?? (name ? { jid: message.authorJid, name } : null);
+  };
+
   const send = async () => {
     const text = draft.trim();
-    if (!thread || (!text && !photo) || sending) return;
+    if (!thread || (!text && !photo && !file) || sending) return;
     setSending(true);
     try {
-      setThread(
+      gone(
         await api.post<Thread>(`${base}/${thread.id}`, {
           text,
           ...(photo ? { image: photo.data } : {}),
+          ...(file ? { file: { name: file.name, data: file.data } } : {}),
           ...(quote ? { quoteId: quote.id } : {}),
+          ...(mentions.length ? { mentions: mentions.map(({ jid, name }) => ({ jid, name })) } : {}),
         }),
       );
-      setDraft('');
-      setPhoto(null);
-      setQuote(null);
       void load();
     } catch (cause) {
       failure(cause);
@@ -1354,6 +1558,23 @@ function Conversations({
   };
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (people.length > 0 && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMentionIndex((index) => (index + (event.key === 'ArrowDown' ? 1 : people.length - 1)) % people.length);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault();
+        mention(people[Math.min(mentionIndex, people.length - 1)]!.mention!);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMentionShut(true);
+        return;
+      }
+    }
     if (found && found.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -1448,6 +1669,7 @@ function Conversations({
 
   const digits = query.replace(/\D/g, '');
   const words = query.trim();
+  const mentionedGroups = rows.filter((row) => (row.mentioned ?? 0) > 0).length;
   const inView = rows.filter(
     (row) =>
       (listView === 'groups' ? Boolean(row.group) : !row.group) &&
@@ -1592,7 +1814,7 @@ function Conversations({
                   {view === 'waiting'
                     ? t('inbox.waiting', { count: waitingCount })
                     : view === 'groups'
-                      ? t('inbox.groups')
+                      ? `${t('inbox.groups')}${mentionedGroups ? ` (@${mentionedGroups})` : ''}`
                       : view === 'notices'
                         ? `${t('inbox.notice.tab')}${checkingCount ? ` (${checkingCount})` : ''}`
                         : t('inbox.people')}
@@ -1775,9 +1997,6 @@ function Conversations({
                   onFocus={() => readAhead(row.id)}
                   onClick={() => {
                     openChat(row.id);
-                    setDraft('');
-                    setPhoto(null);
-                    setQuote(null);
                     if (markOf(row.id)?.markedUnread) void markChat(row.id, { markedUnread: false });
                   }}
                   className={`flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors ${
@@ -1809,8 +2028,19 @@ function Conversations({
                         row.unread > 0 ? 'font-semibold text-content' : 'text-content-secondary'
                       }`}
                     >
-                      {row.lastFromMe && <Ticks ack={row.lastAck ?? null} className="shrink-0 wa-meta" />}
-                      <span className="truncate">{row.lastText}</span>
+                      {unsent[row.id] && selected !== row.id ? (
+                        <span className="truncate">
+                          <span className="font-semibold text-danger-text">{t('inbox.draft')}</span> {unsent[row.id]}
+                        </span>
+                      ) : (
+                        <>
+                          {row.lastFromMe && <Ticks ack={row.lastAck ?? null} className="shrink-0 wa-meta" />}
+                          <span className="truncate">
+                            {row.lastAuthor && <bdi className="font-semibold">{row.lastAuthor}: </bdi>}
+                            {row.lastText}
+                          </span>
+                        </>
+                      )}
                     </span>
                     {busy.get(row.phone ?? '') ? (
                       <span
@@ -1863,6 +2093,16 @@ function Conversations({
                         )}
                         {markOf(row.id)?.pinned && (
                           <Pin className="size-3.5 rotate-45 text-content-tertiary" aria-label={t('inbox.menu.pin')} />
+                        )}
+                        {(row.mentioned ?? 0) > 0 && (
+                          <span
+                            role="img"
+                            title={t('inbox.mention.us')}
+                            aria-label={t('inbox.mention.us')}
+                            className="inline-flex size-5 items-center justify-center rounded-full text-white wa-accent-bg"
+                          >
+                            <AtSign className="size-3" />
+                          </span>
                         )}
                         {(row.unread > 0 || markOf(row.id)?.markedUnread) && (
                           <span className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 text-white tabular-nums wa-accent-bg">
@@ -1949,9 +2189,6 @@ function Conversations({
                         onClick={() => {
                           pendingJump.current = { chatId: hit.chatId, messageId: hit.messageId };
                           openChat(hit.chatId);
-                          setDraft('');
-                          setPhoto(null);
-                          setQuote(null);
                         }}
                         className={`flex w-full items-start gap-3 border-b border-border-subtle px-3 py-2.5 text-start ${
                           selected === hit.chatId ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'
@@ -2010,7 +2247,7 @@ function Conversations({
                 <button
                   type="button"
                   aria-label={t('inbox.back')}
-                  onClick={() => setSelected(null)}
+                  onClick={closeChat}
                   className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface-sunken md:hidden"
                 >
                   <ArrowLeft className="size-5 rtl:-scale-x-100" />
@@ -2022,7 +2259,7 @@ function Conversations({
                     setActiveNoticeRaw(null);
                     setProfileOpen((open) => !open);
                   }}
-                  title={scope ? t('inbox.profile.title') : undefined}
+                  title={scope ? t(thread.group ? 'inbox.groupMake.about' : 'inbox.profile.title') : undefined}
                   className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-0.5 text-start enabled:hover:bg-surface-sunken/70"
                 >
                 <Avatar name={thread.name} phone={thread.phone} group={thread.group} size="sm" />
@@ -2034,6 +2271,14 @@ function Conversations({
                       </span>
                     )}
                   </p>
+                  {thread.group && members.length > 0 && (
+                    <p className="truncate text-xs text-content-tertiary">
+                      {members
+                        .map((member) => (member.me ? t('inbox.you') : (member.mention?.name ?? '')))
+                        .filter(Boolean)
+                        .join(locale === 'ar' ? '، ' : ', ')}
+                    </p>
+                  )}
                   {thread.name && thread.phone && (
                     <p className="text-xs text-content-tertiary">
                       <span className="ltr-content inline-block tabular-nums">
@@ -2169,7 +2414,28 @@ function Conversations({
                     : t('inbox.busyWith', { name: busy.get(thread.phone ?? '')!.name })}
                 </p>
               )}
-              <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                className="relative flex min-h-0 flex-1 flex-col"
+                onDragOver={(event) => {
+                  if (readOnly || !event.dataTransfer.types.includes('Files')) return;
+                  event.preventDefault();
+                  setDropping(true);
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+                }}
+                onDrop={(event) => {
+                  if (readOnly || !event.dataTransfer.types.includes('Files')) return;
+                  event.preventDefault();
+                  setDropping(false);
+                  void chooseFile(event.dataTransfer.files[0]);
+                }}
+              >
+              {dropping && (
+                <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--wa-accent)] bg-surface/85 text-sm font-semibold text-content">
+                  {t(ownNumber ? 'inbox.dropHere' : 'inbox.dropPhoto')}
+                </div>
+              )}
               <div
                 ref={scroller}
                 onScroll={onScroll}
@@ -2204,6 +2470,13 @@ function Conversations({
                           {dayChip(message.createdAt, locale, { today: t('inbox.today'), yesterday: t('inbox.yesterday') })}
                         </div>
                       )}
+                      {newFrom?.chat === thread.id && newFrom.id === message.id && (
+                        <div role="separator" className="my-2 flex items-center gap-3 text-xs font-semibold wa-accent-text">
+                          <span className="h-px flex-1 bg-[var(--wa-accent)] opacity-40" />
+                          {t('inbox.newMessages')}
+                          <span className="h-px flex-1 bg-[var(--wa-accent)] opacity-40" />
+                        </div>
+                      )}
                       <div
                         id={`m-${message.id}`}
                         className={`group relative flex items-start gap-1 ${mine ? 'flex-row-reverse' : ''} ${firstOfRun ? 'mt-2' : 'mt-0.5'} ${
@@ -2220,7 +2493,21 @@ function Conversations({
                         >
                           {firstOfRun && writer && (thread.group || mine) && (
                             <p className="mb-0.5 text-[12.5px] font-semibold" style={{ color: colourOf(writer) }}>
-                              {writer}
+                              {!mine && !readOnly && writerOf(message) ? (
+                                <button
+                                  type="button"
+                                  title={t('inbox.mention.one', { name: writerOf(message)!.name })}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    mention(writerOf(message)!);
+                                  }}
+                                  className="hover:underline"
+                                >
+                                  {writer}
+                                </button>
+                              ) : (
+                                writer
+                              )}
                             </p>
                           )}
                           {quoted !== undefined && <QuoteLine message={quoted} onJump={() => jumpTo(message.quotedId!)} />}
@@ -2254,7 +2541,7 @@ function Conversations({
                           {message.deleted ? (
                             <span className="italic wa-meta">🚫 {t('inbox.deleted')}</span>
                           ) : (
-                            message.text && <MessageWords text={message.text} term={needle ? term.trim() : ''} />
+                            message.text && <MessageWords text={message.text} term={needle ? term.trim() : ''} mentions={message.mentions} />
                           )}
                           {/* Time and ticks sit at the end of the last line, as WhatsApp sets them. */}
                           {!photoOnly && (
@@ -2436,7 +2723,64 @@ function Conversations({
                     onManage={() => setRepliesOpen(true)}
                   />
                 )}
+                {people.length > 0 && (
+                  <ul
+                    role="listbox"
+                    aria-label={t('inbox.mention.title')}
+                    className="absolute inset-x-2 bottom-full z-30 mb-1 max-h-64 overflow-y-auto overscroll-contain rounded-2xl bg-surface p-1.5 shadow-[var(--shadow-lg)] ring-1 ring-border-subtle sm:inset-x-3 sm:max-w-md"
+                  >
+                    {people.map((member, index) => (
+                      <li key={member.id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={index === mentionIndex}
+                          ref={index === mentionIndex ? (node) => node?.scrollIntoView({ block: 'nearest' }) : undefined}
+                          // The box keeps the cursor: the name goes where it is.
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => mention(member.mention!)}
+                          className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-start ${
+                            index === mentionIndex ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'
+                          }`}
+                        >
+                          <Avatar name={member.name} phone={member.phone} size="sm" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold text-content">
+                              <bdi>{member.mention!.name}</bdi>
+                            </span>
+                            {member.phone && member.name && (
+                              <span className="block text-xs text-content-tertiary">
+                                <span className="ltr-content inline-block tabular-nums">{phoneOf(member.phone)}</span>
+                              </span>
+                            )}
+                          </span>
+                          {member.admin && <Badge tone="success">{t('inbox.groupMake.admin')}</Badge>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {quote && <QuoteLine message={quote} onClose={() => setQuote(null)} />}
+                {file && (
+                  <div className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2 ring-1 ring-border-subtle">
+                    <FileText className="size-6 shrink-0 text-primary-text" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-content">
+                        <bdi>{file.name}</bdi>
+                      </span>
+                      <span className="ltr-content inline-block text-xs tabular-nums text-content-tertiary">{sizeOf(file.size)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={t('inbox.fileRemove')}
+                      title={t('inbox.fileRemove')}
+                      onClick={() => setFile(null)}
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface-sunken"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                )}
                 {photo && (
                   <div className="relative inline-block">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2510,6 +2854,7 @@ function Conversations({
                     open={infoOpen}
                     onClose={() => setInfoOpen(false)}
                     onUse={(text, image) => {
+                      if (image) setFile(null);
                       if (image) setPhoto({ data: image, preview: `data:image/jpeg;base64,${image}` });
                       setDraft((current) => (current.trim() ? `${current.trimEnd()}
 
@@ -2535,37 +2880,42 @@ ${text}` : text));
                   <input
                     ref={picker}
                     type="file"
-                    accept="image/*"
+                    accept={ownNumber ? ['image/*', ...FILE_TYPES].join(',') : 'image/*'}
                     className="hidden"
                     onChange={(event) => {
-                      void choosePhoto(event.target.files?.[0]);
+                      void chooseFile(event.target.files?.[0]);
                       event.target.value = '';
                     }}
                   />
                   <button
                     type="button"
-                    aria-label={t('inbox.photoAdd')}
-                    title={t('inbox.photoAdd')}
+                    aria-label={t(ownNumber ? 'inbox.fileAdd' : 'inbox.photoAdd')}
+                    title={t(ownNumber ? 'inbox.fileAdd' : 'inbox.photoAdd')}
                     onClick={() => picker.current?.click()}
                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface-sunken hover:text-content"
                   >
-                    <ImagePlus className="size-5" />
+                    {ownNumber ? <Paperclip className="size-5" /> : <ImagePlus className="size-5" />}
                   </button>
                   <Textarea
                     ref={box}
                     value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
+                    onChange={(event) => {
+                      setDraft(event.target.value);
+                      setCursor(event.target.selectionStart ?? event.target.value.length);
+                      setMentionShut(false);
+                    }}
+                    onSelect={(event) => setCursor(event.currentTarget.selectionStart ?? 0)}
                     onKeyDown={onKey}
                     onPaste={pastePhoto}
                     rows={1}
                     maxLength={2000}
                     enterKeyHint={touch ? 'enter' : 'send'}
-                    placeholder={t('inbox.placeholder')}
+                    placeholder={t(groupOpen ? 'inbox.mention.placeholder' : 'inbox.placeholder')}
                     className="min-h-9 flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-base shadow-none ring-0 focus:ring-0 focus-visible:ring-0 sm:text-[15px]"
                   />
                   </div>
                   )}
-                  {canVoice && !draft.trim() && !photo && recordingSince === null ? (
+                  {canVoice && !draft.trim() && !photo && !file && recordingSince === null ? (
                     <button
                       type="button"
                       aria-label={t('inbox.voice.record')}
@@ -2585,7 +2935,7 @@ ${text}` : text));
                     type="button"
                     aria-label={t('inbox.send')}
                     title={t('inbox.send')}
-                    disabled={sending || (recordingSince === null && !draft.trim() && !photo)}
+                    disabled={sending || (recordingSince === null && !draft.trim() && !photo && !file)}
                     onClick={() => void (recordingSince !== null ? stopVoice(true) : send())}
                     className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition-opacity disabled:opacity-40 wa-accent-bg"
                   >
@@ -2622,6 +2972,11 @@ ${text}` : text));
                 phone={thread.phone}
                 group={thread.group}
                 candidates={groupsApi ? (rows ?? []) : undefined}
+                onMention={(person) => {
+                  // On a small screen the panel covers the box.
+                  if (!window.matchMedia('(min-width: 1280px)').matches) setProfileOpen(false);
+                  mention(person);
+                }}
                 media={thread.messages.filter((message) => message.imageId && !message.deleted)}
                 onOpenPhoto={setViewing}
                 onClose={() => setProfileOpen(false)}
@@ -2662,7 +3017,7 @@ ${text}` : text));
                   if (selected !== chatId) {
                     openChat(chatId);
                   }
-                  setDraft(text);
+                  take({ ...BLANK, draft: text });
                   setActiveNotice(null);
                   requestAnimationFrame(() => box.current?.focus());
                 }}

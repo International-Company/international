@@ -25,6 +25,19 @@ export function quotedStanzaId(message: WAMessage | null | undefined): string | 
   return info?.stanzaId ?? null;
 }
 
+/** The addresses this message mentions. */
+export function mentionedIn(message: WAMessage | null | undefined): string[] {
+  const content = normalizeMessageContent(message?.message);
+  if (!content) return [];
+  const type = getContentType(content);
+  const inner = type ? (content as Record<string, unknown>)[type] : null;
+  const info =
+    inner && typeof inner === 'object'
+      ? (inner as { contextInfo?: proto.IContextInfo | null }).contextInfo
+      : null;
+  return info?.mentionedJid ?? [];
+}
+
 /** The words of the message this one quotes, as the reply carries them — or what it was, for a photo or a file. */
 export function quotedWords(message: WAMessage | null | undefined): string | null {
   const content = normalizeMessageContent(message?.message);
@@ -55,11 +68,12 @@ export function quotedWords(message: WAMessage | null | undefined): string | nul
 
 /**
  * A kept message, enough for WhatsApp to show it quoted: who wrote it, its id,
- * and its words. The phone shows the original where it still has it.
+ * and its words. The phone shows the original where it still has it. In a group
+ * the writer is named too, or WhatsApp shows the group itself as having written it.
  */
-export function quoteOf(chat: string, waId: string, fromMe: boolean, text: string): WAMessage {
+export function quoteOf(chat: string, waId: string, fromMe: boolean, text: string, author?: string | null): WAMessage {
   return {
-    key: { remoteJid: chat, fromMe, id: waId },
+    key: { remoteJid: chat, fromMe, id: waId, ...(author && !fromMe ? { participant: author } : {}) },
     message: { conversation: text || '📎' },
   } as WAMessage;
 }
