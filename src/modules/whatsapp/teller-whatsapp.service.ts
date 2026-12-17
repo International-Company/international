@@ -68,7 +68,11 @@ interface Holder {
   followed?: Set<string>;
 }
 
-const globalForTellers = globalThis as unknown as { __ifmsTellerNumbers?: Map<string, Holder> };
+const globalForTellers = globalThis as unknown as {
+  __ifmsTellerNumbers?: Map<string, Holder>;
+  /** Whether the numbers were brought back on since the server started. */
+  __ifmsTellersResumed?: boolean;
+};
 const holders: Map<string, Holder> = (globalForTellers.__ifmsTellerNumbers ??= new Map());
 
 /** What WhatsApp answered of the messages handed to it. */
@@ -729,8 +733,16 @@ export interface TellerLink {
 
 export async function linkOf(userId: string): Promise<TellerLink> {
   const holder = holderOf(userId);
+  // Linked, and not brought back on yet after a restart: on its way, not unlinked.
+  const starting =
+    userId === OFFICE_OWNER &&
+    holder.status === 'OFF' &&
+    !holder.error &&
+    !globalForTellers.__ifmsTellersResumed &&
+    (await hasSession(prisma, tellerSessionPrefix(userId)).catch(() => true));
   return {
-    status: holder.status,
+    // Read again: the number may have come on while its session was looked for.
+    status: starting && holder.status === 'OFF' ? 'CONNECTING' : holder.status,
     qrImage:
       holder.qr && !holder.pairPhone
         ? await QRCode.toDataURL(holder.qr, { margin: 1, width: 280 })
@@ -850,10 +862,17 @@ async function adoptOfficeNumber(): Promise<void> {
 /** At server start: the company's number back on — the only one brought up. */
 export async function resumeTellerNumbers(): Promise<void> {
   await adoptOfficeNumber().catch((error) => log.error('Could not make the company number', { error }));
-  if (holderOf(OFFICE_OWNER).status !== 'OFF') return;
-  await mergeTwins(OFFICE_OWNER).catch((error) => log.warn('Could not merge conversations', { error }));
-  if (!(await hasSession(prisma, tellerSessionPrefix(OFFICE_OWNER)))) return;
-  await open(OFFICE_OWNER).catch((error) => fail(OFFICE_OWNER, error));
+  try {
+    if (holderOf(OFFICE_OWNER).status !== 'OFF') return;
+    await mergeTwins(OFFICE_OWNER).catch((error) => log.warn('Could not merge conversations', { error }));
+    if (!(await hasSession(prisma, tellerSessionPrefix(OFFICE_OWNER)))) return;
+    await open(OFFICE_OWNER);
+  } catch (error) {
+    // The database not answering as the server starts, too: tried again, rather than left off until the next restart.
+    fail(OFFICE_OWNER, error);
+  } finally {
+    globalForTellers.__ifmsTellersResumed = true;
+  }
 }
 
 export function socketOf(userId: string): WASocket {
