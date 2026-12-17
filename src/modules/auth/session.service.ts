@@ -170,9 +170,10 @@ export async function resolveSession(
   }
 
   // What the manager took away from them in the customers' WhatsApp, carried as marks in the same way.
-  if ((granted.has('customers.whatsapp') || granted.has('customers.whatsapp.monitor')) && (!granted.has(INBOX_MANAGER) || denied.has(INBOX_MANAGER))) {
+  if (granted.has('customers.whatsapp') || granted.has('customers.whatsapp.monitor')) {
+    const manager = granted.has(INBOX_MANAGER) && !denied.has(INBOX_MANAGER);
     const choices = readChoices(await settings.get(INBOX_SETTING, db));
-    for (const one of inboxMarks(choices[session.user.id])) granted.add(one);
+    for (const one of inboxMarks(choices[session.user.id], manager)) granted.add(one);
   }
 
   const permissions = [...granted].filter((key) => !denied.has(key)).sort();

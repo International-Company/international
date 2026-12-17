@@ -81,6 +81,9 @@ export interface RouteConfig<TBody, TQuery, TParams> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NextRouteArgs = { params: Promise<any> };
 
+/** Where WhatsApp conversations are answered with, each customer by their number. */
+const SHOWS_NUMBERS = /^\/api\/(?:inbox|admin\/private-bot\/(?:conversations|requests|issues))(?:\/|$)/;
+
 export function route<TBody = unknown, TQuery = unknown, TParams = Record<string, string>>(
   config: RouteConfig<TBody, TQuery, TParams>,
 ) {
@@ -128,8 +131,8 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
         if (!allowed) throw errors.forbidden(config.anyPermission.join(' | '));
       }
 
-      // Customers' numbers, kept from whoever the manager has not let see them: in every answer of the inbox.
-      const veiled = Boolean(session) && path.startsWith('/api/inbox') && !inboxMay(session!.user.permissions, 'numbers');
+      // Customers' numbers, kept from whoever may not see them: in every answer of the inbox and the bot's conversations.
+      const veiled = Boolean(session) && SHOWS_NUMBERS.test(path) && !inboxMay(session!.user.permissions, 'numbers');
 
       // --- Rate limiting ---------------------------------------------------
       if (config.rateLimit) {

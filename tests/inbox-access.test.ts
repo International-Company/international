@@ -11,6 +11,10 @@ describe('rights in the customers’ WhatsApp', () => {
     assert.deepEqual(inboxMarks(undefined), ['inbox.no:numbers']);
     assert.deepEqual(inboxMarks({ numbers: true }), []);
   });
+  it('hides the numbers from a manager only when chosen, and takes nothing else from them', () => {
+    assert.deepEqual(inboxMarks(undefined, true), []);
+    assert.deepEqual(inboxMarks({ numbers: false, reply: false, notices: false }, true), ['inbox.no:numbers']);
+  });
   it('lets nobody write by any way without the right to answer', () => {
     const marks = inboxMarks({ reply: false });
     for (const right of ['reply', 'media', 'start', 'edit', 'forward'] as const) assert.equal(inboxMay(marks, right), false);

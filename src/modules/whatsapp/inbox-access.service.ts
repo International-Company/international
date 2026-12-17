@@ -69,23 +69,24 @@ async function staff(ids?: readonly string[]) {
   });
 }
 
-/** Everyone active but those who keep the settings, whom nothing here limits. */
+/** Everyone active. Those who keep the settings are marked: only the numbers can be hidden from them. */
 export async function inboxAccess() {
   const [people, raw] = await Promise.all([staff(), settings.get(INBOX_SETTING)]);
   const choices = readChoices(raw);
   return people
-    .filter((person) => !person.keys.has(INBOX_MANAGER))
     .map((person) => {
       const choice = choices[person.id];
-      const permissions = [...person.keys, ...inboxMarks(choice)];
+      const manager = person.keys.has(INBOX_MANAGER);
+      const permissions = [...person.keys, ...inboxMarks(choice, manager)];
       return {
         id: person.id,
         nameAr: person.fullNameAr,
         nameEn: person.fullNameEn,
         roleAr: person.roles.map(({ role }) => role.nameAr).join('، '),
         roleEn: person.roles.map(({ role }) => role.nameEn).join(', '),
+        manager,
         teller: person.roles.some(({ role }) => role.key === 'TELLER'),
-        rights: { enter: person.keys.has(INBOX), ...rightsOf(choice), notices: !noticesRefused(permissions) } as { enter: boolean } & InboxRights,
+        rights: { enter: person.keys.has(INBOX), ...rightsOf(choice, manager), notices: !noticesRefused(permissions) } as { enter: boolean } & InboxRights,
         changedBy: choice?.by ?? null,
         changedAt: choice?.at ?? null,
       };
@@ -108,8 +109,11 @@ export const setInboxAccess = (ids: readonly string[], right: InboxSwitch, on: b
     const people = await staff(ids);
     if (people.length !== new Set(ids).size) throw errors.notFound('User', 'inbox access');
     for (const person of people) {
-      // The manager keeps every right: limited here, they could not give it back.
-      if (person.keys.has(INBOX_MANAGER)) throw errors.forbidden('users.roles.assign');
+      // A manager keeps every right but the sight of the numbers, which any manager may hide or show.
+      if (person.keys.has(INBOX_MANAGER)) {
+        if (right !== 'numbers' || !actor.permissions.includes(INBOX_MANAGER)) throw errors.forbidden(INBOX_MANAGER);
+        continue;
+      }
       await assertOutranks(actor, person.id, prisma);
     }
     // Opening the inbox, and the remittances of the inquiries desk, are permissions of their own.

@@ -7,7 +7,8 @@ import { inquiryOnly, INQUIRY_REMITTANCES } from './inquiry';
  * Holding `customers.whatsapp` opens the inbox; these are what is done inside
  * it. Something taken away is carried as a mark among the person's permissions,
  * as a hidden menu is, so every request sees it at once and nobody is signed
- * out for it. Whoever keeps the settings is never limited.
+ * out for it. Whoever keeps the settings is limited in one thing only, and only when
+ * chosen: seeing the customers' numbers.
  *
  * Free of server imports: the screen asks it too.
  */
@@ -52,14 +53,18 @@ export function readChoices(raw: unknown): Record<string, InboxChoice> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, InboxChoice>) : {};
 }
 
-export const rightsOf = (choice: InboxChoice | undefined): InboxRights =>
+/** A manager holds everything; only the numbers may be hidden from them, and are not until chosen. */
+export const rightsOf = (choice: InboxChoice | undefined, manager = false): InboxRights =>
   Object.fromEntries(
-    INBOX_RIGHTS.map((right) => [right, typeof choice?.[right] === 'boolean' ? choice[right] : INBOX_DEFAULTS[right]]),
+    INBOX_RIGHTS.map((right) => {
+      if (manager) return [right, right !== 'numbers' || choice?.numbers !== false];
+      return [right, typeof choice?.[right] === 'boolean' ? choice[right] : INBOX_DEFAULTS[right]];
+    }),
   ) as InboxRights;
 
 /** The marks a person carries for what they may not do. */
-export function inboxMarks(choice: InboxChoice | undefined): string[] {
-  const rights = rightsOf(choice);
+export function inboxMarks(choice: InboxChoice | undefined, manager = false): string[] {
+  const rights = rightsOf(choice, manager);
   return INBOX_RIGHTS.filter((right) => !rights[right]).map(mark);
 }
 

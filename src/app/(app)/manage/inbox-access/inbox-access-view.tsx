@@ -21,6 +21,8 @@ interface Person {
   nameEn: string;
   roleAr: string;
   roleEn: string;
+  /** Holds everything; only the numbers can be hidden from them. */
+  manager: boolean;
   teller: boolean;
   rights: Record<Switched, boolean>;
   changedBy: string | null;
@@ -51,9 +53,11 @@ export function InboxAccessView({ initial }: { initial: Person[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
-  const tellers = people.filter((person) => person.teller);
+  const tellers = people.filter((person) => person.teller && !person.manager);
   const nameOf = (person: Person) => (locale === 'ar' ? person.nameAr : person.nameEn) || person.nameAr;
-  const shown = people.filter((person) => !query.trim() || wordsMatch(`${person.nameAr} ${person.nameEn}`, query));
+  const managers = people.filter((person) => person.manager);
+  const staff = people.filter((person) => !person.manager);
+  const shown = staff.filter((person) => !query.trim() || wordsMatch(`${person.nameAr} ${person.nameEn}`, query));
 
   const change = async (where: string, ids: string[], right: Switched, on: boolean) => {
     if (busy || ids.length === 0) return;
@@ -135,7 +139,7 @@ export function InboxAccessView({ initial }: { initial: Person[] }) {
       )}
 
       <Card className="overflow-hidden p-0">
-        {people.length > 6 && (
+        {staff.length > 6 && (
           <div className="border-b border-border-subtle p-3">
             <Input
               value={query}
@@ -190,7 +194,34 @@ export function InboxAccessView({ initial }: { initial: Person[] }) {
           })}
         </ul>
       </Card>
-      <p className="px-1 text-xs text-content-tertiary">{t('inboxAccess.manager')}</p>
+
+      {managers.length > 0 && (
+        <Card className="overflow-hidden p-0">
+          <div className="border-b border-border-subtle px-4 py-3">
+            <p className="text-sm font-semibold text-content">{t('inboxAccess.managers')}</p>
+            <p className="text-xs text-content-secondary">{t('inboxAccess.manager')}</p>
+          </div>
+          <ul className="divide-y divide-border-subtle">
+            {managers.map((person) => (
+              <li key={person.id} className="px-4 py-3">
+                <Switch
+                  className="items-center"
+                  checked={person.rights.numbers}
+                  disabled={busy !== null}
+                  onCheckedChange={(on) => void change(person.id, [person.id], 'numbers', on)}
+                  label={<span className="font-semibold">{nameOf(person)}</span>}
+                  description={
+                    t(person.rights.numbers ? 'inboxAccess.seesNumbers' : 'inboxAccess.numbersHidden') +
+                    (person.changedAt
+                      ? ` · ${t('inboxAccess.changed', { name: person.changedBy ?? '—', at: formatDateTime(person.changedAt, locale, 'Asia/Hebron') })}`
+                      : '')
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

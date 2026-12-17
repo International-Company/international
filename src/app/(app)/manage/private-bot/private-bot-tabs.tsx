@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
+import { isVeiled, shownPhone } from '@/lib/veiled-phone';
 import { say } from '@/lib/failure';
 import { useToast } from '@/ui/overlay';
 import { Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/ui/primitives';
@@ -320,7 +321,7 @@ function Requests({ onOpenChat }: { onOpenChat: (id: string) => void }) {
                   <p className="text-sm font-semibold text-content">{row.summary}</p>
                   <p className="mt-1 text-xs text-content-secondary">
                     <span className="ltr-content tabular-nums">
-                      {row.phone ? `+${row.phone}` : t('privateBot.phoneHidden')}
+                      {shownPhone(row.phone) ?? t('privateBot.phoneHidden')}
                     </span>
                     {' · '}
                     <span className="tabular-nums">{when(row.createdAt)}</span>
@@ -353,7 +354,7 @@ function Requests({ onOpenChat }: { onOpenChat: (id: string) => void }) {
                 <Button size="sm" variant="ghost" onClick={() => onOpenChat(row.conversationId)}>
                   {t('privateBot.viewChat')}
                 </Button>
-                {row.phone && (
+                {row.phone && !isVeiled(row.phone) && (
                   <a
                     href={`https://wa.me/${row.phone}`}
                     target="_blank"
@@ -450,7 +451,7 @@ function Chats({ initial }: { initial: string | null }) {
           >
             <span className="flex items-center justify-between gap-2">
               <span className="ltr-content text-sm font-semibold tabular-nums text-content">
-                {row.phone ? `+${row.phone}` : t('privateBot.phoneHidden')}
+                {shownPhone(row.phone) ?? t('privateBot.phoneHidden')}
               </span>
               {row.paused && <Badge tone="warning">{t('privateBot.pausedShort')}</Badge>}
             </span>
@@ -474,7 +475,7 @@ function Chats({ initial }: { initial: string | null }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="ltr-content text-sm font-semibold tabular-nums text-content">
-                  {thread.phone ? `+${thread.phone}` : t('privateBot.phoneHidden')}
+                  {shownPhone(thread.phone) ?? t('privateBot.phoneHidden')}
                 </p>
                 <p className="text-xs text-content-secondary">
                   {paused
