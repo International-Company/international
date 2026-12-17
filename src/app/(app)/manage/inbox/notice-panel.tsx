@@ -10,6 +10,7 @@ import { Button, Skeleton } from '@/ui/primitives';
 import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { wordsMatch } from '@/lib/arabic-search';
+import { isVeiled, searchable, shownPhone } from '@/lib/veiled-phone';
 import { RemitForm } from './remit-form';
 import { RemitOutForm } from './remit-out-form';
 
@@ -419,7 +420,7 @@ export function NoticePanel({
       person.id !== notice.chatId &&
       (!needle ||
         wordsMatch(person.name ?? '', needle) ||
-        (Boolean(needleDigits) && (person.phone ?? '').includes(needleDigits))),
+        (Boolean(needleDigits) && searchable(person.phone).includes(needleDigits))),
   );
   const replies = [...notice.replies.quoted, ...notice.replies.since];
 
@@ -429,7 +430,7 @@ export function NoticePanel({
         <span className="min-w-0">
           <span className="block text-sm font-bold text-content">{t(out ? 'inbox.out.title' : 'inbox.notice.title')}</span>
           <span className="block truncate text-[11px] text-content-tertiary">
-            {notice.customerName ?? (notice.customerPhone ? `+${notice.customerPhone}` : '')}
+            {notice.customerName ?? shownPhone(notice.customerPhone) ?? ''}
           </span>
         </span>
         <span className="flex items-center gap-2">
@@ -592,8 +593,8 @@ export function NoticePanel({
                     <option value="">{t('inbox.notice.agentPerson')}</option>
                     {shownPeople.map((person) => (
                       <option key={person.id} value={person.chat}>
-                        {person.name ?? (person.phone ? `+${person.phone}` : person.chat)}
-                        {person.name && person.phone ? ` · +${person.phone}` : ''}
+                        {person.name ?? shownPhone(person.phone) ?? t('inbox.phoneHidden')}
+                        {person.name && person.phone && !isVeiled(person.phone) ? ` · +${person.phone}` : ''}
                       </option>
                     ))}
                   </select>

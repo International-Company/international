@@ -139,6 +139,13 @@ export const SETTINGS: SettingDefinition[] = [
     hidden: true,
   },
   {
+    // What each person may do in the customers' WhatsApp: chosen on its own page.
+    key: 'inbox.access', category: 'operations', type: 'json', defaultValue: {},
+    labelEn: 'Customer WhatsApp rights', labelAr: 'صلاحيات واتساب العملاء',
+    descriptionEn: 'Chosen on the WhatsApp rights page.', descriptionAr: 'تُختار من صفحة «صلاحيات واتساب».',
+    hidden: true,
+  },
+  {
     // The groups the bank desk follows: chosen on the «بنك» page itself.
     key: 'bank.watchedGroups', category: 'operations', type: 'json', defaultValue: [],
     labelEn: 'Groups the bank desk follows', labelAr: 'القروبات التي يتابعها البنك',

@@ -77,6 +77,7 @@ export type IconName =
   | 'difference'
   | 'report'
   | 'access'
+  | 'inboxAccess'
   | 'reverse';
 
 /** Whether the supervisor hid the page at this address from this person. */
@@ -167,6 +168,8 @@ export const NAVIGATION: NavSection[] = [
         labelKey: 'nav.remittanceBoard',
         icon: 'track',
         permissions: ['customers.whatsapp'],
+        // Taking remittances from WhatsApp, taken away from them by the manager.
+        hiddenWith: ['inbox.no:notices'],
         notForInquiry: true,
       },
       {
@@ -467,6 +470,13 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['users.roles.assign'],
       },
       {
+        // What each person sees and does in the customers' WhatsApp.
+        href: '/manage/inbox-access',
+        labelKey: 'nav.inboxAccess',
+        icon: 'inboxAccess',
+        permissions: ['users.roles.assign'],
+      },
+      {
         // What the private number tells customers, and whether it is answering.
         href: '/manage/private-bot',
         labelKey: 'nav.privateBot',
@@ -537,6 +547,7 @@ const LANDING = [
   '/manage/audit',
   '/manage/staff',
   '/manage/permissions',
+  '/manage/inbox-access',
   '/manage/private-bot',
   '/manage/reverse-group',
   '/manage/settings',

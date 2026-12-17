@@ -10,6 +10,7 @@ const bodySchema = z.object({ name: z.string().trim().min(1).max(MAX_GROUP_NAME)
 /** A new WhatsApp group of the company's number, with people in it. */
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'groups',
   anyPermission: GROUP_KEEPERS,
   bodySchema,
   // Groups made one after another are what gets a number stopped by WhatsApp.

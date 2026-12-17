@@ -24,6 +24,7 @@ import { useToast } from '@/ui/overlay';
 import { Button, Skeleton } from '@/ui/primitives';
 import { Textarea } from '@/ui/form';
 import { DateText, Money } from '@/ui/display';
+import { isVeiled, shownPhone as phoneOf } from '@/lib/veiled-phone';
 import { Avatar } from './chat-ui';
 import type { Mention } from '@/modules/whatsapp/mentions';
 import { GroupMembers, type GroupCandidate } from './group-people';
@@ -152,7 +153,7 @@ export function CustomerPanel({
 
   const photos = media.filter((entry) => entry.imageId && (entry.mediaKind ?? 'image') === 'image');
   const files = media.filter((entry) => entry.imageId && entry.mediaKind && entry.mediaKind !== 'image');
-  const shownPhone = phone ? `+${phone}` : null;
+  const number = phoneOf(phone);
   const section = 'rounded-2xl bg-surface p-3 ring-1 ring-border-subtle';
   const heading = 'mb-2 flex items-center gap-1.5 text-xs font-bold text-content-tertiary';
 
@@ -176,15 +177,15 @@ export function CustomerPanel({
           <span className="scale-150 py-3">
             <Avatar name={name} phone={phone} group={group} />
           </span>
-          <p className="text-lg font-bold text-content">{name ?? shownPhone ?? '—'}</p>
-          {shownPhone && (
+          <p className="text-lg font-bold text-content">{name ?? number ?? '—'}</p>
+          {number && !isVeiled(phone) && (
             <p className="flex items-center gap-1.5 text-sm text-content-secondary">
-              <span className="ltr-content tabular-nums">{shownPhone}</span>
+              <span className="ltr-content tabular-nums">{number}</span>
               <button
                 type="button"
                 aria-label={t('inbox.copy')}
                 onClick={() => {
-                  void navigator.clipboard?.writeText(shownPhone);
+                  void navigator.clipboard?.writeText(number);
                   toast.success(t('inbox.copied'));
                 }}
                 className="inline-flex size-7 items-center justify-center rounded-full text-content-tertiary hover:bg-surface-sunken hover:text-content"

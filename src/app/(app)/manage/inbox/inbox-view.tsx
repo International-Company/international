@@ -63,6 +63,8 @@ import { mentionName, typingMention, type Mention } from '@/modules/whatsapp/men
 import { FILE_TYPES, MAX_FILE, sendable } from '@/modules/whatsapp/outgoing-file';
 import { refusalOf, wasRefused } from '@/modules/whatsapp/send-ack';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
+import { isVeiled, searchable, shownPhone as phoneOf } from '@/lib/veiled-phone';
+import type { InboxRights } from '@/core/security/inbox-access';
 import { PhoneWithCountry } from '@/ui/phone-country';
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/ui/primitives';
 import { Field, Input, Textarea } from '@/ui/form';
@@ -202,8 +204,6 @@ const BLANK: Writing = { draft: '', photo: null, file: null, quote: null, mentio
 
 const sizeOf = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
-const phoneOf = (phone: string | null) => (phone ? `+${phone}` : null);
 
 /** A file in a message: a photo to open, a sound or video to play, a document to save. */
 function MediaView({
@@ -451,6 +451,9 @@ const when = (value: string) =>
     new Date(value),
   );
 
+/** A person nothing was taken from. */
+const ALL: InboxRights = { numbers: true, reply: true, media: true, start: true, edit: true, forward: true, groups: true, profile: true, notices: true };
+
 /**
  * One list of conversations and the one open beside it: the private number's,
  * which everyone with the inbox shares, or the teller's own number's, which is
@@ -469,6 +472,7 @@ function Conversations({
   canHide = false,
   canGroup = false,
   monitor = false,
+  may = ALL,
 }: {
   base: string;
   tabs: ReactNode;
@@ -491,8 +495,12 @@ function Conversations({
   canGroup?: boolean;
   /** Shows who waits on an answer and who has waited too long, above the list: the inquiries desk. */
   monitor?: boolean;
+  /** What the manager lets this person do here; the server refuses the rest whatever the screen shows. */
+  may?: InboxRights;
 }) {
   const { t } = useLocale();
+  /** Nothing is written from here: another's number watched, or no right to answer. */
+  const silent = readOnly || !may.reply;
   const toast = useToast();
   const { locale } = useLocale();
   const [rows, setRows] = useState<ChatRow[] | null>(null);
@@ -859,10 +867,10 @@ function Conversations({
    * an answer is being typed. Watching another's number says nothing — the
    * watcher answers no one.
    */
-  const openPhone = !readOnly && selected && thread?.id === selected ? thread.phone : null;
+  const openPhone = !silent && selected && thread?.id === selected ? thread.phone : null;
   const typingNow = draft.trim().length > 0 || photo !== null || file !== null;
   useEffect(() => {
-    if (readOnly) return;
+    if (silent) return;
     const say = () =>
       void api
         .post<{ phone: string; name: string; typing: boolean }[]>('/api/inbox/presence', {
@@ -877,14 +885,14 @@ function Conversations({
       if (!document.hidden) say();
     }, 15_000);
     return () => clearInterval(timer);
-  }, [readOnly, openPhone, typingNow, readBusy]);
+  }, [silent, openPhone, typingNow, readBusy]);
   // Leaving the page leaves the conversation.
   useEffect(() => {
-    if (readOnly) return;
+    if (silent) return;
     return () => {
       void api.post('/api/inbox/presence', { phone: null, typing: false }).catch(() => undefined);
     };
-  }, [readOnly]);
+  }, [silent]);
 
   useEffect(() => {
     void load();
@@ -1123,7 +1131,7 @@ function Conversations({
    * every phone; the server makes it Opus in Ogg, whatever the browser
    * recorded. Only from one's own number, which is what this inbox answers.
    */
-  const canVoice = !readOnly && base === '/api/inbox/mine';
+  const canVoice = !silent && may.media && base === '/api/inbox/mine';
   const [recordingSince, setRecordingSince] = useState<number | null>(null);
   const [sendingVoice, setSendingVoice] = useState(false);
   const [, setVoiceTick] = useState(0);
@@ -1251,11 +1259,11 @@ function Conversations({
     setForwardingTo(targetId);
     try {
       let image: string | undefined;
-      if (forwarding.imageId && (forwarding.mediaKind ?? 'image') === 'image') {
+      if (may.media && forwarding.imageId && (forwarding.mediaKind ?? 'image') === 'image') {
         const blob = await (await fetch(`/api/inbox/images/${forwarding.imageId}`)).blob();
         image = await shrinkPhoto(new File([blob], 'photo.jpg', { type: blob.type || 'image/jpeg' }));
       }
-      await api.post(`${base}/${targetId}`, { text: forwarding.text, ...(image ? { image } : {}) });
+      await api.post(`${base}/${targetId}`, { text: forwarding.text, ...(image ? { image } : {}), ...(scope === 'teller' ? { forwarded: true } : {}) });
       toast.success(t('inbox.forwarded'));
       setForwarding(null);
       void load();
@@ -1403,7 +1411,7 @@ function Conversations({
   /** A photo pasted into the box, as WhatsApp takes one. Words pasted are left as they are. */
   const pastePhoto = (event: { clipboardData: DataTransfer | null; preventDefault: () => void }) => {
     const pasted = [...(event.clipboardData?.files ?? [])].find((entry) => entry.type.startsWith('image/'));
-    if (!pasted) return;
+    if (!pasted || !may.media) return;
     event.preventDefault();
     void choosePhoto(pasted);
   };
@@ -1421,7 +1429,7 @@ function Conversations({
   };
 
   /** Only the company's number sends documents and mentions. */
-  const ownNumber = canVoice;
+  const ownNumber = !readOnly && base === '/api/inbox/mine';
   /** A photo, or a document where they are sent from here: chosen, or dropped on the conversation. */
   const chooseFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -1491,7 +1499,7 @@ function Conversations({
           member.mention &&
           (!typedAt.query ||
             wordsMatch(member.mention.name, typedAt.query) ||
-            (/^\d{3,}$/.test(typedAt.query) && (member.phone ?? '').includes(typedAt.query.replace(/^0/, '')))),
+            (/^\d{3,}$/.test(typedAt.query) && searchable(member.phone).includes(typedAt.query.replace(/^0/, '')))),
       )
     : [];
   useEffect(() => {
@@ -1644,7 +1652,13 @@ function Conversations({
                     <span className="hidden sm:inline">{t('inbox.groupMake.title')}</span>
                   </Button>
                 )}
-                <Button
+                {silent && (
+                  <Badge tone="warning">
+                    <Eye className="me-1 inline size-3.5" />
+                    {t('inbox.watchReadOnly')}
+                  </Badge>
+                )}
+                {may.start && <Button
                   icon={<MessageSquarePlus />}
                   aria-label={t('inbox.newChat')}
                   title={t('inbox.newChat')}
@@ -1652,7 +1666,7 @@ function Conversations({
                   className="shrink-0"
                 >
                   <span className="hidden sm:inline">{t('inbox.newChat')}</span>
-                </Button>
+                </Button>}
               </>
             )}
           </div>
@@ -1678,7 +1692,7 @@ function Conversations({
       (listView === 'groups' ? Boolean(row.group) : !row.group) &&
       (listView !== 'waiting' || (row.awaiting && row.status !== 'DONE')) &&
       (!lateOnly || isLate(row)) &&
-      (!digits || (row.phone ?? '').includes(digits)) &&
+      (!digits || searchable(row.phone).includes(digits)) &&
       (digits || !words || wordsMatch(`${row.name ?? ''} ${row.lastText}`, words)) &&
       (!labelFilter || (org.marks[row.id]?.labels ?? []).includes(labelFilter)),
   );
@@ -1799,7 +1813,7 @@ function Conversations({
               </button>
             </div>
             <div className="flex gap-1 overflow-x-auto rounded-xl bg-surface-sunken p-1 text-sm [scrollbar-width:none]">
-              {(['people', 'waiting', 'groups', ...(withNotices ? (['notices'] as const) : [])] as const).map((view) => (
+              {(['people', 'waiting', ...(may.groups ? (['groups'] as const) : []), ...(withNotices ? (['notices'] as const) : [])] as const).map((view) => (
                 <button
                   key={view}
                   type="button"
@@ -1864,7 +1878,7 @@ function Conversations({
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-semibold text-content">
-                            {row.customerName ?? (row.customerPhone ? `+${row.customerPhone}` : '—')}
+                            {row.customerName ?? phoneOf(row.customerPhone) ?? '—'}
                           </span>
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLE[row.status]}`}>
                             {t(`inbox.notice.status.${row.status}`)}
@@ -2257,12 +2271,12 @@ function Conversations({
                 </button>
                 <button
                   type="button"
-                  disabled={!scope}
+                  disabled={!scope || (!thread.group && !may.profile)}
                   onClick={() => {
                     setActiveNoticeRaw(null);
                     setProfileOpen((open) => !open);
                   }}
-                  title={scope ? t(thread.group ? 'inbox.groupMake.about' : 'inbox.profile.title') : undefined}
+                  title={scope && (thread.group || may.profile) ? t(thread.group ? 'inbox.groupMake.about' : 'inbox.profile.title') : undefined}
                   className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-0.5 text-start enabled:hover:bg-surface-sunken/70"
                 >
                 <Avatar name={thread.name} phone={thread.phone} group={thread.group} size="sm" />
@@ -2282,7 +2296,7 @@ function Conversations({
                         .join(locale === 'ar' ? '، ' : ', ')}
                     </p>
                   )}
-                  {thread.name && thread.phone && (
+                  {thread.name && thread.phone && !isVeiled(thread.phone) && (
                     <p className="text-xs text-content-tertiary">
                       <span className="ltr-content inline-block tabular-nums">
                         {phoneOf(thread.phone)}
@@ -2350,7 +2364,7 @@ function Conversations({
                 >
                   <Search className="size-5" />
                 </button>
-                {thread.phone && (
+                {thread.phone && !isVeiled(thread.phone) && (
                   <a
                     href={`https://wa.me/${thread.phone}`}
                     target="_blank"
@@ -2420,7 +2434,7 @@ function Conversations({
               <div
                 className="relative flex min-h-0 flex-1 flex-col"
                 onDragOver={(event) => {
-                  if (readOnly || !event.dataTransfer.types.includes('Files')) return;
+                  if (silent || !may.media || !event.dataTransfer.types.includes('Files')) return;
                   event.preventDefault();
                   setDropping(true);
                 }}
@@ -2428,7 +2442,7 @@ function Conversations({
                   if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
                 }}
                 onDrop={(event) => {
-                  if (readOnly || !event.dataTransfer.types.includes('Files')) return;
+                  if (silent || !may.media || !event.dataTransfer.types.includes('Files')) return;
                   event.preventDefault();
                   setDropping(false);
                   void chooseFile(event.dataTransfer.files[0]);
@@ -2496,7 +2510,7 @@ function Conversations({
                         >
                           {firstOfRun && writer && (thread.group || mine) && (
                             <p className="mb-0.5 text-[12.5px] font-semibold" style={{ color: colourOf(writer) }}>
-                              {!mine && !readOnly && writerOf(message) ? (
+                              {!mine && !silent && writerOf(message) ? (
                                 <button
                                   type="button"
                                   title={t('inbox.mention.one', { name: writerOf(message)!.name })}
@@ -2565,7 +2579,7 @@ function Conversations({
                           {message.reactions && message.reactions.length > 0 && (
                             <button
                               type="button"
-                              disabled={readOnly || !message.reactable}
+                              disabled={silent || !message.reactable}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 setReactingTo(message.id);
@@ -2586,7 +2600,7 @@ function Conversations({
                           )}
                         </div>
                         {/* What can be done to it: shown on hover, always there on a touch screen. */}
-                        {!readOnly && !message.deleted && (!touch || tapped === message.id) && (
+                        {!silent && !message.deleted && (!touch || tapped === message.id) && (
                           <span
                             className={`flex shrink-0 items-center gap-0.5 self-center transition-opacity ${
                               touch ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
@@ -2605,7 +2619,7 @@ function Conversations({
                                 </button>
                               </span>
                             )}
-                            {(message.text || (message.imageId && (message.mediaKind ?? 'image') === 'image')) && (
+                            {may.forward && (message.text || (may.media && message.imageId && (message.mediaKind ?? 'image') === 'image')) && (
                               <button
                                 type="button"
                                 aria-label={t('inbox.forward')}
@@ -2647,7 +2661,7 @@ function Conversations({
                                 <Copy className="size-3.5" />
                               </button>
                             )}
-                            {message.editable && (
+                            {may.edit && message.editable && (
                               <button
                                 type="button"
                                 aria-label={t('inbox.edit')}
@@ -2658,7 +2672,7 @@ function Conversations({
                                 <Pencil className="size-3.5" />
                               </button>
                             )}
-                            {message.deletable && (
+                            {may.edit && message.deletable && (
                               <button
                                 type="button"
                                 aria-label={t('inbox.delete')}
@@ -2711,10 +2725,10 @@ function Conversations({
               )}
               </div>
 
-              {readOnly ? (
+              {silent ? (
                 <p className="flex shrink-0 items-center justify-center gap-1.5 border-t border-border-subtle bg-warning-subtle/40 p-3 text-xs font-medium text-warning-text">
                   <Eye className="size-4" />
-                  {t('inbox.watchNoAnswer')}
+                  {t(readOnly ? 'inbox.watchNoAnswer' : 'inbox.noReply')}
                 </p>
               ) : (
               <div className="relative shrink-0 space-y-1.5 border-t border-border-subtle bg-surface-sunken px-2 py-2 sm:px-3">
@@ -2751,7 +2765,7 @@ function Conversations({
                             <span className="block truncate text-sm font-semibold text-content">
                               <bdi>{member.mention!.name}</bdi>
                             </span>
-                            {member.phone && member.name && (
+                            {member.phone && member.name && !isVeiled(member.phone) && (
                               <span className="block text-xs text-content-tertiary">
                                 <span className="ltr-content inline-block tabular-nums">{phoneOf(member.phone)}</span>
                               </span>
@@ -2856,7 +2870,8 @@ function Conversations({
                   <InfoDialog
                     open={infoOpen}
                     onClose={() => setInfoOpen(false)}
-                    onUse={(text, image) => {
+                    onUse={(text, picture) => {
+                      const image = may.media ? picture : undefined;
                       if (image) setFile(null);
                       if (image) setPhoto({ data: image, preview: `data:image/jpeg;base64,${image}` });
                       setDraft((current) => (current.trim() ? `${current.trimEnd()}
@@ -2865,7 +2880,8 @@ ${text}` : text));
                       setInfoOpen(false);
                       requestAnimationFrame(() => box.current?.focus());
                     }}
-                    onSend={async (text, image) => {
+                    onSend={async (text, picture) => {
+                      const image = may.media ? picture : undefined;
                       if (!thread) throw new Error('No conversation is open');
                       const next = await api.post<Thread>(`${base}/${thread.id}`, { text, ...(image ? { image } : {}) });
                       setThread((current) => (current?.id === next.id ? next : current));
@@ -2890,7 +2906,7 @@ ${text}` : text));
                       event.target.value = '';
                     }}
                   />
-                  <button
+                  {may.media && <button
                     type="button"
                     aria-label={t(ownNumber ? 'inbox.fileAdd' : 'inbox.photoAdd')}
                     title={t(ownNumber ? 'inbox.fileAdd' : 'inbox.photoAdd')}
@@ -2898,7 +2914,7 @@ ${text}` : text));
                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-content-secondary hover:bg-surface-sunken hover:text-content"
                   >
                     {ownNumber ? <Paperclip className="size-5" /> : <ImagePlus className="size-5" />}
-                  </button>
+                  </button>}
                   <Textarea
                     ref={box}
                     value={draft}
@@ -3106,7 +3122,7 @@ ${text}` : text));
                 const words = forwardQuery.trim();
                 if (!words) return true;
                 const digits = words.replace(/\D/g, '');
-                return (row.name ?? '').includes(words) || (Boolean(digits) && (row.phone ?? '').includes(digits));
+                return (row.name ?? '').includes(words) || (Boolean(digits) && searchable(row.phone).includes(digits));
               })
               .slice(0, 60)
               .map((row) => (
@@ -3122,7 +3138,7 @@ ${text}` : text));
                       <span className="block truncate text-sm font-semibold text-content">
                         {row.name ?? <span className="ltr-content tabular-nums">{phoneOf(row.phone)}</span>}
                       </span>
-                      {row.name && row.phone && (
+                      {row.name && row.phone && !isVeiled(row.phone) && (
                         <span className="ltr-content block text-xs tabular-nums text-content-tertiary">{phoneOf(row.phone)}</span>
                       )}
                     </span>
@@ -3318,12 +3334,14 @@ export function InboxView({
   canNotice = true,
   canPay = true,
   monitor = false,
+  may = ALL,
 }: {
   canWatch?: boolean;
   canGroup?: boolean;
   canNotice?: boolean;
   canPay?: boolean;
   monitor?: boolean;
+  may?: InboxRights;
 }) {
   const { t, locale } = useLocale();
   const [view, setView] = useState('mine');
@@ -3376,13 +3394,14 @@ export function InboxView({
         tabs={picker}
         listTop={<CompanyNumber canLink={canWatch} />}
         hint={t('inbox.hintMine')}
-        groupsApi="/api/inbox/mine/groups"
+        groupsApi={may.groups ? '/api/inbox/mine/groups' : undefined}
         notices={canNotice}
         canPay={canPay}
         canShare={canWatch}
         canHide={canWatch}
         canGroup={canGroup}
         monitor={monitor}
+        may={may}
       />
     );
   }
@@ -3393,6 +3412,7 @@ export function InboxView({
       tabs={picker}
       hint=""
       readOnly
+      may={may}
     />
   );
 }

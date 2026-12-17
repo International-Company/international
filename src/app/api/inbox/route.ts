@@ -18,6 +18,7 @@ const bodySchema = z.object({
 export const POST = route<z.infer<typeof bodySchema>>({
   // The same customers as the company's number, hidden ones among them: the manager's alone.
   permissions: ['customers.whatsapp.monitor'],
+  inbox: 'start',
   bodySchema,
   handler: async ({ body, actor }) => startConversation(body.phone, body.text, actor),
 });

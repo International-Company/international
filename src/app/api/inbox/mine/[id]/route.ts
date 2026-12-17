@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
+import { inboxMay } from '@/core/security/inbox-access';
+import { errors } from '@/core/errors/app-error';
 import { answer, answerVoice, changeMine, reactMine, readChat } from '@/modules/whatsapp/teller-whatsapp.service';
 import { OFFICE_OWNER } from '@/modules/whatsapp/accounts';
 import { MAX_MENTIONS, MENTION_JID } from '@/modules/whatsapp/mentions';
@@ -32,6 +34,8 @@ const bodySchema = z
     mentions: z.array(z.object({ jid: z.string().regex(MENTION_JID), name: z.string().min(1).max(80) })).max(MAX_MENTIONS).optional(),
     /** A message of the conversation the answer quotes. */
     quoteId: z.string().min(1).max(40).optional(),
+    /** Sent on from another conversation, rather than written here. */
+    forwarded: z.boolean().optional(),
     /** A voice note recorded on the screen (base64), in whatever the browser recorded. */
     voice: z.string().min(1).max(4_500_000).optional(),
   })
@@ -39,11 +43,14 @@ const bodySchema = z
 
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'reply',
   paramsSchema,
   bodySchema,
   // Who of the staff wrote it is kept with it, for the staff alone.
   handler: async ({ params, body, actor, session }) => {
     await assertChatSeen(actor, params.id);
+    if ((body.image || body.voice || body.file) && !inboxMay(actor.permissions, 'media')) throw errors.forbidden('inbox.media');
+    if (body.forwarded && !inboxMay(actor.permissions, 'forward')) throw errors.forbidden('inbox.forward');
     const by = { id: actor.id, name: session.user.fullNameAr || actor.name };
     return body.voice
       ? answerVoice(OFFICE_OWNER, params.id, Buffer.from(body.voice, 'base64'), body.quoteId, by)
@@ -61,11 +68,13 @@ const changeSchema = z.union([
 
 export const PATCH = route<z.infer<typeof changeSchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'reply',
   paramsSchema,
   bodySchema: changeSchema,
   handler: async ({ params, body, actor }) => {
     await assertChatSeen(actor, params.id);
     if ('react' in body) return reactMine(OFFICE_OWNER, params.id, body.messageId, body.react);
+    if (!inboxMay(actor.permissions, 'edit')) throw errors.forbidden('inbox.edit');
     const changed = await changeMine(OFFICE_OWNER, params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true });
     await logInbox(actor, params.id, 'text' in body ? 'EDITED' : 'DELETED');
     return changed;

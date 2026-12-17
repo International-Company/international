@@ -1,5 +1,6 @@
 'use client';
 
+import { isVeiled } from '@/lib/veiled-phone';
 import { useEffect, useRef, useState } from 'react';
 import { Banknote, Building2, HandCoins, Split, UserRound } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
@@ -335,7 +336,7 @@ export function RemitForm({
   const [second, setSecond] = useState<Leg>({ to: 'USD', paid: '', edited: false, mode: 'cash', channel: '', account: '', bankPart: '', rate: '' });
   const [recipient, setRecipient] = useState(customerName ?? '');
   const [idNumber, setIdNumber] = useState('');
-  const [phone, setPhone] = useState(customerPhone ? `+${customerPhone.replace(/\D/g, '')}` : '');
+  const [phone, setPhone] = useState(customerPhone && !isVeiled(customerPhone) ? `+${customerPhone.replace(/\D/g, '')}` : '');
   const [saving, setSaving] = useState(false);
   const paypal = network === 'PAYPAL';
 
@@ -551,6 +552,7 @@ export function RemitForm({
       <div>
         <span className={label}>
           {t('inbox.remit.phone')}
+          {isVeiled(customerPhone) && <span className="ms-1 font-normal text-content-tertiary">· {t('inbox.remit.phoneKept')}</span>}
           {!customerPhone && <span className="ms-1 font-normal text-warning-text">· {t('inbox.remit.phoneHidden')}</span>}
         </span>
         <Input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" dir="ltr" placeholder="05…" />

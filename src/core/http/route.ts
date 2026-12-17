@@ -1,5 +1,7 @@
 import 'server-only';
 import { inquiryOnly } from '@/core/security/inquiry';
+import { inboxMay, type InboxRight } from '@/core/security/inbox-access';
+import { unveilNumbers, veilNumbers } from '@/core/security/phone-veil';
 import type { NextRequest } from 'next/server';
 import { z, type ZodTypeAny } from 'zod';
 import { AppError, errors, isAppError, type FieldIssue } from '@/core/errors/app-error';
@@ -52,6 +54,8 @@ export interface RouteConfig<TBody, TQuery, TParams> {
    * unless, given a permission, they hold it.
    */
   notForInquiry?: boolean | string;
+  /** What the manager must not have taken away from this person in the customers' WhatsApp. */
+  inbox?: InboxRight;
   /** Allow sessions that have not yet cleared the second factor. */
   allowPendingTwoFactor?: boolean;
 
@@ -116,10 +120,16 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
       ) {
         throw errors.forbidden('exchange.remittance.use');
       }
+      if (session && config.inbox && !inboxMay(session.user.permissions, config.inbox)) {
+        throw errors.forbidden(`inbox.${config.inbox}`);
+      }
       if (session && config.anyPermission?.length) {
         const allowed = config.anyPermission.some((p) => session!.user.permissions.includes(p));
         if (!allowed) throw errors.forbidden(config.anyPermission.join(' | '));
       }
+
+      // Customers' numbers, kept from whoever the manager has not let see them: in every answer of the inbox.
+      const veiled = Boolean(session) && path.startsWith('/api/inbox') && !inboxMay(session!.user.permissions, 'numbers');
 
       // --- Rate limiting ---------------------------------------------------
       if (config.rateLimit) {
@@ -150,7 +160,8 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
         } catch {
           throw errors.validation([{ path: 'body', message: 'Request body must be valid JSON' }]);
         }
-        body = parseOrThrow(config.bodySchema, raw, 'body');
+        // A number the screen was shown veiled comes back as it is.
+        body = parseOrThrow(config.bodySchema, veiled ? unveilNumbers(raw) : raw, 'body');
       }
 
       // --- Handler -----------------------------------------------------------
@@ -176,7 +187,7 @@ export function route<TBody = unknown, TQuery = unknown, TParams = Record<string
 
       if (result instanceof Response) return result;
       if (result === undefined || result === null) return new Response(null, { status: 204 });
-      return jsonResponse({ data: result });
+      return jsonResponse({ data: veiled ? veilNumbers(result) : result });
     } catch (error) {
       return handleError(error, { path, method: request.method, ms: Date.now() - startedAt });
     }

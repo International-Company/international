@@ -23,8 +23,3 @@ export const INQUIRY_REMITTANCES = 'inquiry.whatsappRemittance';
  * with their sums and receipts, to be read only.
  */
 export const BANK_LOG = 'inquiry.bankLog';
-
-/** Whether the remittances taken from WhatsApp are kept from this person. */
-export function noticesRefused(permissions: readonly string[]): boolean {
-  return inquiryOnly(permissions) && !permissions.includes(INQUIRY_REMITTANCES);
-}

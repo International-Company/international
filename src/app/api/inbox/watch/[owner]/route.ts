@@ -8,7 +8,7 @@ const paramsSchema = z.object({ owner: z.string().min(1) });
 
 /** The conversations on one number, for the manager watching it. */
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
-  permissions: ['customers.whatsapp.monitor'],
+  permissions: ['customers.whatsapp', 'customers.whatsapp.monitor'],
   paramsSchema,
   handler: async ({ params, actor }) =>
     params.owner === 'private' ? listConversations() : listChats(params.owner, actor),

@@ -1,5 +1,6 @@
 'use client';
 
+import { searchable, shownPhone } from '@/lib/veiled-phone';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
@@ -234,7 +235,7 @@ export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A
   /** Any name or number on a remittance, however it is spelt. */
   const lineMatches = (line: Line, term: string) => {
     const digits = typedDigits(term);
-    if (digits) return [line.customerPhone, line.deal?.account, line.deal?.reference].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+    if (digits) return [searchable(line.customerPhone), line.deal?.account, line.deal?.reference].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
     return wordsMatch([line.customerName, line.beneficiaryName, line.deal?.reference, line.agentName, line.owner.nameAr].filter(Boolean).join(' '), term);
   };
   /** Through the way, the method and the group chosen: what the figures and the list both count. */
@@ -403,7 +404,7 @@ export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A
                 <>
                   <span className="min-w-0 flex-1">
                     <Marked
-                      text={line.customerName ?? (line.customerPhone ? `+${line.customerPhone}` : '—')}
+                      text={line.customerName ?? shownPhone(line.customerPhone) ?? '—'}
                       query={term}
                       className="block truncate text-sm font-bold"
                     />
@@ -583,7 +584,7 @@ export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A
                     )}
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-bold text-content">
-                        {line.customerName ?? (line.customerPhone ? `+${line.customerPhone}` : '—')}
+                        {line.customerName ?? shownPhone(line.customerPhone) ?? '—'}
                       </span>
                       <span className="block truncate text-[11px] text-content-tertiary">
                         <span
@@ -746,7 +747,7 @@ export function BoardView({ everyone, focus = null }: { everyone: boolean; /** A
             <div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-surface px-3 py-2.5">
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold text-content">
-                  {opened.customerName ?? (opened.customerPhone ? `+${opened.customerPhone}` : '—')}
+                  {opened.customerName ?? shownPhone(opened.customerPhone) ?? '—'}
                 </span>
                 <span className="block text-[11px] text-content-tertiary">
                   {t(opened.direction === 'OUT' ? 'inbox.out.short' : 'inbox.out.inShort')} · {networkLabel(t, opened.network)}

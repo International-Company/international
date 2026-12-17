@@ -16,6 +16,7 @@ const bodySchema = z.object({
 
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'start',
   bodySchema,
   handler: async ({ body, actor, session }) =>
     startChat(OFFICE_OWNER, body.phone, body.text, { id: actor.id, name: session.user.fullNameAr || actor.name }, actor),

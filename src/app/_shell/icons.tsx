@@ -1,4 +1,5 @@
 import {
+  MessageSquareLock,
   SlidersHorizontal,
   Waypoints,
   Globe,
@@ -86,5 +87,6 @@ export const NAV_ICONS: Record<IconName, LucideIcon> = {
   difference: Diff,
   report: ChartPie,
   access: KeyRound,
+  inboxAccess: MessageSquareLock,
   reverse: Undo2,
 };

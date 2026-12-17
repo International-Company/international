@@ -13,6 +13,7 @@ import { MAX_GROUP_NAME, MAX_PEOPLE_AT_ONCE } from '@/modules/whatsapp/group-sch
 import { Field, Input } from '@/ui/form';
 import { Dialog, useToast } from '@/ui/overlay';
 import { Badge, Button, Skeleton } from '@/ui/primitives';
+import { isVeiled, searchable, shownPhone } from '@/lib/veiled-phone';
 import { Avatar } from './chat-ui';
 
 type PersonRef = { chatId: string } | { phone: string };
@@ -45,18 +46,18 @@ interface Outcome {
   refused: RefusedPerson[];
 }
 
-const lastDigits = (phone: string | null) => phone?.replace(/\D/g, '').slice(-9) ?? '';
+const lastDigits = (phone: string | null) => (isVeiled(phone) ? phone! : (phone?.replace(/\D/g, '').slice(-9) ?? ''));
 const keyOf = (ref: PersonRef) => ('chatId' in ref ? ref.chatId : `+${ref.phone}`);
 
 function Who({ name, phone, t }: { name: string | null; phone: string | null; t: TranslateFn }) {
   // A number WhatsApp does not know stays as it was typed, with no country to put a + before.
-  const number = phone ? (phone.startsWith('0') ? phone : `+${phone}`) : null;
+  const number = phone ? (phone.startsWith('0') ? phone : shownPhone(phone)) : null;
   return (
     <span className="min-w-0 flex-1 text-start">
       <span className="block truncate text-sm font-semibold text-content">
         {name ?? (number ? <span className="ltr-content tabular-nums">{number}</span> : t('inbox.phoneHidden'))}
       </span>
-      {name && number && (
+      {name && number && !isVeiled(phone) && (
         <span className="block text-xs text-content-tertiary">
           <span className="ltr-content inline-block tabular-nums">{number}</span>
         </span>
@@ -105,7 +106,7 @@ function PeoplePicker({
       (row) =>
         !query.trim() ||
         wordsMatch(row.name ?? '', query) ||
-        (digits.length > 0 && (row.phone ?? '').includes((candidateNumbers(query)[0] ?? digits).slice(-9))),
+        (digits.length > 0 && searchable(row.phone).includes((candidateNumbers(query)[0] ?? digits).slice(-9))),
     )
     .slice(0, 80);
 
@@ -153,7 +154,7 @@ function PeoplePicker({
                 className="inline-flex max-w-52 items-center gap-1 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary-text hover:opacity-80"
               >
                 <span className="truncate">
-                  {person.name ?? <span className="ltr-content tabular-nums">{person.phone ?? t('inbox.phoneHidden')}</span>}
+                  {person.name ?? <span className="ltr-content tabular-nums">{(isVeiled(person.phone) ? shownPhone(person.phone) : person.phone) ?? t('inbox.phoneHidden')}</span>}
                 </span>
                 <X className="size-3 shrink-0" />
               </button>

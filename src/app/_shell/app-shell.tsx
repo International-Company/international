@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { shownPhone } from '@/lib/veiled-phone';
 import { PhotoLinks } from './photo-links';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -99,7 +100,7 @@ export function AppShell({
       title: late.length === 1 ? t('inbox.monitor.toast') : t('inbox.monitor.toastMany', { count: late.length }),
       description: late
         .slice(0, 3)
-        .map((entry) => entry.name ?? (entry.phone ? `\u200E+${entry.phone}` : '—'))
+        .map((entry) => entry.name ?? shownPhone(entry.phone) ?? '—')
         .join('، '),
       duration: 12_000,
     }),

@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
+import { inboxMay } from '@/core/security/inbox-access';
 import { OFFICE_OWNER } from './accounts';
 
 const log = createLogger('whatsapp:hidden-chats');
@@ -29,11 +30,20 @@ export const keptPeople = (ids: readonly string[]): string => {
   return each.length ? `,${each.join(',')},` : '';
 };
 
+/** The manager keeps the groups from this reader altogether. */
+export const noGroups = (reader: Reader): boolean => !inboxMay(reader.permissions ?? [], 'groups');
+
 /** The conversations hidden from this reader. */
 const hiddenTo = (reader: Reader) => ({ OR: [{ hidden: true }, { hiddenFrom: { contains: `,${reader.id},` } }] });
 
 /** What a reader's conversations are asked for with: the hidden from them left out. */
-export const shownTo = (reader: Reader) => (seesHidden(reader) ? {} : { AND: [{ NOT: hiddenTo(reader) }] });
+export const shownTo = (reader: Reader) => {
+  const out = [
+    ...(seesHidden(reader) ? [] : [{ NOT: hiddenTo(reader) }]),
+    ...(noGroups(reader) ? [{ NOT: { chat: { endsWith: '@g.us' } } }] : []),
+  ];
+  return out.length ? { AND: out } : {};
+};
 
 /** Whether one already read is hidden from this reader. */
 export const isHiddenTo = (row: { hidden: boolean; hiddenFrom: string }, reader: Reader): boolean =>
@@ -58,6 +68,10 @@ export async function withoutHiddenNotices(reader: Reader) {
 }
 
 export async function assertChatSeen(reader: Reader, chatId: string): Promise<void> {
+  if (noGroups(reader)) {
+    const group = await prisma.tellerChat.findFirst({ where: { id: chatId, chat: { endsWith: '@g.us' } }, select: { id: true } });
+    if (group) throw errors.notFound('TellerChat', chatId);
+  }
   if (seesHidden(reader)) return;
   const row = await prisma.tellerChat.findFirst({ where: { id: chatId, ...hiddenTo(reader) }, select: { id: true } });
   if (row) throw errors.notFound('TellerChat', chatId);

@@ -8,6 +8,7 @@ import { assertChatSeen, assertMessageSeen } from '@/modules/whatsapp/hidden-cha
 /** The teller's remittance notices: those being checked, and the last days' others. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
+  inbox: 'notices',
   notForInquiry: INQUIRY_REMITTANCES,
   handler: async ({ actor }) => listNotices(OFFICE_OWNER, actor),
 });
@@ -21,6 +22,7 @@ const bodySchema = z.union([
 /** A photo of a customer's conversation, taken as a remittance notice. */
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'notices',
   notForInquiry: INQUIRY_REMITTANCES,
   bodySchema,
   handler: async ({ body, actor }) => {

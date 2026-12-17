@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { inquiryOnly, noticesRefused } from '@/core/security/inquiry';
+import { inquiryOnly } from '@/core/security/inquiry';
+import { inboxRights, noticesRefused } from '@/core/security/inbox-access';
 import { requirePagePermission } from '@/modules/auth/context';
 import { keepsGroups } from '@/modules/whatsapp/group-schemas';
 import { InboxView } from './inbox-view';
@@ -20,6 +21,7 @@ export default async function InboxPage() {
       canNotice={!noticesRefused(session.user.permissions)}
       // They watch over the replies: who waits, and who has waited too long.
       monitor={inquiryOnly(session.user.permissions)}
+      may={inboxRights(session.user.permissions)}
       canPay={!inquiryOnly(session.user.permissions)}
     />
   );

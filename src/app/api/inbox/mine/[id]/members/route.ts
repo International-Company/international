@@ -11,6 +11,7 @@ const paramsSchema = z.object({ id: z.string().min(1) });
 /** Who is in one of the company number's groups. */
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'groups',
   paramsSchema,
   handler: async ({ params, actor }) => {
     await assertChatSeen(actor, params.id);
@@ -23,6 +24,7 @@ const bodySchema = z.object({ people: peopleSchema });
 /** People added to it. */
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'groups',
   anyPermission: GROUP_KEEPERS,
   paramsSchema,
   bodySchema,

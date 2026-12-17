@@ -47,7 +47,7 @@ async function authorityLevel(userId: string, db: DbClient): Promise<number> {
  * Throws unless `actor` outranks `targetUserId`. Equal rank is not enough —
  * two managers must not be able to lock each other out.
  */
-async function assertOutranks(actor: Actor, targetUserId: string, db: DbClient): Promise<void> {
+export async function assertOutranks(actor: Actor, targetUserId: string, db: DbClient): Promise<void> {
   if (actor.id === targetUserId) return;
 
   const [actorLevel, targetLevel] = await Promise.all([

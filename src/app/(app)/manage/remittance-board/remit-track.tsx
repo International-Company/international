@@ -1,5 +1,6 @@
 'use client';
 
+import { searchable, shownPhone } from '@/lib/veiled-phone';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Activity,
@@ -203,7 +204,7 @@ export function RemitTrack({ onOpen }: { onOpen: (id: string) => void }) {
     const digits = typedDigits(term);
     if (digits) {
       const amount = line.amount ? String(Number(line.amount) / 1e8) : '';
-      return [line.customerPhone, line.deal?.reference, amount].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
+      return [searchable(line.customerPhone), line.deal?.reference, amount].some((value) => (value ?? '').replace(/\D/g, '').includes(digits));
     }
     return wordsMatch([line.customerName, line.agentName, line.country, line.deal?.reference, line.owner.nameAr].filter(Boolean).join(' '), term);
   };
@@ -284,7 +285,7 @@ export function RemitTrack({ onOpen }: { onOpen: (id: string) => void }) {
               render={(line, term) => (
                 <>
                   <span className="min-w-0 flex-1">
-                    <Marked text={line.customerName ?? (line.customerPhone ? `+${line.customerPhone}` : '—')} query={term} className="block truncate text-sm font-bold" />
+                    <Marked text={line.customerName ?? shownPhone(line.customerPhone) ?? '—'} query={term} className="block truncate text-sm font-bold" />
                     <span className="block truncate text-xs text-content-secondary">{networkLabel(t, line.network)}{line.country ? ` · ${line.country}` : ''}</span>
                   </span>
                   <span className="shrink-0 text-end text-xs">
@@ -400,7 +401,7 @@ export function RemitTrack({ onOpen }: { onOpen: (id: string) => void }) {
                             <span className="text-sm font-bold text-content-tertiary">—</span>
                           )}
                           <span className="block truncate text-xs text-content-secondary">
-                            {line.customerName ?? (line.customerPhone ? `+${line.customerPhone}` : '—')}
+                            {line.customerName ?? shownPhone(line.customerPhone) ?? '—'}
                             <span className="text-content-tertiary">
                               {' · '}
                               {networkLabel(t, line.network)}

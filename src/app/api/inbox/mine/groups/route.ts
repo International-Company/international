@@ -7,6 +7,7 @@ import { assertGroupSeen, hiddenAddresses, seesHidden } from '@/modules/whatsapp
 /** Every group the teller's own number is in, and which of them the teller follows. */
 export const GET = route({
   permissions: ['customers.whatsapp'],
+  inbox: 'groups',
   handler: async ({ actor }) => {
     const groups = await numberGroups(OFFICE_OWNER);
     if (seesHidden(actor)) return groups;
@@ -23,6 +24,7 @@ const bodySchema = z.object({
 /** Follows one of the number's groups from the inbox, or stops following it. */
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'groups',
   bodySchema,
   handler: async ({ body, actor }) => {
     await assertGroupSeen(actor, body.chat);

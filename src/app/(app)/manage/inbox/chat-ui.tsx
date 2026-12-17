@@ -1,5 +1,6 @@
 'use client';
 
+import { searchable } from '@/lib/veiled-phone';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
@@ -35,7 +36,7 @@ function initialsOf(name: string | null, phone: string | null): string {
   const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return `${[...words[0]!][0]}${[...words[1]!][0]}`;
   if (words.length === 1) return [...words[0]!].slice(0, 2).join('');
-  return phone ? phone.slice(-2) : '?';
+  return phone ? searchable(phone).slice(-2) : '?';
 }
 
 export function Avatar({

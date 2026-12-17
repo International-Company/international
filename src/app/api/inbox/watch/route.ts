@@ -7,7 +7,7 @@ import { watchedNumbers } from '@/modules/whatsapp/teller-whatsapp.service';
  * and the private number. Read only — answering stays with whoever's number it is.
  */
 export const GET = route({
-  permissions: ['customers.whatsapp.monitor'],
+  permissions: ['customers.whatsapp', 'customers.whatsapp.monitor'],
   handler: async () => {
     const [numbers, privateRows] = await Promise.all([watchedNumbers(), listConversations()]);
     return {

@@ -8,6 +8,8 @@ import {
   SUPERVISE,
   supervisorId,
 } from '@/modules/bank/bank-desk';
+import * as settings from '@/modules/settings/settings.service';
+import { INBOX_MANAGER, INBOX_SETTING, inboxMarks, readChoices } from '@/core/security/inbox-access';
 import { env } from '@/core/config/env';
 import { randomToken, sha256 } from '@/core/security/crypto';
 import { createLogger } from '@/core/logger/logger';
@@ -165,6 +167,12 @@ export async function resolveSession(
   if (supervisor && supervisor === session.user.id) granted.add(SUPERVISE);
   if (!granted.has(SUPERVISE) && !granted.has('settings.manage')) {
     for (const href of await hiddenMenus(db)) granted.add(hiddenMark(href));
+  }
+
+  // What the manager took away from them in the customers' WhatsApp, carried as marks in the same way.
+  if ((granted.has('customers.whatsapp') || granted.has('customers.whatsapp.monitor')) && (!granted.has(INBOX_MANAGER) || denied.has(INBOX_MANAGER))) {
+    const choices = readChoices(await settings.get(INBOX_SETTING, db));
+    for (const one of inboxMarks(choices[session.user.id])) granted.add(one);
   }
 
   const permissions = [...granted].filter((key) => !denied.has(key)).sort();

@@ -11,6 +11,7 @@ const bodySchema = z.object({ person: personSchema });
 /** The group's link, sent to a person WhatsApp would not add to it. */
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'reply',
   anyPermission: GROUP_KEEPERS,
   paramsSchema,
   bodySchema,

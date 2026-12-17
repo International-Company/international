@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { route } from '@/core/http/route';
+import { inboxMay } from '@/core/security/inbox-access';
+import { errors } from '@/core/errors/app-error';
 import { markSeen, readConversation } from '@/modules/whatsapp/bot-store';
 import { answerCustomer, changeAnswer, MAX_ANSWER_LENGTH, reactAnswer } from '@/modules/whatsapp/inbox.service';
 
@@ -33,10 +35,13 @@ const bodySchema = z
 export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof paramsSchema>>({
   // The same customers as the company's number, hidden ones among them: the manager's alone.
   permissions: ['customers.whatsapp.monitor'],
+  inbox: 'reply',
   paramsSchema,
   bodySchema,
-  handler: async ({ params, body, actor }) =>
-    answerCustomer(params.id, body.text, actor, body.image, body.quoteId),
+  handler: async ({ params, body, actor }) => {
+    if (body.image && !inboxMay(actor.permissions, 'media')) throw errors.forbidden('inbox.media');
+    return answerCustomer(params.id, body.text, actor, body.image, body.quoteId);
+  },
 });
 
 /** A message the office sent, edited or deleted for the customer too. */
@@ -50,15 +55,12 @@ const changeSchema = z.union([
 export const PATCH = route<z.infer<typeof changeSchema>, unknown, z.infer<typeof paramsSchema>>({
   // The same customers as the company's number, hidden ones among them: the manager's alone.
   permissions: ['customers.whatsapp.monitor'],
+  inbox: 'reply',
   paramsSchema,
   bodySchema: changeSchema,
-  handler: async ({ params, body, actor }) =>
-    'react' in body
-      ? reactAnswer(params.id, body.messageId, body.react)
-      : changeAnswer(
-          params.id,
-          body.messageId,
-          'text' in body ? { text: body.text } : { delete: true },
-          actor,
-        ),
+  handler: async ({ params, body, actor }) => {
+    if ('react' in body) return reactAnswer(params.id, body.messageId, body.react);
+    if (!inboxMay(actor.permissions, 'edit')) throw errors.forbidden('inbox.edit');
+    return changeAnswer(params.id, body.messageId, 'text' in body ? { text: body.text } : { delete: true }, actor);
+  },
 });

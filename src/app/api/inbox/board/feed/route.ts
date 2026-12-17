@@ -13,6 +13,7 @@ const querySchema = z.object({
 /** The agents' groups, and — one asked for — its talk, each message tied to its remittance. */
 export const GET = route<unknown, z.infer<typeof querySchema>>({
   permissions: ['customers.whatsapp'],
+  inbox: 'notices',
   notForInquiry: true,
   querySchema,
   handler: async ({ actor, query }) => {
