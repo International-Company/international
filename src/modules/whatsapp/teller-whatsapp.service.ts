@@ -50,6 +50,8 @@ const log = createLogger('whatsapp-teller');
 /** Past this a message missed while the link was down is not shown as new. */
 const STALE_AFTER_MS = 30 * 60_000;
 const REPLACED_WAIT_MS = 2 * 60_000;
+/** An attempt with no answer either way by now will not have one. */
+const STUCK_AFTER_MS = 90_000;
 const MAX_TEXT = 2000;
 
 type Status = 'OFF' | 'CONNECTING' | 'WAITING_QR' | 'CONNECTED';
@@ -62,6 +64,10 @@ interface Holder {
   error: string | null;
   retry: ReturnType<typeof setTimeout> | null;
   generation: number;
+  /** Since when the linked number has been off the line. */
+  downSince?: number | null;
+  /** The last reason a line was closed for, as written to the log. */
+  toldClose?: { code: string; at: number };
   /** Linking by number rather than QR: the number, then the code WhatsApp gives for it. */
   pairPhone: string | null;
   pairingCode: string | null;
@@ -506,6 +512,7 @@ async function open(userId: string): Promise<void> {
   holder.status = 'CONNECTING';
   holder.error = null;
   const prefix = tellerSessionPrefix(userId);
+  unstick(userId, generation);
 
   const { state, saveCreds } = await databaseAuthState(prisma, prefix);
   // The groups this teller follows, read before the first message can arrive.
@@ -516,6 +523,8 @@ async function open(userId: string): Promise<void> {
   );
   // As the office's numbers: the version WhatsApp Web is on now, or it refuses the link (405).
   const version = await currentWaVersion().catch(() => undefined);
+  // Given up on while it waited, and begun again by another attempt: one line only.
+  if (generation !== holder.generation) return;
 
   const sock = makeWASocket({
     auth: state,
@@ -712,6 +721,7 @@ async function open(userId: string): Promise<void> {
       holder.pairPhone = null;
       holder.pairingCode = null;
       holder.error = null;
+      holder.downSince = null;
       holder.me = digitsOf(sock.user?.id ? `${sock.user.id.split(':')[0]}@s.whatsapp.net` : null);
       log.info('A teller linked a number');
     }
@@ -719,6 +729,17 @@ async function open(userId: string): Promise<void> {
       const code = (
         update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
       )?.output?.statusCode;
+      // Why WhatsApp closed it, told once a minute while it keeps closing the same way.
+      const why = String(code ?? 'none');
+      if (!holder.toldClose || holder.toldClose.code !== why || Date.now() - holder.toldClose.at > 60_000) {
+        holder.toldClose = { code: why, at: Date.now() };
+        log.warn('WhatsApp closed the connection', {
+          number: userId === OFFICE_OWNER ? 'company' : 'teller',
+          code: code ?? null,
+          reason: (update.lastDisconnect?.error as Error | undefined)?.message?.slice(0, 160) ?? null,
+        });
+      }
+      holder.downSince ??= Date.now();
       holder.sock = null;
       holder.qr = null;
       // No longer open, whatever is decided next: "connected" with no socket stops every reconnect.
@@ -743,6 +764,7 @@ async function open(userId: string): Promise<void> {
         if (!linked) {
           holder.status = 'OFF';
           holder.error = 'qrExpired';
+          holder.downSince = null;
           return;
         }
         holder.status = 'CONNECTING';
@@ -782,8 +804,41 @@ function firstTellerSighting(key: string): boolean {
   return true;
 }
 
+/**
+ * An attempt that neither opens nor closes — the line gone quiet half way, the
+ * database not answering — would leave the number "connecting" for good, since
+ * only a close starts the next one. Given up on, and begun again.
+ */
+function unstick(userId: string, generation: number): void {
+  setTimeout(() => {
+    const holder = holderOf(userId);
+    if (generation !== holder.generation || holder.status !== 'CONNECTING' || holder.retry) return;
+    log.warn('A connection got no answer; trying again', { number: userId === OFFICE_OWNER ? 'company' : 'teller' });
+    holder.downSince ??= Date.now();
+    const old = holder.sock;
+    holder.sock = null;
+    // What the old attempt still says is not listened to from here.
+    holder.generation += 1;
+    try {
+      old?.end(undefined);
+    } catch {
+      // Closed already.
+    }
+    void open(userId).catch((error) => fail(userId, error));
+  }, STUCK_AFTER_MS).unref?.();
+}
+
+/** Minutes the company's number has been off the line, or null while it is up or not linked. */
+export function companyNumberDown(minutes = 10): number | null {
+  const since = holders.get(OFFICE_OWNER)?.downSince;
+  if (!since) return null;
+  const down = Math.floor((Date.now() - since) / 60_000);
+  return down >= minutes ? down : null;
+}
+
 function fail(userId: string, error: unknown) {
   const holder = holderOf(userId);
+  holder.downSince ??= Date.now();
   holder.status = 'OFF';
   holder.error = 'failed';
   log.error('A teller number could not connect', { error });
@@ -875,7 +930,7 @@ export async function unlink(userId: string): Promise<TellerLink> {
   if (holder.retry) clearTimeout(holder.retry);
   holder.retry = null;
   const sock = holder.sock;
-  Object.assign(holder, { sock: null, status: 'OFF', qr: null, me: null, error: null });
+  Object.assign(holder, { sock: null, status: 'OFF', qr: null, me: null, error: null, downSince: null });
   if (sock) await sock.logout().catch(() => sock.end(undefined));
   await clearSession(prisma, tellerSessionPrefix(userId));
   return linkOf(userId);

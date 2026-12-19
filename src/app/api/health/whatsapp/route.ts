@@ -1,4 +1,5 @@
 import { bootstrap } from '@/core/bootstrap';
+import { companyNumberDown } from '@/modules/whatsapp/teller-whatsapp.service';
 import { downNumbers } from '@/modules/whatsapp/whatsapp.service';
 
 /**
@@ -14,7 +15,11 @@ export const dynamic = 'force-dynamic';
 
 export function GET(): Response {
   bootstrap();
-  const down = downNumbers(10);
+  const company = companyNumberDown(10);
+  const down = [
+    ...downNumbers(10),
+    ...(company === null ? [] : [{ account: 'company', minutes: company }]),
+  ];
   return Response.json(
     down.length === 0 ? { whatsapp: 'ok' } : { whatsapp: 'down', numbers: down },
     { status: down.length === 0 ? 200 : 503, headers: { 'cache-control': 'no-store' } },
