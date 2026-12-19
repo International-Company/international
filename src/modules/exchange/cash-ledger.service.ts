@@ -157,6 +157,8 @@ export async function setOpening(
       : [];
   const after = new Map(before ?? []);
   for (const line of input.lines) after.set(line.currency, line.amount);
+  // Saved again as it was: nothing to write down.
+  if (before && [...after].every(([currency, amount]) => (before.get(currency) ?? 0n) === amount)) return;
 
   await audit.record(
     {

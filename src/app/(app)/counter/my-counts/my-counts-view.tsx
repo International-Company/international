@@ -7,6 +7,7 @@ import { api } from '@/lib/api-client';
 import { Badge, Button, Card, CardBody } from '@/ui/primitives';
 import { DateText } from '@/ui/display';
 import { TillRecordDialog, useVerdict } from '../../treasury/counts/till-record';
+import { CountOwn, type CountCurrency } from './count-own';
 
 interface MyCount {
   id: string;
@@ -17,7 +18,14 @@ interface MyCount {
 }
 
 /** The teller's counts, newest first, each opening to its full record. */
-export function MyCountsView({ currencies }: { currencies: { code: string; decimals: number }[] }) {
+export function MyCountsView({
+  currencies,
+  countable,
+}: {
+  currencies: { code: string; decimals: number }[];
+  /** The notes a drawer may hold; none when this person does not count their own. */
+  countable: CountCurrency[];
+}) {
   const { t, ln } = useLocale();
   const decimalsOf = useCallback(
     (code: string) => currencies.find((currency) => currency.code === code)?.decimals ?? 2,
@@ -27,15 +35,18 @@ export function MyCountsView({ currencies }: { currencies: { code: string; decim
   const [counts, setCounts] = useState<MyCount[] | null>(null);
   const [record, setRecord] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     // The server answers a teller with their own counts and nobody else's.
     void api
       .get<{ recent: MyCount[] }>('/api/treasury/till-counts')
       .then((result) => setCounts(result.recent))
       .catch(() => setCounts([]));
   }, []);
+  useEffect(load, [load]);
 
   return (
+    <div className="space-y-4">
+    {countable.length > 0 && <CountOwn currencies={countable} onDecided={load} />}
     <Card>
       <CardBody>
         {counts === null ? (
@@ -89,5 +100,6 @@ export function MyCountsView({ currencies }: { currencies: { code: string; decim
       </CardBody>
       <TillRecordDialog id={record} onClose={() => setRecord(null)} decimalsOf={decimalsOf} />
     </Card>
+    </div>
   );
 }

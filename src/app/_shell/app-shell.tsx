@@ -33,6 +33,7 @@ import { CommandPalette } from './command-palette';
 import { ShortcutHelp, useShortcuts } from './shortcuts';
 import { UpdateChip } from '../update-watcher';
 import { MarketBar } from './market-bar';
+import { useCountsWaiting } from './counts-waiting';
 import { useInboxUnread } from './inbox-unread';
 import { UsdtArrivalAlert } from './usdt-arrivals';
 import { GroupDoneAlert } from './group-done';
@@ -94,6 +95,7 @@ export function AppShell({
   };
   // Customers waiting on WhatsApp, beside the inbox on every page.
   const { toast } = useToast();
+  const countsWaiting = useCountsWaiting(user.permissions.includes('treasury.handover.manage'));
   const unread = useInboxUnread(user.permissions.includes('customers.whatsapp'), (late) =>
     toast({
       tone: 'warning',
@@ -280,7 +282,11 @@ export function AppShell({
             const closed = heading && folded.includes(section.id);
             // Folded, a group still shows the page being looked at.
             const items = closed ? section.items.filter((item) => isActiveRoute(pathname, item)) : section.items;
-            const waiting = closed && items.length === 0 && section.items.some((item) => item.href === '/manage/inbox') ? unread : 0;
+            const holds = (href: string) => section.items.some((item) => item.href === href);
+            const waiting =
+              closed && items.length === 0
+                ? (holds('/manage/inbox') ? unread : 0) + (holds('/treasury/counts') ? countsWaiting : 0)
+                : 0;
             return (
               <div key={section.id} className={cn(collapsed && grouped && index > 0 && 'mt-2 border-t border-border-subtle pt-2')}>
                 {heading && (
@@ -304,7 +310,7 @@ export function AppShell({
                           active={isActiveRoute(pathname, item)}
                           collapsed={collapsed}
                           label={t(item.labelKey)}
-                          count={item.href === '/manage/inbox' ? unread : 0}
+                          count={item.href === '/manage/inbox' ? unread : item.href === '/treasury/counts' ? countsWaiting : 0}
                         />
                       </li>
                     ))}
@@ -359,7 +365,7 @@ export function AppShell({
             aria-label={t('nav.operations')}
           >
             <Menu className="size-5" />
-            {unread > 0 && (
+            {unread + countsWaiting > 0 && (
               <span className="absolute end-1 top-1 size-2.5 rounded-full bg-success ring-2 ring-surface" />
             )}
           </button>

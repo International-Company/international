@@ -7,9 +7,13 @@ import { nextReference } from '@/modules/sequence/reference';
 import { currentOpenDay } from '@/modules/exchange/business-day.service';
 import * as drawers from '@/modules/drawers/drawer.service';
 import * as audit from '@/modules/audit/audit.service';
+import { openingFor } from '@/modules/exchange/cash-ledger.service';
 import { ensureDifferenceDrawer, type Actor } from './shift.service';
 
 const log = createLogger('till-count');
+
+/** The office's day, YYYY-MM-DD. */
+const OFFICE_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hebron' });
 
 /**
  * جرد الصندوق — counting a teller against what they traded, with no float.
@@ -20,7 +24,8 @@ const log = createLogger('till-count');
  *
  *     expected = opening + received − paid + toppedUp − drawn
  *
- * - opening   what was left with them at the last count (`kept`), or nothing;
+ * - opening   what was left with them at the last count (`kept`); before any count,
+ *             what the teller said they opened the day with, or nothing;
  * - received  cash their own deals took in;
  * - paid      cash their own deals paid out;
  * - toppedUp  cash the safe gave them in between (a till adjustment, IN);
@@ -173,7 +178,11 @@ export async function preview(
   const periodStart =
     lastShift?.closedAt && lastShift.closedAt > since ? lastShift.closedAt : since;
 
-  const [{ flows, deals }, adjustments, shift] = await Promise.all([
+  // Never counted, and no shift settled today: the day opens with the box the teller entered for it.
+  const ownOpening = previous === null && periodStart === since;
+
+  const [declared, { flows, deals }, adjustments, shift] = await Promise.all([
+    ownOpening ? openingFor(tellerId, OFFICE_DAY.format(now), db) : null,
     cashFlows(tellerId, periodStart, now, db),
     db.tillAdjustment.findMany({
       where: { tellerId, createdAt: { gt: periodStart, lte: now } },
@@ -201,6 +210,9 @@ export async function preview(
 
   for (const kept of previous?.lines ?? []) {
     if (kept.kept !== 0n) line(kept.currencyCode).opening = kept.kept;
+  }
+  for (const [currency, amount] of declared ?? []) {
+    if (amount !== 0n) line(currency).opening = amount;
   }
   for (const [currency, flow] of flows) {
     line(currency).received = flow.received;
@@ -297,7 +309,13 @@ export interface CountInput {
  * and a deal recorded since would otherwise fall between this count and the
  * next.
  */
-export async function record(input: CountInput, actor: Actor, db: DbClient = prisma) {
+export async function record(
+  input: CountInput,
+  actor: Actor,
+  db: DbClient = prisma,
+  /** The moment it was counted, when a teller's own count is approved later. */
+  countedAt?: Date,
+) {
   requireCounter(actor);
   if (input.tellerId === actor.id) {
     throw errors.precondition(
@@ -307,7 +325,7 @@ export async function record(input: CountInput, actor: Actor, db: DbClient = pri
   }
 
   return withTransaction(async (tx) => {
-    const now = new Date();
+    const now = countedAt ?? new Date();
     const books = await preview(input.tellerId, actor, tx, now);
     if (books.onShift) {
       throw errors.precondition(

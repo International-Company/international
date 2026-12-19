@@ -26,6 +26,8 @@ interface Options {
   adjustments?: { currencyCode: string; direction: 'IN' | 'OUT'; amount: bigint }[];
   previous?: { currencyCode: string; kept: bigint }[] | null;
   onShift?: boolean;
+  /** The box the teller entered for the day. */
+  declared?: { currencyCode: string; amount: bigint }[];
 }
 
 function fakeDb(options: Options = {}) {
@@ -74,6 +76,7 @@ function fakeDb(options: Options = {}) {
           drawer: { currencyCode: movement.currency },
         })),
     },
+    tellerOpening: { findMany: async () => options.declared ?? [] },
     tillAdjustment: { findMany: async () => options.adjustments ?? [] },
     shift: { findFirst: async () => (options.onShift ? { id: 's1' } : null) },
     sequence: { upsert: async () => ({ value: 1 }) },
@@ -125,6 +128,21 @@ describe('what a teller should hold', () => {
     const books = await preview('ahmad', manager, db);
     assert.equal(books.previous?.reference, 'CNT-1');
     assert.equal(books.lines[0]?.expected, 70n * UNIT);
+  });
+
+  it('opens a first count with the box the teller entered, and never a later one', async () => {
+    const declared = [{ currencyCode: 'ILS', amount: 700n * UNIT }];
+    const movements = [{ currency: 'ILS', direction: 'OUT' as const, amount: 50n * UNIT, transactionId: 't1' }];
+    const first = await preview('ahmad', manager, fakeDb({ declared, movements }).db);
+    assert.equal(first.lines[0]?.opening, 700n * UNIT);
+    assert.equal(first.lines[0]?.expected, 650n * UNIT);
+
+    const later = await preview(
+      'ahmad',
+      manager,
+      fakeDb({ declared, movements, previous: [{ currencyCode: 'ILS', kept: 200n * UNIT }] }).db,
+    );
+    assert.equal(later.lines[0]?.expected, 150n * UNIT);
   });
 
   it('is for someone who counts', async () => {

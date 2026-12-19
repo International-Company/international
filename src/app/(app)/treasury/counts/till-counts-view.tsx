@@ -13,6 +13,8 @@ import { DateText } from '@/ui/display';
 import { cn } from '@/ui/utils';
 import { DenominationCounter, hasNotes } from '../handovers/denomination-counter';
 import { plain } from '../handovers/count-record';
+import { COUNTS_CHANGED } from '@/app/_shell/counts-waiting';
+import { DayOpenings } from './day-openings';
 import { TillRecordDialog, useVerdict, verdictTone } from './till-record';
 
 /**
@@ -58,6 +60,15 @@ interface Preview {
   lines: PreviewLine[];
 }
 
+/** A teller's own count, waiting to be approved, with the books as they stood then. */
+interface Waiting {
+  id: string;
+  countedAt: string;
+  note: string | null;
+  counted: { currency: string; counted: string }[];
+  books: Preview;
+}
+
 interface RecentCount {
   id: string;
   reference: string;
@@ -101,6 +112,11 @@ export function TillCountsView({
   const [blind, setBlind] = useState(false);
   const [note, setNote] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  /** The teller's own count under review; null when the manager counts. */
+  const [review, setReview] = useState<Waiting | null>(null);
+  const [returning, setReturning] = useState(false);
+  const [reason, setReason] = useState('');
 
   const [adjusting, setAdjusting] = useState<Person | null>(null);
   const [adjustment, setAdjustment] = useState({
@@ -114,12 +130,15 @@ export function TillCountsView({
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [list, ...books] = await Promise.all([
+    const [sent, list, ...books] = await Promise.all([
+      api.get<Waiting[]>('/api/treasury/till-requests?waiting=1').catch(() => []),
       api.get<{ recent: RecentCount[] }>('/api/treasury/till-counts').catch(() => ({ recent: [] })),
       ...tellers.map((person) =>
         api.get<Preview>(`/api/treasury/till-counts?tellerId=${person.id}`).catch(() => null),
       ),
     ]);
+    setWaiting(sent);
+    window.dispatchEvent(new Event(COUNTS_CHANGED));
     setRecent(list.recent);
     setPreviews(
       Object.fromEntries(
@@ -134,6 +153,18 @@ export function TillCountsView({
     void load();
   }, [load]);
 
+  // A count sent while this is open shows by itself.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      void api
+        .get<Waiting[]>('/api/treasury/till-requests?waiting=1')
+        .then(setWaiting)
+        .catch(() => undefined);
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const fail = (caught: unknown) => {
     const { title, body } = describeFailure(caught, t as never);
     toast.error(title, body);
@@ -143,12 +174,49 @@ export function TillCountsView({
     try {
       // Fresh figures, not the card's: a deal may have been recorded since.
       const books = await api.get<Preview>(`/api/treasury/till-counts?tellerId=${person.id}`);
+      setReview(null);
       setCounting(books);
       setEntries({});
       setExtra([]);
       setNote('');
     } catch (caught) {
       fail(caught);
+    }
+  };
+
+  /** The teller's figures on the same form, theirs to have typed and not changed here. */
+  const startReview = (row: Waiting) => {
+    const known = new Set(row.books.lines.map((line) => line.currency));
+    const figures = new Map(row.counted.map((line) => [line.currency, line.counted]));
+    setExtra(row.counted.filter((line) => line.counted !== '0' && !known.has(line.currency)).map((line) => line.currency));
+    setEntries(
+      Object.fromEntries(
+        [...new Set([...known, ...figures.keys()])].map((currency) => [
+          currency,
+          { ...EMPTY, counted: fromScaled(figures.get(currency) ?? '0') },
+        ]),
+      ),
+    );
+    setBlind(false);
+    setNote(row.note ?? '');
+    setReview(row);
+    setCounting(row.books);
+  };
+
+  const sendBack = async () => {
+    if (!review) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/treasury/till-requests/${review.id}`, { action: 'return', note: reason.trim() || null });
+      toast.success(t('till.own.returnedDone'));
+      setReturning(false);
+      setReason('');
+      setCounting(null);
+      await load();
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -202,9 +270,9 @@ export function TillCountsView({
     setBusy(true);
     try {
       const result = await api.post<{ id: string; reference: string }>(
-        '/api/treasury/till-counts',
+        review ? `/api/treasury/till-requests/${review.id}` : '/api/treasury/till-counts',
         {
-          action: 'count',
+          action: review ? 'approve' : 'count',
           tellerId: counting.teller.id,
           note: note.trim() || null,
           lines: formLines
@@ -261,6 +329,42 @@ export function TillCountsView({
 
   return (
     <div className="space-y-4">
+      {/* --- Counted by the tellers themselves, waiting for approval --- */}
+      {waiting.length > 0 && (
+        <Card className="ring-2 ring-warning-border">
+          <CardHeader title={t('till.own.inbox')} description={t('till.own.inboxHint')} />
+          <CardBody>
+            <ul className="divide-y divide-border-subtle">
+              {waiting.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                  <div className="min-w-40">
+                    <p className="font-medium">{ln(row.books.teller, 'fullName')}</p>
+                    <p className="text-xs text-content-tertiary">
+                      <DateText value={row.countedAt} withTime />
+                    </p>
+                  </div>
+                  <div className="flex flex-1 flex-wrap gap-x-4 gap-y-1">
+                    {row.counted
+                      .filter((line) => line.counted !== '0')
+                      .map((line) => (
+                        <span key={line.currency} className="font-semibold tabular-nums ltr-content">
+                          {plain(line.counted, decimalsOf(line.currency))} {line.currency}
+                        </span>
+                      ))}
+                  </div>
+                  <Button size="sm" icon={<ClipboardCheck />} onClick={() => startReview(row)}>
+                    {t('till.own.review')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      )}
+
+      {/* --- What each said they opened the day with --- */}
+      {tellers.length > 0 && <DayOpenings tellers={tellers} decimalsOf={decimalsOf} />}
+
       {/* --- The tellers, each with what their drawer should hold now --- */}
       {tellers.length === 0 ? (
         <EmptyState title={t('till.tellers')} description={t('till.none')} />
@@ -422,13 +526,18 @@ export function TillCountsView({
             <Button variant="secondary" onClick={() => setCounting(null)} disabled={busy}>
               {t('common.cancel')}
             </Button>
+            {review && (
+              <Button variant="secondary" onClick={() => setReturning(true)} disabled={busy}>
+                {t('till.own.giveBack')}
+              </Button>
+            )}
             <Button
               icon={<ClipboardCheck />}
               loading={busy}
               disabled={missing || counting?.onShift}
               onClick={() => (differences.length > 0 && !blind ? setConfirming(true) : void save())}
             >
-              {t('till.save')}
+              {t(review ? 'till.own.approve' : 'till.save')}
             </Button>
           </>
         }
@@ -437,6 +546,9 @@ export function TillCountsView({
           <div className="space-y-4">
             {counting.onShift && <Alert tone="warning">{t('till.onShift')}</Alert>}
 
+            {review && <Alert tone="neutral">{t('till.own.reviewHint')}</Alert>}
+
+            {!review && (
             <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-surface-sunken p-2.5 text-sm">
               <input
                 type="checkbox"
@@ -451,6 +563,7 @@ export function TillCountsView({
                 <span className="text-xs text-content-secondary">{t('till.blindHint')}</span>
               </span>
             </label>
+            )}
 
             {formLines.map((line) => {
               const decimals = decimalsOf(line.currency);
@@ -523,7 +636,7 @@ export function TillCountsView({
                           {...props}
                           dir="ltr"
                           inputMode="decimal"
-                          placeholder="0"
+                          placeholder={fromScaled(line.opening)}
                           value={entry.opening}
                           onChange={(event) =>
                             setEntry(line.currency, {
@@ -546,6 +659,7 @@ export function TillCountsView({
                               inputMode="decimal"
                               placeholder="0"
                               className="text-lg font-semibold"
+                              readOnly={review !== null}
                               value={entry.counted}
                               onChange={(event) =>
                                 setEntry(line.currency, {
@@ -553,7 +667,7 @@ export function TillCountsView({
                                 })
                               }
                             />
-                            {hasNotes(line.currency) && (
+                            {!review && hasNotes(line.currency) && (
                               <Button
                                 variant={entry.notes ? 'primary' : 'secondary'}
                                 icon={<Calculator />}
@@ -609,7 +723,7 @@ export function TillCountsView({
               );
             })}
 
-            {addable.length > 0 && (
+            {!review && addable.length > 0 && (
               <div className="flex items-end gap-2">
                 <Field label={t('till.addCurrency')}>
                   {(props) => (
@@ -635,7 +749,12 @@ export function TillCountsView({
 
             <Field label={t('till.note')}>
               {(props) => (
-                <Input {...props} value={note} onChange={(event) => setNote(event.target.value)} />
+                <Input
+                  {...props}
+                  value={note}
+                  readOnly={review !== null}
+                  onChange={(event) => setNote(event.target.value)}
+                />
               )}
             </Field>
           </div>
@@ -653,11 +772,34 @@ export function TillCountsView({
               `${line.currency}: ${verdict(line.currency, (expectedOf(line) - toScaled(entryOf(line.currency).counted)).toString()).text}`,
           )
           .join(' · ')}\n${t('till.confirmBody')}`}
-        confirmLabel={t('till.save')}
+        confirmLabel={t(review ? 'till.own.approve' : 'till.save')}
         cancelLabel={t('common.back')}
         tone="danger"
         loading={busy}
       />
+
+      <Dialog
+        open={returning}
+        onClose={() => setReturning(false)}
+        title={t('till.own.giveBack')}
+        description={t('till.own.giveBackHint')}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReturning(false)} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+            <Button loading={busy} onClick={() => void sendBack()}>
+              {t('till.own.giveBack')}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t('till.own.reason')}>
+          {(props) => (
+            <Input {...props} value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} />
+          )}
+        </Field>
+      </Dialog>
 
       {/* --- Cash given to or taken from a teller between counts --- */}
       <Dialog
@@ -751,6 +893,13 @@ function toScaled(value: string): bigint {
   const [whole = '0', fraction = ''] = value.trim().replace(/,/g, '').split('.');
   if (!/^\d*$/.test(whole) || !/^\d*$/.test(fraction)) return 0n;
   return BigInt(whole || '0') * 100_000_000n + BigInt((fraction + '00000000').slice(0, 8));
+}
+
+/** A 1e8-scaled figure as a person types it. */
+function fromScaled(value: string): string {
+  const digits = value.padStart(9, '0');
+  const fraction = digits.slice(-8).replace(/0+$/, '');
+  return digits.slice(0, -8) + (fraction ? `.${fraction}` : '');
 }
 
 /** Digits and one decimal point, at most `limit` places after it. */

@@ -2180,7 +2180,7 @@ model TillCount {
   periodStart DateTime
   periodEnd   DateTime
 
-  /// Whoever counted. Never the teller; the service refuses that.
+  /// Whoever counted, or approved the teller's own count. Never the teller; the service refuses that.
   countedById String
   countedBy   User   @relation("TillCountCountedBy", fields: [countedById], references: [id])
 
@@ -2229,6 +2229,33 @@ model TillCountLine {
 /// Nothing moves in the drawers — without a shift the teller trades out of the
 /// treasury's cash already — so this only tells the next count about it.
 /// Without it, change handed over at noon would read as a surplus tonight.
+/// A teller's count of their own till, waiting for a manager's approval. Books nothing by itself.
+model TillCountRequest {
+  id       String @id @default(cuid())
+  tellerId String
+  /// SUBMITTED | APPROVED | RETURNED
+  status   String @default("SUBMITTED")
+
+  /// When the teller counted: the books are read as of this moment.
+  countedAt DateTime
+  /// JSON [{currency, counted}], scaled 1e8 as strings.
+  lines     String
+  note      String?
+
+  decidedById   String?
+  decidedByName String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  /// The count it was recorded as, once approved.
+  countId       String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tellerId, countedAt])
+  @@index([status, countedAt])
+  @@map("till_count_requests")
+}
+
 model TillAdjustment {
   id String @id @default(cuid())
 

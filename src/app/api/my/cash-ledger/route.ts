@@ -70,7 +70,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['exchange.transaction.view'],
   bodySchema,
-  handler: async ({ body, actor }) => {
+  handler: async ({ body, actor, session }) => {
     await ledger.setOpening(
       {
         day: body.day,
@@ -79,7 +79,7 @@ export const POST = route<z.infer<typeof bodySchema>>({
           amount: parseMoney(line.amount || '0'),
         })),
       },
-      actor,
+      { ...actor, name: session.user.fullNameAr || actor.name },
     );
     return { ok: true };
   },
