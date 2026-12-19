@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Calculator, ClipboardCheck } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { describeFailure } from '@/lib/failure';
@@ -68,6 +69,21 @@ export function CountOwn({ currencies, onDecided }: { currencies: CountCurrency[
     };
   }, [waiting, load, onDecided]);
 
+  const blank = () => {
+    setCounted({});
+    setNote('');
+  };
+  const draft = useDraft({
+    form: open ? 'till-count' : null,
+    values: { counted, note },
+    empty: !note.trim() && !Object.values(counted).some((value) => value !== ''),
+    sending: busy,
+    restore: (kept) => {
+      setCounted(kept.counted ?? {});
+      setNote(kept.note ?? '');
+    },
+  });
+
   if (!mine) return null;
 
   const decimalsOf = (code: string) => currencies.find((currency) => currency.code === code)?.decimals ?? 2;
@@ -81,9 +97,9 @@ export function CountOwn({ currencies, onDecided }: { currencies: CountCurrency[
         note: note.trim() || null,
       });
       toast.success(t('till.own.sent'));
+      draft.clear();
       setOpen(false);
-      setCounted({});
-      setNote('');
+      blank();
       load();
     } catch (cause) {
       const { title, body } = describeFailure(cause, t as never);
@@ -151,6 +167,13 @@ export function CountOwn({ currencies, onDecided }: { currencies: CountCurrency[
         }
       >
         <div className="space-y-3">
+          <DraftNotice
+            restored={draft.restored}
+            onClear={() => {
+              draft.clear();
+              blank();
+            }}
+          />
           {currencies.map((currency) => (
             <div key={currency.code} className="space-y-2">
               <Field label={`${ln(currency, 'name')} (${currency.code})`}>

@@ -4,6 +4,7 @@ import { networkLabel } from '@/lib/network-label';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, Printer, RotateCcw, TriangleAlert, Wallet } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
 import { api, ApiError, queryString } from '@/lib/api-client';
@@ -242,6 +243,29 @@ export function WithdrawView({
     amountRef.current?.focus();
   }, []);
 
+  const draft = useDraft({
+    form: 'usdt-withdraw',
+    values: { currency, amount, mode, brokerShare, account, walletId, address, customer, counterpartyName },
+    empty: ![amount, brokerShare, address, counterpartyName].some((text) => text.trim()) && !customer,
+    sending: posting,
+    restore: (kept) => {
+      if (config.currencies.some((entry) => entry.code === kept.currency)) {
+        setCurrency(kept.currency!);
+        setAmount(kept.amount ?? '');
+        setBrokerShare(kept.brokerShare ?? '');
+        setMode(kept.mode ?? 'CASH');
+      }
+      if (kept.account && config.transferChannels.includes(kept.account)) setAccount(kept.account);
+      // The address belongs to its wallet's network: it never moves to another wallet.
+      if (config.wallets.some((entry) => entry.id === kept.walletId)) {
+        setWalletId(kept.walletId!);
+        setAddress(kept.address ?? '');
+      }
+      setCustomer(kept.customer ?? null);
+      setCounterpartyName(kept.counterpartyName ?? '');
+    },
+  });
+
   const submit = async () => {
     if (blocked) return;
     setPosting(true);
@@ -266,6 +290,7 @@ export function WithdrawView({
       toast.success(t('withdraw.recorded'), result.reference);
       printAfterRecording(result.id, permissions);
       setDone(result);
+      draft.clear();
       setAmount('');
       setBrokerShare('');
       setAddress('');
@@ -295,6 +320,14 @@ export function WithdrawView({
       }}
       className="mx-auto w-full max-w-xl space-y-4"
     >
+      <DraftNotice
+        restored={draft.restored}
+        onClear={() => {
+          draft.clear();
+          reset();
+        }}
+      />
+
       {/* ============ What the customer pays ============ */}
       <section className="space-y-2 rounded-3xl bg-surface p-2 shadow-[var(--shadow-lg)] ring-1 ring-border-subtle">
         <div className="rounded-[1.35rem] bg-surface-sunken px-5 py-5">

@@ -10,6 +10,7 @@ import {
 } from '@/ui/theme/provider';
 import { AppShell } from '../_shell/app-shell';
 import { Providers } from '../providers';
+import { DraftOwner } from '@/ui/draft';
 import { bootstrap } from '@/core/bootstrap';
 
 /**
@@ -63,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           roles: session.user.roles,
         }}
       >
-        {children}
+        <DraftOwner id={session.user.id}>{children}</DraftOwner>
       </AppShell>
     </Providers>
   );

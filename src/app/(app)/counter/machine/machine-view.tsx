@@ -28,6 +28,7 @@ import {
   X,
   Camera,
 } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { convert, normalizeDigits } from '@/core/money/money';
 import { changeOf, intakeShares } from '@/modules/exchange/intake-split';
@@ -667,6 +668,66 @@ export function MachineView({
   };
 
   /*
+   * Kept on the device until it is recorded. Prices are not: a special price
+   * and the one rate of a deal paid both ways are set again at today's board.
+   */
+  const draft = useDraft({
+    form: 'machine',
+    values: {
+      pair,
+      side,
+      amount,
+      counterpartyName,
+      counterpartyPhone,
+      customer,
+      payoutChoice,
+      legAtHome,
+      brokerShare,
+      destination,
+      intakeVia,
+      intakeChannel,
+      intakeShare,
+      handedOver,
+      changeToWallet,
+      changeChannel,
+      changeAccount,
+    },
+    photos: { atm: atmPhoto?.data ?? null },
+    // How a deal is divided stays on screen after it is recorded: alone it is no work to keep.
+    empty:
+      ![amount, counterpartyName, counterpartyPhone, handedOver, changeAccount].some((typed) => typed.trim()) &&
+      !customer &&
+      !atmPhoto,
+    sending: posting,
+    restore: (kept, photos) => {
+      const account = (name: string | undefined) => name !== undefined && config.transferChannels.includes(name);
+      // A pair no longer offered takes its figures with it: an amount must not move to other money.
+      if (kept.pair && offered.has(kept.pair.join('/'))) {
+        setPair(kept.pair);
+        setSide(kept.side ?? 'pay');
+        setAmount(kept.amount ?? '');
+        setHandedOver(kept.handedOver ?? '');
+        setBrokerShare(kept.brokerShare ?? '');
+        setIntakeShare(kept.intakeShare ?? '');
+        setChannel(kept.payoutChoice ?? 'CASH');
+        setLegAtHome(kept.legAtHome ?? false);
+        setIntakeVia(kept.intakeVia ?? 'CASH');
+        setChangeToWallet(kept.changeToWallet ?? false);
+      }
+      setCounterpartyName(kept.counterpartyName ?? '');
+      setCounterpartyPhone(kept.counterpartyPhone ?? '');
+      setCustomer(kept.customer ?? null);
+      setChangeAccount(kept.changeAccount ?? '');
+      if (account(kept.destination)) setDestination(kept.destination!);
+      if (account(kept.intakeChannel)) setIntakeChannel(kept.intakeChannel!);
+      if (account(kept.changeChannel)) setChangeChannel(kept.changeChannel!);
+      if (typeof photos.atm === 'string') {
+        setAtmPhoto({ data: photos.atm, preview: `data:image/jpeg;base64,${photos.atm}` });
+      }
+    },
+  });
+
+  /*
    * The two legs, in the scaled units the server speaks.
    *
    * Derived from the quote rather than from anything the operator typed into
@@ -1005,6 +1066,7 @@ export function MachineView({
       );
       printAfterRecording(result.id, permissions);
       setDone(result);
+      draft.clear();
       setAmount('');
       setQuote(null);
       setHandedOver('');
@@ -1131,6 +1193,14 @@ export function MachineView({
         )}
       >
         <div className="space-y-4">
+          <DraftNotice
+            restored={draft.restored}
+            onClear={() => {
+              draft.clear();
+              setAtmPhoto(null);
+              reset();
+            }}
+          />
           {/* ============ The card ============ */}
           <div className="space-y-4">
             {/* Buying or selling the base — the first thing the customer says. */}

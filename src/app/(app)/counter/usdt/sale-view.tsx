@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, NotebookPen, Printer, RotateCcw } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
 import { api, ApiError } from '@/lib/api-client';
@@ -166,7 +167,58 @@ export function SaleView({
     setSecond(null);
   };
 
+  const draft = useDraft({
+    form: 'usdt-sale',
+    values: {
+      typed,
+      received,
+      usdt,
+      currency,
+      price,
+      percent,
+      mode,
+      account,
+      bankPart,
+      name,
+      phone,
+      notes,
+      address,
+      second: second && { ...second, photo: null },
+    },
+    photos: { transfer: transferPhoto, address: addressPhoto, second: second?.photo ?? null },
+    empty:
+      ![received, usdt, price, percent, bankPart, name, phone, notes, address].some((text) => text.trim()) &&
+      !transferPhoto &&
+      !addressPhoto &&
+      !second,
+    sending: posting,
+    restore: (kept, photos) => {
+      const offered = (code: string | undefined) => currencies.some((entry) => entry.code === code);
+      if (offered(kept.currency)) {
+        setCurrency(kept.currency!);
+        setTyped(kept.typed ?? 'RECEIVED');
+        setReceived(kept.received ?? '');
+        setUsdt(kept.usdt ?? '');
+        setPrice(kept.price ?? '');
+        setPercent(kept.percent ?? '');
+        setMode(kept.mode ?? 'CASH');
+        setBankPart(kept.bankPart ?? '');
+      }
+      if (kept.account && transferChannels.includes(kept.account)) setAccount(kept.account);
+      setName(kept.name ?? '');
+      setPhone(kept.phone ?? '');
+      setNotes(kept.notes ?? '');
+      setAddress(kept.address ?? '');
+      if (typeof photos.transfer === 'string') setTransferPhoto(photos.transfer);
+      if (typeof photos.address === 'string') setAddressPhoto(photos.address);
+      if (kept.second && offered(kept.second.currency)) {
+        setSecond({ ...kept.second, photo: typeof photos.second === 'string' ? photos.second : null });
+      }
+    },
+  });
+
   const reset = () => {
+    draft.clear();
     clear();
     setDone(null);
     usdtRef.current?.focus();
@@ -210,6 +262,7 @@ export function SaleView({
       );
       printAfterRecording(result.id, permissions);
       setDone(result);
+      draft.clear();
       clear();
       router.refresh();
     } catch (cause) {
@@ -242,6 +295,8 @@ export function SaleView({
         <NotebookPen className="mt-0.5 size-4 shrink-0 text-warning-text" />
         {t('usdtSale.hint')}
       </p>
+
+      <DraftNotice restored={draft.restored} onClear={reset} />
 
       {/* ============ How they paid ============ */}
       <div className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">

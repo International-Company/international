@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, Check, ImagePlus, Loader2, Printer, X } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { announceMoneyMoved } from './money-moved';
 import { api } from '@/lib/api-client';
@@ -84,6 +85,37 @@ export function WalletOps({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
 
+  const blank = () => {
+    setAmount('');
+    setFee('');
+    setAccount('');
+    setName('');
+    setPhone('');
+    // The next customer pays in cash unless said otherwise.
+    setSlip(null);
+    setPaidWith('CASH');
+  };
+  const draft = useDraft({
+    form: `wallet-${op}`,
+    values: { currency, channel, amount, fee, account, name, phone, paidWith },
+    photos: { slip },
+    empty: ![amount, fee, account, name, phone].some((typed) => typed.trim()) && !slip,
+    sending: busy,
+    restore: (kept, photos) => {
+      if (currencies.some((entry) => entry.code === kept.currency)) {
+        setCurrency(kept.currency!);
+        setAmount(kept.amount ?? '');
+        setFee(kept.fee ?? '');
+      }
+      if (kept.channel && channels.includes(kept.channel)) setChannel(kept.channel);
+      setAccount(kept.account ?? '');
+      setName(kept.name ?? '');
+      setPhone(kept.phone ?? '');
+      setPaidWith(kept.paidWith ?? 'CASH');
+      if (typeof photos.slip === 'string') setSlip(photos.slip);
+    },
+  });
+
   const places = currencies.find((entry) => entry.code === currency)?.decimals ?? 2;
   const cashOut = op === 'CASHOUT';
   const fromMachine = !cashOut && paidWith === 'ATM';
@@ -136,14 +168,8 @@ export function WalletOps({
       toast.success(t('walletOps.recorded'), result.reference);
       printAfterRecording(result.id, permissions);
       setDone(result);
-      setAmount('');
-      setFee('');
-      setAccount('');
-      setName('');
-      setPhone('');
-      // The next customer pays in cash unless said otherwise.
-      setSlip(null);
-      setPaidWith('CASH');
+      draft.clear();
+      blank();
       announceMoneyMoved();
       router.refresh();
     } catch (cause) {
@@ -168,6 +194,14 @@ export function WalletOps({
       <p className="text-sm text-content-secondary">
         {cashOut ? t('walletOps.cashoutHint') : t('walletOps.topupHint')}
       </p>
+
+      <DraftNotice
+        restored={draft.restored}
+        onClear={() => {
+          draft.clear();
+          blank();
+        }}
+      />
 
       {done && (
         <Alert tone="success" icon={<Check />} title={t('walletOps.recorded')}>

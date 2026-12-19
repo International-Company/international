@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { useLatestDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { cn } from '@/ui/utils';
 import { WalletOps } from './wallet-ops';
@@ -28,6 +29,10 @@ export function MachineTabs({
 }) {
   const { t } = useLocale();
   const [tab, setTab] = useState<Tab>('EXCHANGE');
+  // Back where work was left unfinished.
+  useLatestDraft(['machine', 'wallet-CASHOUT', 'wallet-TOPUP'], (form) => {
+    if (form !== 'machine' && channels.length > 0) setTab(form === 'wallet-TOPUP' ? 'TOPUP' : 'CASHOUT');
+  });
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'EXCHANGE', label: t('walletOps.tabExchange') },

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeftRight, Calculator, Check, FileText, Plus, TriangleAlert, X } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { describeFailure } from '@/lib/failure';
@@ -152,6 +153,33 @@ export function HandoversView({
     );
   }, [declaring, isTreasury, holdings, currencies]);
 
+  /*
+   * Figures typed and not yet sent are kept on the device. A teller's own start
+   * filled in from the books, so they are kept only once changed.
+   */
+  const asBooked = (code: string) => {
+    const held = isTreasury ? undefined : holdings[code];
+    const places = currencies.find((currency) => currency.code === code)?.decimals ?? 2;
+    return held && BigInt(held) > 0n ? plain(held, places).replace(/,/g, '') : '';
+  };
+  const declareDraft = useDraft({
+    form: declaring ? 'handover-declare' : null,
+    values: { teller, amounts },
+    empty: !Object.entries(amounts).some(([code, amount]) => amount !== asBooked(code)),
+    sending: busy,
+    restore: (kept) => {
+      if (tellers.some((person) => person.id === kept.teller)) setTeller(kept.teller!);
+      setAmounts(kept.amounts ?? {});
+    },
+  });
+  const countDraft = useDraft({
+    form: counting ? `handover-count-${counting.id}` : null,
+    values: { counted },
+    empty: !Object.values(counted).some((amount) => amount !== ''),
+    sending: busy,
+    restore: (kept) => setCounted(kept.counted ?? {}),
+  });
+
   const load = useCallback(async () => {
     try {
       const result = await api.get<{ awaiting: Handover[]; recent: Handover[] }>(
@@ -197,6 +225,7 @@ export function HandoversView({
         lines,
       });
       toast.success(t('handover.declared'));
+      declareDraft.clear();
       setDeclaring(false);
       setAmounts({});
       void load();
@@ -227,6 +256,7 @@ export function HandoversView({
       if (result.status === 'DISPUTED') toast.error(t('handover.disputedTitle'), t('handover.disputedBody'));
       else toast.success(t('handover.confirmed'));
 
+      countDraft.clear();
       setCounting(null);
       setCounted({});
       void load();
@@ -395,6 +425,13 @@ export function HandoversView({
         }
       >
         <div className="space-y-3">
+          <DraftNotice
+            restored={declareDraft.restored}
+            onClear={() => {
+              declareDraft.clear();
+              setAmounts(Object.fromEntries(currencies.map(({ code }) => [code, asBooked(code)])));
+            }}
+          />
           {isTreasury && (
             <Field label={t('handover.teller')} required>
               {(props) => (
@@ -532,6 +569,13 @@ export function HandoversView({
         }
       >
         <div className="space-y-3">
+          <DraftNotice
+            restored={countDraft.restored}
+            onClear={() => {
+              countDraft.clear();
+              setCounted({});
+            }}
+          />
           {counting?.lines.map((line) => {
             const key = `${line.currencyCode}:${line.kind}`;
             const decimals = decimalsOf(line.currencyCode);

@@ -13,6 +13,7 @@ import {
   ScanLine,
   CheckCircle2,
 } from 'lucide-react';
+import { DraftNotice, useDraft, useLatestDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits } from '@/core/money/money';
 import { api, ApiError } from '@/lib/api-client';
@@ -283,6 +284,7 @@ export function RemittanceView({
       toast.success(t('remittance.recorded'), result.reference);
       printAfterRecording(result.id, permissions);
       setDone(result);
+      draft.clear();
       setGross('');
       setNet('');
       setSum('');
@@ -349,10 +351,111 @@ export function RemittanceView({
 
   // A different destination or currency prices the same sum again.
   const priceKey = price?.id ?? '';
+  /** The price a restored draft was worked out at: its figures stand as they were left. */
+  const keptPrice = useRef<string | null>(null);
   useEffect(() => {
+    const kept = keptPrice.current;
+    keptPrice.current = null;
+    if (kept === priceKey) return;
     if (sum) applySum(sum);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priceKey]);
+
+  // After the pricing effect above, which must not take the restored figures for new ones.
+  const draft = useDraft({
+    form: 'remittance',
+    values: {
+      direction,
+      currency,
+      destination,
+      paypal,
+      payCurrency,
+      gross,
+      net,
+      sum,
+      paidVia,
+      bankPart,
+      intakeChannel,
+      payVia,
+      payoutChannel,
+      payoutAccount,
+      payoutPart,
+      delivered,
+      deliveredUnit,
+      counterpartyName,
+      counterpartyPhone,
+      recipientName,
+      recipientPhone,
+      recipientIdNumber,
+      notes,
+    },
+    photos: { proof, beneficiary: beneficiaryPhoto },
+    empty:
+      ![
+        gross,
+        net,
+        sum,
+        bankPart,
+        payoutAccount,
+        payoutPart,
+        delivered,
+        counterpartyName,
+        counterpartyPhone,
+        recipientName,
+        recipientPhone,
+        recipientIdNumber,
+        notes,
+      ].some((text) => text.trim()) &&
+      !proof &&
+      !beneficiaryPhoto,
+    sending: posting,
+    restore: (kept, photos) => {
+      const way = kept.direction ?? 'OUT';
+      const viaPaypal = Boolean(kept.paypal) && paypalReady;
+      const place = kept.destination ?? '';
+      setDirection(way);
+      // Figures belong to their money and destination: where either is no longer offered, they are asked again.
+      if (
+        config.currencies.some((entry) => entry.code === kept.currency) &&
+        (viaPaypal || (!kept.paypal && (place === destination || config.destinations.includes(place))))
+      ) {
+        keptPrice.current =
+          (way === 'OUT' && !viaPaypal
+            ? config.prices.find((row) => row.destination === place && row.currency === kept.currency)?.id
+            : undefined) ?? '';
+        setPaypal(viaPaypal);
+        setCurrency(kept.currency!);
+        if (!viaPaypal) setDestination(place);
+        if (config.currencies.some((entry) => entry.code === kept.payCurrency)) setPayCurrency(kept.payCurrency!);
+        setGross(kept.gross ?? '');
+        setNet(kept.net ?? '');
+        setSum(kept.sum ?? '');
+        setPaidVia(kept.paidVia ?? 'CASH');
+        setBankPart(kept.bankPart ?? '');
+        setPayVia(kept.payVia ?? 'CASH');
+        setPayoutPart(kept.payoutPart ?? '');
+        setDelivered(kept.delivered ?? '');
+        if (kept.deliveredUnit) setDeliveredUnit(kept.deliveredUnit);
+      }
+      if (kept.intakeChannel && config.transferChannels.includes(kept.intakeChannel)) {
+        setIntakeChannel(kept.intakeChannel);
+      }
+      if (kept.payoutChannel && config.transferChannels.includes(kept.payoutChannel)) {
+        setPayoutChannel(kept.payoutChannel);
+      }
+      setPayoutAccount(kept.payoutAccount ?? '');
+      setCounterpartyName(kept.counterpartyName ?? '');
+      setCounterpartyPhone(kept.counterpartyPhone ?? '');
+      setRecipientName(kept.recipientName ?? '');
+      setRecipientPhone(kept.recipientPhone ?? '');
+      setRecipientIdNumber(kept.recipientIdNumber ?? '');
+      setNotes(kept.notes ?? '');
+      if (typeof photos.proof === 'string') setProof(photos.proof);
+      if (typeof photos.beneficiary === 'string') setBeneficiaryPhoto(photos.beneficiary);
+    },
+  });
+  // Back where work was left unfinished.
+  useLatestDraft(['remittance', 'remittance-quick'], (form) => setQuick(form === 'remittance-quick'));
 
   const canPrice = permissions.includes('exchange.rate.manage');
 
@@ -414,6 +517,17 @@ export function RemittanceView({
       className="mx-auto w-full max-w-xl space-y-4"
     >
       {tabs}
+
+      <DraftNotice
+        restored={draft.restored}
+        onClear={() => {
+          draft.clear();
+          setPayVia('CASH');
+          setPayoutPart('');
+          setPayoutAccount('');
+          reset();
+        }}
+      />
 
       {/* ============ Through the correspondent, or the PayPal account ============ */}
       <div dir="rtl" className="grid grid-cols-2 gap-1 rounded-full bg-surface-sunken p-1">
@@ -1140,6 +1254,26 @@ function QuickRemittance({ currencies }: { currencies: Config['currencies'] }) {
   const costValue = scaleAmount(cost);
   const belowCost = costValue > receivedValue && receivedValue > 0n;
 
+  const blank = () => {
+    setReceived('');
+    setCost('');
+    setNote('');
+  };
+  const draft = useDraft({
+    form: 'remittance-quick',
+    values: { currency, received, cost, note },
+    empty: ![received, cost, note].some((text) => text.trim()),
+    sending: posting,
+    restore: (kept) => {
+      if (currencies.some((entry) => entry.code === kept.currency)) {
+        setCurrency(kept.currency!);
+        setReceived(kept.received ?? '');
+        setCost(kept.cost ?? '');
+      }
+      setNote(kept.note ?? '');
+    },
+  });
+
   const submit = async () => {
     if (receivedValue <= 0n || costValue <= 0n || belowCost) return;
     setPosting(true);
@@ -1151,9 +1285,8 @@ function QuickRemittance({ currencies }: { currencies: Config['currencies'] }) {
         notes: note.trim() || null,
       });
       toast.success(t('remittance.recorded'), result.reference);
-      setReceived('');
-      setCost('');
-      setNote('');
+      draft.clear();
+      blank();
       receivedRef.current?.focus();
       router.refresh();
     } catch (cause) {
@@ -1176,6 +1309,14 @@ function QuickRemittance({ currencies }: { currencies: Config['currencies'] }) {
       }}
       className="space-y-4"
     >
+      <DraftNotice
+        restored={draft.restored}
+        onClear={() => {
+          draft.clear();
+          blank();
+        }}
+      />
+
       <label className="block rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
         <span className="text-xs text-content-tertiary">{t('remittance.currency')}</span>
         <select

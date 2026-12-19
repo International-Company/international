@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, NotebookPen } from 'lucide-react';
+import { useLatestDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { Alert } from '@/ui/primitives';
 import { cn } from '@/ui/utils';
@@ -67,6 +68,13 @@ export function UsdtView({
 }) {
   const { t } = useLocale();
   const [direction, setDirection] = useState<Direction>(initial);
+
+  // Back where work was left unfinished, unless the address already says which side.
+  useLatestDraft(['usdt-sale', 'usdt-withdraw'], (form) => {
+    const asked = new URL(window.location.href).searchParams;
+    if (asked.has('d') || asked.has('arrival')) return;
+    if (form === 'usdt-sale' ? sale !== null : send.allowed) setDirection(form === 'usdt-sale' ? 'sale' : 'out');
+  });
 
   const tabs = [receive.allowed, send.allowed, sale !== null].filter(Boolean).length;
 

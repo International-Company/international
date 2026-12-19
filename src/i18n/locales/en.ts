@@ -13,6 +13,15 @@ const en = {
     fullName: 'International Financial Management System',
   },
 
+  draft: {
+    title: 'Unrecorded work restored',
+    body: 'Typed at {time}. Check it, then finish recording.',
+    sendingTitle: 'First make sure this was not recorded',
+    sendingBody: 'It was being recorded at {time} when the page was closed. Look for it in the latest entries before recording it again.',
+    photoMissing: 'The photo was not kept; attach it again.',
+    clear: 'Clear and start again',
+  },
+
   common: {
     actions: 'Actions',
     add: 'Add',

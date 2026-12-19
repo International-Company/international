@@ -17,6 +17,7 @@ import {
   Search,
   UserCheck,
 } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { api } from '@/lib/api-client';
 import { isFullName } from '@/modules/usdt/person-name';
@@ -772,6 +773,59 @@ export function ReceiveFlow({
     return () => cancelAnimationFrame(frame);
   }, [chosen, ready]);
 
+  /*
+   * Kept for each transfer on its own, so opening it again finds what was typed
+   * for it. Prices are not: they are read again for the transfer, and the
+   * teller sets theirs against today's.
+   */
+  const known = chosen?.recognised?.status === 'KNOWN' ? chosen.recognised : null;
+  const draft = useDraft({
+    form: chosen ? `arrival-${[chosen.id, ...(chosen.alsoIds ?? [])].sort().join('+')}:${chosen.amount}` : null,
+    values: {
+      payoutCurrency,
+      customer,
+      counterpartyName,
+      counterpartyPhone,
+      payoutAccount,
+      destination,
+      mode,
+      gold,
+      bankPayout,
+      splitOn,
+      splitCoins,
+      saveCustomer,
+      tellCustomer,
+      tellWalkIn,
+    },
+    // What a known sender fills in by itself is not typed work.
+    empty:
+      ![counterpartyName, counterpartyPhone, bankPayout, splitCoins].some((text) => text.trim()) &&
+      (!payoutAccount.trim() || payoutAccount === known?.payout?.account) &&
+      (customer === null || customer.id === known?.customer.id),
+    sending: recording,
+    restore: (kept) => {
+      if (currencies.some((entry) => entry.code === kept.payoutCurrency)) {
+        setPayoutCurrency(kept.payoutCurrency!);
+        setBankPayout(kept.bankPayout ?? '');
+      }
+      setCustomer(kept.customer ?? null);
+      setCounterpartyName(kept.counterpartyName ?? '');
+      setCounterpartyPhone(kept.counterpartyPhone ?? '');
+      // The account belongs to its channel: never offered under another.
+      if (kept.destination && transferChannels.includes(kept.destination)) {
+        setDestination(kept.destination);
+        setPayoutAccount(kept.payoutAccount ?? '');
+      }
+      setMode(kept.mode ?? 'CASH');
+      setGold(kept.gold ?? false);
+      setSplitOn(kept.splitOn ?? false);
+      setSplitCoins(kept.splitCoins ?? '');
+      setSaveCustomer(kept.saveCustomer ?? true);
+      setTellCustomer(kept.tellCustomer ?? true);
+      setTellWalkIn(kept.tellWalkIn ?? false);
+    },
+  });
+
   const record = async () => {
     if (!chosen) return;
     setRecording(true);
@@ -815,6 +869,7 @@ export function ReceiveFlow({
       toast.success(t('receive.recorded'), created.reference);
       printAfterRecording(created.id, permissions);
       setDone(created);
+      draft.clear();
       try {
         window.localStorage.setItem(LAST_CURRENCY_KEY, payoutCurrency);
       } catch {
@@ -1224,6 +1279,15 @@ export function ReceiveFlow({
               if (ready && !recording) void record();
             }}
           >
+            <DraftNotice
+              restored={draft.restored}
+              onClear={() => {
+                draft.clear();
+                setGold(false);
+                // A fresh copy, so its price is fetched again with the rest.
+                open({ ...chosen });
+              }}
+            />
             {/* What the network says arrived: looked over before it is paid, folded to leave room. */}
             {chosenNotices.length > 0 && (
               <details className="group rounded-xl ring-1 ring-border-subtle">

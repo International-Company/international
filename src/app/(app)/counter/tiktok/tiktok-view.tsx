@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, ImagePlus, Loader2, X } from 'lucide-react';
+import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
 import { normalizeDigits, parseMoney } from '@/core/money/money';
 import { api, ApiError } from '@/lib/api-client';
@@ -143,6 +144,50 @@ export function TiktokView({
     }
   };
 
+  const blank = () => {
+    clearPhoto();
+    setAccount('');
+    setTransferPart('');
+    setExtras([]);
+    setBeneficiaryName('');
+    setAmount('');
+    setEgp('');
+  };
+  const draft = useDraft({
+    form: 'tiktok',
+    values: {
+      account,
+      beneficiaryName,
+      channel,
+      payVia,
+      transferPart,
+      amount,
+      egp,
+      recipient,
+      // Only when the teller changed it: otherwise the rate in force applies.
+      rate: rate === defaultRate ? null : rate,
+    },
+    photos: { photo, extras },
+    empty:
+      ![account, beneficiaryName, transferPart, amount, egp].some((text) => text.trim()) &&
+      !photo &&
+      extras.length === 0,
+    sending: posting,
+    restore: (kept, photos) => {
+      setAccount(kept.account ?? '');
+      setBeneficiaryName(kept.beneficiaryName ?? '');
+      if (kept.channel && channels.includes(kept.channel)) setChannel(kept.channel);
+      setPayVia(kept.payVia ?? 'TRANSFER');
+      setTransferPart(kept.transferPart ?? '');
+      setAmount(kept.amount ?? '');
+      setEgp(kept.egp ?? '');
+      if (kept.rate) setRate(kept.rate);
+      if (kept.recipient) setRecipient(kept.recipient);
+      if (typeof photos.photo === 'string') setPhoto(photos.photo);
+      if (Array.isArray(photos.extras)) setExtras(photos.extras);
+    },
+  });
+
   const payout = tiktokPayout(scaled(amount), scaled(rate));
   const cash = payVia === 'CASH';
   const sentPart = scaled(transferPart);
@@ -175,13 +220,8 @@ export function TiktokView({
       });
       toast.success(t('tiktok.recorded'));
       printAfterRecording(created.id, permissions, 'tiktok');
-      clearPhoto();
-      setAccount('');
-      setTransferPart('');
-      setExtras([]);
-      setBeneficiaryName('');
-      setAmount('');
-      setEgp('');
+      draft.clear();
+      blank();
     } catch (cause) {
       failure(cause);
     } finally {
@@ -210,6 +250,15 @@ export function TiktokView({
         }}
         className="space-y-4"
       >
+        <DraftNotice
+          restored={draft.restored}
+          onClear={() => {
+            draft.clear();
+            blank();
+            setRate(defaultRate);
+          }}
+        />
+
         {/* ============ The photo ============ */}
         <div className="rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
           {photo ? (
