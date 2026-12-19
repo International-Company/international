@@ -11,6 +11,7 @@ import { isAppError } from '@/core/errors/app-error';
 import { toJsonSafe } from '@/core/http/json';
 import { PageHeader } from '@/ui/primitives';
 import { dealParts } from '@/modules/bank/transfer-payments.service';
+import { noticesOf } from '@/modules/usdt/arrival-notice.service';
 import { TransactionDetail } from './transaction-detail';
 
 export const metadata: Metadata = { title: 'Transaction' };
@@ -36,6 +37,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
   const history = await historyFor('Transaction', id);
   const parts = (await dealParts([id])).get(id) ?? null;
   const proofs = await listProofs(id);
+  const notices = await noticesOf(transaction);
   // Only for whoever can act on it: a teller has no reason to read the staff list.
   const tellers = session.user.permissions.includes('exchange.transaction.reverse')
     ? await movableTellers()
@@ -67,6 +69,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
         tellers={tellers}
         channels={channels}
         proofs={toJsonSafe(proofs)}
+        notices={toJsonSafe(notices) as never}
         parts={parts ? toJsonSafe(parts) : null}
         permissions={session.user.permissions}
       />

@@ -27,6 +27,8 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
     return arrivals.map((arrival) => ({
       ...arrival,
       amount: arrival.amount.toString(),
+      blockNumber: arrival.blockNumber?.toString() ?? null,
+      blockTimestamp: arrival.blockTimestamp?.toISOString() ?? null,
       firstSeenAt: arrival.firstSeenAt.toISOString(),
     }));
   },

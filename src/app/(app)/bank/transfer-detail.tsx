@@ -32,6 +32,7 @@ import { Field, Input, Select } from '@/ui/form';
 import { Money } from '@/ui/display';
 import { ConfirmDialog, useToast } from '@/ui/overlay';
 import { shrinkPhoto } from '@/ui/proof-photo';
+import { UsdtNotices, type UsdtNotice } from '@/ui/usdt-notice';
 import { cn } from '@/ui/utils';
 import { clockOf, dayKey, dayLabel } from './days';
 import { keyOf, stateOf, type Line, type LineState } from './desk-types';
@@ -100,6 +101,8 @@ interface Detail {
   delivered: { amount: string; unit: string } | null;
   branch: string | null;
   proofs?: { id: string; kind: string }[];
+  /** The USDT the customer paid with, as the network's API gave it. */
+  notices?: UsdtNotice[];
   /** A request from a group: the message it was read from, and how it was added. */
   source?: 'deal' | 'group' | 'message' | 'tiktok';
   message?: string;
@@ -1017,6 +1020,10 @@ export function TransferDetail({
                 )}
                 {detail.notes && <Row label={t('common.notes')}>{detail.notes}</Row>}
               </Section>
+              )}
+
+              {detail.source === 'deal' && (detail.notices?.length ?? 0) > 0 && (
+                <UsdtNotices dealId={detail.id} reference={detail.reference} notices={detail.notices!} />
               )}
 
               {/* --- Its receipts: as many as it took, fetched from the groups too --- */}

@@ -900,6 +900,10 @@ export async function moveToTeller(
       where: { mergedTransactionId: id },
       data: { mergedTransactionId: posted.id },
     });
+    await tx.chainTransaction.updateMany({
+      where: { splitTransactionId: id },
+      data: { splitTransactionId: posted.id },
+    });
     await tx.usdtDepositRequest.updateMany({
       where: { transactionId: id },
       data: { transactionId: posted.id },

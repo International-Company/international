@@ -27,6 +27,7 @@ import { DateText, Money, Rate, StatusBadge } from '@/ui/display';
 import { PartsBar } from '../../../bank/parts';
 import { cn } from '@/ui/utils';
 import { shrinkPhoto } from '@/ui/proof-photo';
+import { UsdtNotices, type UsdtNotice } from '@/ui/usdt-notice';
 import { CorrectDeal } from './correct-deal';
 import { CorrectRemittance } from './correct-remittance';
 
@@ -111,6 +112,7 @@ export function TransactionDetail({
   transaction,
   history,
   proofs,
+  notices,
   tellers,
   channels = [],
   parts = null,
@@ -120,6 +122,8 @@ export function TransactionDetail({
   history: AuditEntry[];
   /** Photos of what the customer paid. */
   proofs: { id: string; kind: string; createdAt: string }[];
+  /** The USDT the customer paid with, as the network's API gave it. */
+  notices: UsdtNotice[];
   /** Who a deal can be moved to; empty for anyone who cannot move one. */
   tellers: { id: string; fullNameAr: string; fullNameEn: string }[];
   /** The office's accounts a remittance's payment can be put right to. */
@@ -615,7 +619,13 @@ export function TransactionDetail({
               </div>
             )}
 
-            {transaction.chainTransaction && (
+            {notices.length > 0 && (
+              <div className="mt-4">
+                <UsdtNotices dealId={transaction.id} reference={transaction.reference} notices={notices} />
+              </div>
+            )}
+
+            {notices.length === 0 && transaction.chainTransaction && (
               <div className="mt-4 rounded-[var(--radius-control)] border border-border-base p-3">
                 <p className="text-xs text-content-secondary">
                   {t('counter.matchedTitle')} · {transaction.chainTransaction.network}

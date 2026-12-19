@@ -1765,6 +1765,9 @@ model ChainTransaction {
   /// the link above; the rest are claimed by this.
   mergedTransactionId String?
 
+  /// The first of the two deals it was split into; the second holds the link above.
+  splitTransactionId String?
+
   depositRequest UsdtDepositRequest?
 
   isReconciled Boolean   @default(false)
@@ -1780,6 +1783,7 @@ model ChainTransaction {
   @@index([walletId, blockTimestamp])
   @@index([txHash])
   @@index([mergedTransactionId])
+  @@index([splitTransactionId])
   @@map("chain_transactions")
 }
 

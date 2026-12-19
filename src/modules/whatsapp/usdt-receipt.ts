@@ -7,22 +7,12 @@ import { recordMessage } from './bot-store';
 import { keepMedia } from './chat-images';
 import { candidateNumbers } from './inbox-numbers';
 import { privateNumberAddress, sendPrivateImage, snapshot } from './whatsapp.service';
-import { usdtReceiptImage } from './usdt-receipt-image';
+import { usdtReceiptImage, whenOf } from './usdt-receipt-image';
 import { ltr } from './customer-transfer';
 
 const log = createLogger('whatsapp:usdt-receipt');
 
 const DEFAULT_CAPTION = '✅ تم استلام {coins} بنجاح\nالمبلغ المستحق لك: {total}\nشكراً لتعاملك معنا 🤝';
-
-/** The office's own time, whatever the server's. */
-const OFFICE_ZONE = 'Asia/Hebron';
-
-/** 26/11/2026 · 14:20, in the office's time. */
-function whenOf(date: Date): string {
-  const day = new Intl.DateTimeFormat('en-GB', { timeZone: OFFICE_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
-  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: OFFICE_ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
-  return `${day} · ${clock}`;
-}
 
 /** The network the coins came on: the transfer the deal settled, or the one its counter request matched. */
 async function networkOf(transactionId: string): Promise<string | null> {

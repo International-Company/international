@@ -162,6 +162,7 @@ export async function deskDetail(id: string, actor: Actor, db: DbClient = prisma
   if (!row) throw errors.notFound('Transaction', id);
   return {
     ...deskLine(row),
+    type: row.type,
     status: row.status,
     fromCurrency: row.fromCurrency,
     fromAmount: row.fromAmount,

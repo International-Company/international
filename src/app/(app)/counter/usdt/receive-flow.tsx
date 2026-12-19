@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   FileSearch,
@@ -29,6 +30,7 @@ import { CustomerPicker, type CustomerHit } from '@/ui/customer-picker';
 import { PendingTransfersButton } from '@/ui/pending-transfers';
 import { ShareButton } from '@/ui/share';
 import { AutoPrintToggle, printAfterRecording } from '@/ui/auto-print';
+import { UsdtNoticeCard, type UsdtNotice } from '@/ui/usdt-notice';
 import { cn } from '@/ui/utils';
 import { convert, normalizeDigits } from '@/core/money/money';
 import { payoutAtPercent, validPercent } from '@/modules/usdt/percent-payout';
@@ -103,6 +105,10 @@ interface Arrival {
   ready: boolean;
   firstSeenAt: string;
   fromAddress: string | null;
+  toAddress: string | null;
+  blockNumber: string | null;
+  blockTimestamp: string | null;
+  explorer: UsdtNotice['explorer'];
   explorerUrl: string;
   /** The coin that came: on a Binance account, any coin — BNB, TRX, USDC — not only the wallet's. */
   coin?: string;
@@ -124,6 +130,24 @@ interface SavedPayout {
   isDefault: boolean;
   timesUsed: number;
 }
+
+/** An arrival as the notice the network's API gave of it. */
+const noticeOf = (row: Arrival): UsdtNotice => ({
+  id: row.id,
+  txHash: row.txHash,
+  network: row.wallet.network,
+  fromAddress: row.fromAddress,
+  toAddress: row.toAddress,
+  amount: row.splitFrom ?? row.amount,
+  tokenSymbol: row.coin ?? row.wallet.tokenSymbol,
+  blockNumber: row.blockNumber,
+  at: row.blockTimestamp ?? row.firstSeenAt,
+  confirmed: row.ready,
+  confirmations: row.confirmations,
+  wallet: row.wallet,
+  part: row.splitFrom ? { number: 2, amount: row.amount } : null,
+  explorer: row.explorer,
+});
 
 /** What the server knows about the address a transfer came from. */
 type Recognised =
@@ -227,6 +251,13 @@ export function ReceiveFlow({
   const toMerge = (arrivals ?? []).filter((arrival) => merging.includes(arrival.id));
   const mergeToken = toMerge[0]?.wallet.tokenSymbol;
   const chosenCoin = chosen ? otherCoin(chosen) : null;
+  /** The transfers being recorded, each as it arrived: several when they are settled together. */
+  const chosenNotices = chosen
+    ? [chosen.id, ...(chosen.alsoIds ?? [])].flatMap((id) => {
+        const row = arrivals?.find((arrival) => arrival.id === id) ?? (id === chosen.id && !chosen.alsoIds ? chosen : null);
+        return row ? [noticeOf(row)] : [];
+      })
+    : [];
   /** The teller's price for one coin, when there is one to use. */
   const coinPriceValue = chosenCoin && scaleCoins(coinPrice) > 0n ? coinPrice.trim() : null;
 
@@ -1193,6 +1224,30 @@ export function ReceiveFlow({
               if (ready && !recording) void record();
             }}
           >
+            {/* What the network says arrived: looked over before it is paid, folded to leave room. */}
+            {chosenNotices.length > 0 && (
+              <details className="group rounded-xl ring-1 ring-border-subtle">
+                <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                  <span className="font-semibold text-content">
+                    {t('usdtNotice.title')}
+                    {chosenNotices.length > 1 && ` (${chosenNotices.length})`}
+                  </span>
+                  <span className="flex items-center gap-2 text-xs text-content-secondary">
+                    <DateText value={chosenNotices[0]!.at} withTime />
+                    <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                  </span>
+                  <span className="w-full truncate font-mono text-xs text-content-tertiary ltr-content">
+                    {chosenNotices[0]!.txHash}
+                  </span>
+                </summary>
+                <div className="space-y-3 p-2 pt-0">
+                  {chosenNotices.map((notice) => (
+                    <UsdtNoticeCard key={notice.id} notice={notice} />
+                  ))}
+                </div>
+              </details>
+            )}
+
             {chosen.parts && (
               <Alert tone={chosen.mixedSenders || chosen.mixedWallets ? 'warning' : 'primary'}>
                 <p className="font-medium">

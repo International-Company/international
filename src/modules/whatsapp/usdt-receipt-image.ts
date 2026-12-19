@@ -14,12 +14,12 @@ import { BRAND } from '@/app/_shell/brand';
  * and digits alone (1,000 USDT · 3,650 ILS) in their own column.
  */
 
-const FONTS = ['Tajawal-Regular.ttf', 'Tajawal-Bold.ttf'].map((file) =>
+export const FONTS = ['Tajawal-Regular.ttf', 'Tajawal-Bold.ttf'].map((file) =>
   path.join(process.cwd(), 'src', 'assets', 'fonts', file),
 );
 
 let logo: string | null | undefined;
-function logoDataUri(): string | null {
+export function logoDataUri(): string | null {
   if (logo !== undefined) return logo;
   try {
     logo = `data:image/png;base64,${readFileSync(path.join(process.cwd(), 'public', BRAND.logo)).toString('base64')}`;
@@ -27,6 +27,16 @@ function logoDataUri(): string | null {
     logo = null;
   }
   return logo;
+}
+
+/** The office's own time, whatever the server's. */
+const OFFICE_ZONE = 'Asia/Hebron';
+
+/** 26/11/2026 · 14:20, in the office's time. */
+export function whenOf(date: Date): string {
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: OFFICE_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: OFFICE_ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+  return `${day} · ${clock}`;
 }
 
 export interface UsdtReceipt {
@@ -55,10 +65,10 @@ function footLine(receipt: UsdtReceipt): string {
   return [words, receipt.office].filter(Boolean).join(' — ');
 }
 
-const W = 760;
-const PAD = 44;
-const RIGHT = W - PAD;
-const C = {
+export const W = 760;
+export const PAD = 44;
+export const RIGHT = W - PAD;
+export const C = {
   page: '#f3f5f9',
   card: '#ffffff',
   ink: '#0f172a',
@@ -75,7 +85,7 @@ const C = {
 const esc = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const t = (
+export const t = (
   x: number,
   y: number,
   value: string,

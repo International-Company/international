@@ -192,6 +192,7 @@ export async function correctDeal(id: string, input: CorrectionInput, actor: Act
     // What arrived on the chain, and the request it settled, follow the deal.
     await tx.chainTransaction.updateMany({ where: { linkedTransactionId: id }, data: { linkedTransactionId: posted.id } });
     await tx.chainTransaction.updateMany({ where: { mergedTransactionId: id }, data: { mergedTransactionId: posted.id } });
+    await tx.chainTransaction.updateMany({ where: { splitTransactionId: id }, data: { splitTransactionId: posted.id } });
     await tx.usdtDepositRequest.updateMany({ where: { transactionId: id }, data: { transactionId: posted.id } });
 
     await audit.record(

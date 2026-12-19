@@ -11,7 +11,7 @@ import * as settings from '@/modules/settings/settings.service';
 import { ceilingFor } from '@/modules/users/counter-limit';
 import * as audit from '@/modules/audit/audit.service';
 import { createCustomer } from '@/modules/customers/customers.service';
-import { syncWallet } from './sync.service';
+import { explorerLinks, syncWallet } from './sync.service';
 import { isPercentPair, payoutAtPercent, percentText, validPercent } from './percent-payout';
 import {
   applyPayoutEdit,
@@ -882,6 +882,11 @@ export interface Arrival {
   ready: boolean;
   firstSeenAt: Date;
   fromAddress: string | null;
+  /** What the notice of it says besides: where it landed, in which block and when. */
+  toAddress: string;
+  blockNumber: bigint | null;
+  blockTimestamp: Date | null;
+  explorer: ReturnType<typeof explorerLinks>;
   /**
    * The movement on the public explorer.
    *
@@ -995,6 +1000,9 @@ export async function unclaimedArrivals(
       confirmations: true,
       firstSeenAt: true,
       fromAddress: true,
+      toAddress: true,
+      blockNumber: true,
+      blockTimestamp: true,
       tokenSymbol: true,
       wallet: {
         select: {
@@ -1026,6 +1034,10 @@ export async function unclaimedArrivals(
     ready: row.status === 'CONFIRMED' && row.confirmations >= row.wallet.minConfirmations,
     firstSeenAt: row.firstSeenAt,
     fromAddress: row.fromAddress,
+    toAddress: row.toAddress,
+    blockNumber: row.blockNumber,
+    blockTimestamp: row.blockTimestamp,
+    explorer: explorerLinks(row.wallet.network, row.txHash, []),
     explorerUrl: providerFor(row.wallet.network).explorerUrl(row.txHash),
     coin: arrivedCoin(row.tokenSymbol, row.wallet),
     wallet: {
@@ -1747,7 +1759,7 @@ export async function settleArrival(
         mergedTransactionId: null,
         splitSettled: transfer.splitSettled,
       },
-      data: { splitSettled: transfer.splitSettled + splitCoins },
+      data: { splitSettled: transfer.splitSettled + splitCoins, splitTransactionId: created.id },
     });
     if (marked.count !== 1) {
       throw errors.conflict('That transfer is already posted', 'errors.depositAlreadyPosted');
