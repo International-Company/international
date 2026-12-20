@@ -355,7 +355,8 @@ export function WhatsappPanel({ canManage }: { canManage: boolean }) {
                       category === 'PRIVATE_LEADS' ||
                       category === 'PRIVATE_FORWARD' ||
                       category === 'WESTERN_NOTICES' ||
-                      category === 'REVERSE_MOVES'
+                      category === 'REVERSE_MOVES' ||
+                      category === 'USDT_DAILY'
                     ? t('whatsapp.routeNotSent')
                     : t('whatsapp.routeMain');
               return (

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
+import { addressParts } from '@/lib/address-parts';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { QrCode } from '@/core/qr/qr-code';
@@ -430,9 +431,7 @@ export function CounterView({
  */
 function AddressBlock({ address, onCopy }: { address: string; onCopy: () => void }) {
   const { t } = useLocale();
-  const head = address.slice(0, 6);
-  const tail = address.slice(-6);
-  const middle = address.slice(6, -6);
+  const { head, middle, tail } = addressParts(address);
 
   return (
     <div className="rounded-[var(--radius-control)] border border-border-base bg-surface p-3">

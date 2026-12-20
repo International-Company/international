@@ -98,6 +98,11 @@ function registerJobHandlers(): void {
     return syncWallet(walletId);
   });
 
+  registerJob('usdt.groupReport', async () => {
+    const { sendDueReport } = await import('@/modules/usdt/group-report.service');
+    await sendDueReport();
+  });
+
   // --- Drawer integrity ----------------------------------------------------
   registerJob('bank.dailyReport', async () => {
     const { sendDailyReport } = await import('@/modules/bank/daily-report.service');

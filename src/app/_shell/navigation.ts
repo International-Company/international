@@ -78,7 +78,7 @@ export type IconName =
   | 'report'
   | 'access'
   | 'inboxAccess'
-  | 'reverse';
+  | 'reverse' | 'usdtGroup';
 
 /** Whether the supervisor hid the page at this address from this person. */
 export function hiddenFor(pathname: string, permissions: string[]): boolean {
@@ -491,6 +491,13 @@ export const NAVIGATION: NavSection[] = [
         permissions: ['settings.view'],
       },
       {
+        // The group told what each USDT address received, at the end of the day.
+        href: '/manage/usdt-group',
+        labelKey: 'nav.usdtGroup',
+        icon: 'usdtGroup',
+        permissions: ['settings.view'],
+      },
+      {
         href: '/manage/settings',
         labelKey: 'nav.settings',
         icon: 'settings',
@@ -550,6 +557,7 @@ const LANDING = [
   '/manage/inbox-access',
   '/manage/private-bot',
   '/manage/reverse-group',
+  '/manage/usdt-group',
   '/manage/settings',
 ];
 

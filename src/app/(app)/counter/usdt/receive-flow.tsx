@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DraftNotice, useDraft } from '@/ui/draft';
 import { useLocale } from '@/i18n/provider';
+import { addressParts } from '@/lib/address-parts';
 import { api } from '@/lib/api-client';
 import { isFullName } from '@/modules/usdt/person-name';
 import { describeFailure } from '@/lib/failure';
@@ -2047,9 +2048,7 @@ export function AddressBlock({
   onCopy: () => void;
 }) {
   const { t } = useLocale();
-  const head = address.slice(0, 6);
-  const tail = address.slice(-6);
-  const middle = address.slice(6, -6);
+  const { head, middle, tail } = addressParts(address);
 
   const message = [
     companyName,

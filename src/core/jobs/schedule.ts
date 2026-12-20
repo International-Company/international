@@ -65,6 +65,13 @@ export const DEFAULT_SCHEDULE: ScheduledTaskDefinition[] = [
     intervalSeconds: 60,
   },
   {
+    key: 'usdt-group-report',
+    nameEn: 'Send the day’s USDT receipts to their group',
+    nameAr: 'إرسال إجمالي استلامات USDT اليومي إلى مجموعتها',
+    jobName: 'usdt.groupReport',
+    intervalSeconds: 300,
+  },
+  {
     key: 'ewallet-daily-statement',
     nameEn: 'Send each Jawwal Pay wallet its daily statement',
     nameAr: 'إرسال المطابقة اليومية لمحافظ جوال باي',

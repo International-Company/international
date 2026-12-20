@@ -810,6 +810,17 @@ export const SETTINGS: SettingDefinition[] = [
     descriptionEn: 'Set on the reverse-movements page', descriptionAr: 'يُضبط من صفحة «الحركات العكسية»',
   },
   {
+    // The end-of-day total of USDT receipts, told to their group: off until the manager switches it on.
+    key: 'usdt.groupReport', category: 'whatsapp', type: 'json', defaultValue: {}, hidden: true,
+    labelEn: 'USDT receipts group: the daily total', labelAr: 'مجموعة استلام اليواس: الإجمالي اليومي',
+    descriptionEn: 'Set on the USDT receipts group page', descriptionAr: 'يُضبط من صفحة «مجموعة استلام اليواس»',
+  },
+  {
+    key: 'usdt.groupReportState', category: 'whatsapp', type: 'json', defaultValue: {}, hidden: true,
+    labelEn: 'USDT receipts group: the last day sent', labelAr: 'مجموعة استلام اليواس: آخر يوم أُرسل',
+    descriptionEn: 'Kept by the system', descriptionAr: 'يحفظه النظام',
+  },
+  {
     key: 'whatsapp.forwardRules', category: 'whatsapp', type: 'string', defaultValue: '[]', hidden: true,
     labelEn: 'Messages passed from group to group', labelAr: 'نقل الرسائل من مجموعة إلى أخرى',
     descriptionEn: 'Set on the WhatsApp panel', descriptionAr: 'تُضبط من لوحة الواتساب',
