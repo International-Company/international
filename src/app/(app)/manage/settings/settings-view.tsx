@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import { Save } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
@@ -12,6 +12,7 @@ import { useToast } from '@/ui/overlay';
 import { cn } from '@/ui/utils';
 import { AppearanceSettings } from './appearance-settings';
 import { MarketPanel } from './market-panel';
+import { UsdtGroupView } from './usdt-group-view';
 import { WhatsappPanel } from './whatsapp-panel';
 import {
   SETTING_CATEGORIES,
@@ -19,6 +20,7 @@ import {
   type SettingDefinition,
 } from '@/modules/settings/settings.catalog';
 
+type Tab = SettingCategory | 'appearance' | 'usdtGroup';
 type SettingWithValue = SettingDefinition & { value: unknown };
 
 /**
@@ -30,16 +32,28 @@ type SettingWithValue = SettingDefinition & { value: unknown };
  */
 export function SettingsView({
   settings,
+  usdtGroup,
+  openTab,
   canManage,
 }: {
   settings: SettingWithValue[];
+  usdtGroup: Omit<ComponentProps<typeof UsdtGroupView>, 'canManage'>;
+  openTab: 'appearance' | 'usdtGroup';
   canManage: boolean;
 }) {
   const { t, ln } = useLocale();
   const router = useRouter();
   const toast = useToast();
 
-  const [category, setCategory] = useState<SettingCategory | 'appearance'>('appearance');
+  const [category, setCategory] = useState<Tab>(openTab);
+  /** Kept open behind the other tabs once seen, so what was changed in it is not lost between them. */
+  const [groupSeen, setGroupSeen] = useState(openTab === 'usdtGroup');
+  const choose = (tab: Tab) => {
+    setCategory(tab);
+    if (tab !== 'usdtGroup') return;
+    setGroupSeen(true);
+    router.refresh();
+  };
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,12 +169,13 @@ export function SettingsView({
     }
   };
 
-  const tabs: { id: SettingCategory | 'appearance'; label: string }[] = [
+  const tabs: { id: Tab; label: string }[] = [
     { id: 'appearance', label: t('settings.appearance') },
-    ...SETTING_CATEGORIES.map((id) => ({
-      id,
-      label: t(`settings.category.${id}` as never),
-    })),
+    ...SETTING_CATEGORIES.flatMap((id): { id: Tab; label: string }[] => [
+      { id, label: t(`settings.category.${id}` as never) },
+      // Beside the WhatsApp settings, as it is one of its groups.
+      ...(id === 'whatsapp' ? [{ id: 'usdtGroup' as const, label: t('nav.usdtGroup') }] : []),
+    ]),
   ];
 
   return (
@@ -171,7 +186,7 @@ export function SettingsView({
             <li key={tab.id}>
               <button
                 type="button"
-                onClick={() => setCategory(tab.id)}
+                onClick={() => choose(tab.id)}
                 className={cn(
                   'w-full whitespace-nowrap rounded-[var(--radius-control)] px-3 py-2 text-start text-sm transition-colors',
                   category === tab.id
@@ -187,7 +202,12 @@ export function SettingsView({
       </nav>
 
       <div className="lg:col-span-3">
-        {category === 'appearance' ? (
+        {groupSeen && (
+          <div hidden={category !== 'usdtGroup'}>
+            <UsdtGroupView {...usdtGroup} canManage={canManage} />
+          </div>
+        )}
+        {category === 'usdtGroup' ? null : category === 'appearance' ? (
           <AppearanceSettings />
         ) : (
           <Card>

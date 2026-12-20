@@ -8,7 +8,6 @@ import {
   Smartphone,
   ListChecks,
   ArrowDownToLine,
-  CalendarCheck2,
   BadgeCheck,
   HandCoins,
   Percent,
@@ -90,5 +89,4 @@ export const NAV_ICONS: Record<IconName, LucideIcon> = {
   access: KeyRound,
   inboxAccess: MessageSquareLock,
   reverse: Undo2,
-  usdtGroup: CalendarCheck2,
 };

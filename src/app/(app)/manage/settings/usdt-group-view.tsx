@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Send } from 'lucide-react';
 import { formatDateTime } from '@/i18n/format';
 import { useLocale } from '@/i18n/provider';
@@ -11,7 +12,7 @@ import { nextReport, type GroupReportSettings } from '@/modules/usdt/group-repor
 import { Select, Switch } from '@/ui/form';
 import { ConfirmDialog, useToast } from '@/ui/overlay';
 import { Alert, Button, Card, CardBody, CardHeader } from '@/ui/primitives';
-import { GroupPicker } from '../settings/group-picker';
+import { GroupPicker } from './group-picker';
 
 interface Group {
   id: string;
@@ -48,6 +49,7 @@ export function UsdtGroupView({
   /** By the office's clock, as the time chosen is, wherever the manager is reading. */
   const officeTime = (at: Date | string) => formatDateTime(at, locale, 'Asia/Hebron');
   const toast = useToast();
+  const router = useRouter();
   const [group, setGroup] = useState(linked);
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [saved, setSaved] = useState(stored);
@@ -63,6 +65,9 @@ export function UsdtGroupView({
   const changed = JSON.stringify(options) !== JSON.stringify(saved);
   const set = (patch: Partial<GroupReportSettings>) => setOptions((current) => ({ ...current, ...patch }));
   const included = addresses.filter((entry) => !options.excluded.includes(entry.id)).length;
+
+  // Linked to another group in the WhatsApp tab meanwhile: the one named here is the one written to.
+  useEffect(() => setGroup(linked), [linked?.id, linked?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setNext(nextReport(new Date(), saved.time)), [saved.time]);
 
@@ -110,6 +115,7 @@ export function UsdtGroupView({
       setGroup(id ? { id, name } : null);
       setGroups(null);
       toast.success(t('whatsapp.groupSaved'));
+      router.refresh();
     });
 
   const save = () =>
@@ -130,6 +136,12 @@ export function UsdtGroupView({
 
   return (
     <div className="space-y-4">
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold text-content">{t('nav.usdtGroup')}</h2>
+        <p className="text-sm text-content-secondary">
+          في نهاية كل يوم يرسل البوت إلى المجموعة إجمالي ما وصل على كل عنوان باسمه، ثم الإجمالي العام.
+        </p>
+      </div>
       <Card className="overflow-visible">
         <CardHeader title="المجموعة" description="المجموعة التي يصلها الإجمالي. يجب أن يكون رقم البوت عضواً فيها." />
         <CardBody>
