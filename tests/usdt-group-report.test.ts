@@ -68,8 +68,17 @@ const addresses = [
   { label: 'مكتب البلد', network: 'TRON', count: 0, coins: [] },
 ];
 
+/** The words alone, without the marks that only set their direction. */
+const words = (text: string) => text.replace(/[\u2066\u2069\u200e]/g, '');
+
+test('a long figure stays one left-to-right piece, its digits parted', () => {
+  const text = reportText(period, [{ ...addresses[0]!, coins: [{ coin: 'USDT', amount: 147_666_898_900n }] }], DEFAULT_GROUP_REPORT);
+  assert.match(text, /\n\u20661,476\.\u200e668989 USDT\u2069\n/);
+  assert.match(text, /\*الإجمالي: \u20661,476\.\u200e668989 USDT\u2069\*/);
+});
+
 test('each address by its name, then the total', () => {
-  const text = reportText(period, addresses, DEFAULT_GROUP_REPORT);
+  const text = words(reportText(period, addresses, DEFAULT_GROUP_REPORT));
   assert.match(text, /السبت 19\/12\/2026/);
   assert.match(text, /\*أبو حسن\* \(TRC20\)\n1,500 USDT\nعدد الاستلامات: 2/);
   assert.match(text, /\*باينانس\* \(Binance\)\n250 USDT \+ 0\.5 BNB/);
@@ -78,12 +87,12 @@ test('each address by its name, then the total', () => {
 });
 
 test('what is switched off is left out, and what is not counted is said', () => {
-  const text = reportText(
+  const text = words(reportText(
     period,
     addresses,
     { showCount: false, showNetwork: false, showEmpty: false },
     { pending: 1, internal: [{ coin: 'USDT', amount: 100n * E8 }] },
-  );
+  ));
   assert.doesNotMatch(text, /عدد الاستلامات|TRC20|مكتب البلد/);
   assert.match(text, /لم تُحسب 1 قيد التأكيد/);
   assert.match(text, /بين عناوين المكتب: 100 USDT/);

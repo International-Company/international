@@ -141,8 +141,18 @@ export function sumCoins(lists: { coin: string; amount: bigint }[]): { coin: str
 
 const SHORT_NETWORK: Record<string, string> = { TRON: 'TRC20', ETHEREUM: 'ERC20', BSC: 'BEP20', BINANCE: 'Binance' };
 
+/**
+ * Amounts as one left-to-right piece within the Arabic. WhatsApp takes a long
+ * figure's digits for a phone number and shows them as a link, which threw the
+ * thousands to the other side: 1,476.668989 read as 476.668989,1. The mark after
+ * the point parts the digits, so they look less like a number to ring.
+ */
 const coinWords = (coins: { coin: string; amount: bigint }[]) =>
-  coins.length > 0 ? coins.map((entry) => `${coinFigure(entry.amount)} ${entry.coin}`).join(' + ') : '0 USDT';
+  `\u2066${
+    coins.length > 0
+      ? coins.map((entry) => `${coinFigure(entry.amount).replace('.', '.\u200e')} ${entry.coin}`).join(' + ')
+      : '0 USDT'
+  }\u2069`;
 
 /** The message: each address by its name, then all of them together. */
 export function reportText(
