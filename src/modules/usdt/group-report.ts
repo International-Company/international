@@ -154,12 +154,22 @@ const coinWords = (coins: { coin: string; amount: bigint }[]) =>
       : '0 USDT'
   }\u2069`;
 
-/** The message: each address by its name, then all of them together. */
+/** A signed USDT figure, kept in one piece like the rest. */
+const signedWords = (amount: bigint) =>
+  amount < 0n ? `\u2066-${coinFigure(-amount).replace('.', '.\u200e')} USDT\u2069` : coinWords([{ coin: 'USDT', amount }]);
+
+/** What the tellers sold by «بيع (تسجيل)» in the period: the coins and how many sales. */
+export interface SoldTotal {
+  count: number;
+  usdt: bigint;
+}
+
+/** The message: each address by its name, then all of them together, then what was sold and what is left. */
 export function reportText(
   period: ReportPeriod,
   addresses: AddressTotal[],
   options: Pick<GroupReportSettings, 'showCount' | 'showNetwork' | 'showEmpty'>,
-  beside: { pending: number; internal: { coin: string; amount: bigint }[] } = { pending: 0, internal: [] },
+  sold: SoldTotal = { count: 0, usdt: 0n },
 ): string {
   const [year, month, day] = period.day.split('-');
   const shown = addresses.filter((entry) => options.showEmpty || entry.count > 0);
@@ -185,7 +195,18 @@ export function reportText(
   if (count === 0 && shown.length === 0) lines.push('', 'لا استلامات مسجّلة.');
 
   lines.push('', '━━━━━━━━━━', `*الإجمالي: ${coinWords(sumCoins(addresses.flatMap((entry) => entry.coins)))}*${count > 0 ? times(count) : ''}`);
-  if (beside.pending > 0) lines.push('', `لم تُحسب ${beside.pending} قيد التأكيد على الشبكة.`);
-  if (beside.internal.length > 0) lines.push('', `لم تُحسب تحويلات بين عناوين المكتب: ${coinWords(beside.internal)}`);
+  // Sold coins come out of what came in: USDT only, the other coins stay as they were.
+  if (sold.count > 0) {
+    const received = sumCoins(addresses.flatMap((entry) => entry.coins));
+    const usdtIn = received.find((entry) => entry.coin === 'USDT')?.amount ?? 0n;
+    const others = received.filter((entry) => entry.coin !== 'USDT');
+    const left = usdtIn - sold.usdt;
+    lines.push(
+      '',
+      `*المبيعات: ${coinWords([{ coin: 'USDT', amount: sold.usdt }])}*${options.showCount ? `\nعدد عمليات البيع: ${sold.count}` : ''}`,
+      '',
+      `*المتبقي: ${signedWords(left)}${others.length > 0 ? ` + ${coinWords(others)}` : ''}*`,
+    );
+  }
   return lines.join('\n');
 }

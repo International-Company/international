@@ -86,16 +86,17 @@ test('each address by its name, then the total', () => {
   assert.match(text, /\*الإجمالي: 1,750 USDT \+ 0\.5 BNB\*\nعدد الاستلامات: 4/);
 });
 
-test('what is switched off is left out, and what is not counted is said', () => {
-  const text = words(reportText(
-    period,
-    addresses,
-    { showCount: false, showNetwork: false, showEmpty: false },
-    { pending: 1, internal: [{ coin: 'USDT', amount: 100n * E8 }] },
-  ));
-  assert.doesNotMatch(text, /عدد الاستلامات|TRC20|مكتب البلد/);
-  assert.match(text, /لم تُحسب 1 قيد التأكيد/);
-  assert.match(text, /بين عناوين المكتب: 100 USDT/);
+test('what is switched off is left out', () => {
+  const text = words(reportText(period, addresses, { showCount: false, showNetwork: false, showEmpty: false }));
+  assert.doesNotMatch(text, /عدد الاستلامات|TRC20|مكتب البلد|المبيعات|المتبقي/);
+});
+
+test('what was sold comes out of the total, and what is left is said', () => {
+  const text = words(reportText(period, addresses, DEFAULT_GROUP_REPORT, { count: 3, usdt: 1000_5n * E8 / 10n }));
+  assert.match(text, /\*المبيعات: 1,000\.5 USDT\*\nعدد عمليات البيع: 3/);
+  assert.match(text, /\*المتبقي: 749\.5 USDT \+ 0\.5 BNB\*/);
+  const over = words(reportText(period, addresses, DEFAULT_GROUP_REPORT, { count: 1, usdt: 2000n * E8 }));
+  assert.match(over, /\*المتبقي: -250 USDT \+ 0\.5 BNB\*/);
 });
 
 test('it is off until switched on, and unreadable settings are the defaults', () => {

@@ -105,6 +105,13 @@ export async function buildReport(
     return { walletId: row.walletId, coin: row.tokenSymbol, amount };
   }).filter((part) => part.amount > 0n);
 
+  // Sold by «بيع (تسجيل)»: sent by the teller from wherever, so from the total and not from an address.
+  const sales = await prisma.transaction.findMany({
+    where: { type: 'USDT_SALE', createdAt: { gte: period.from, lt: period.to }, status: { not: 'REVERSED' } },
+    select: { toAmount: true },
+  });
+  const sold = { count: sales.length, usdt: sales.reduce((sum, sale) => sum + sale.toAmount, 0n) };
+
   const text = reportText(
     period,
     wallets.map((wallet) => {
@@ -112,6 +119,7 @@ export async function buildReport(
       return { label: wallet.labelAr || wallet.label, network: wallet.network, count: mine.length, coins: sumCoins(mine) };
     }),
     options,
+    sold,
   );
   return { text };
 }
