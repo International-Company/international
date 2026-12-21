@@ -34,6 +34,28 @@ export function isOwnDecryptFailure(detail: unknown, message?: string): boolean 
   return key?.fromMe === true;
 }
 
+/**
+ * The phone's contacts, which WhatsApp keeps in step with the linked device,
+ * could not be read for want of a key, and are left aside: the office uses no
+ * contacts from the phone, yet the library says so every ten minutes, all day.
+ */
+export function isParkedContactsSync(detail: unknown, message?: string): boolean {
+  return (
+    typeof message === 'string' &&
+    message.startsWith('critical_unblock_low blocked on missing key') &&
+    (detail as { name?: unknown } | null)?.name === 'critical_unblock_low'
+  );
+}
+
+const parked = globalThis as unknown as { __ifmsContactsParked?: boolean };
+
+/** Said once a run, so it still shows that it happens; the repeats are left out. */
+export function noteParkedContactsSync(): void {
+  if (parked.__ifmsContactsParked) return;
+  parked.__ifmsContactsParked = true;
+  log.info('The phone’s contacts sync is parked for a missing key; its repeats are kept out of the log');
+}
+
 const counts = globalThis as unknown as { __ifmsSignalNoise?: { hidden: number } };
 
 /** Counts a line kept out of the log. */

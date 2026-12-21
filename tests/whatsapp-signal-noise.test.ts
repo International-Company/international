@@ -3,7 +3,7 @@ import './support/test-env.ts';
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isOwnDecryptFailure, isSignalNoise } from '../src/modules/whatsapp/signal-noise.ts';
+import { isOwnDecryptFailure, isParkedContactsSync, isSignalNoise } from '../src/modules/whatsapp/signal-noise.ts';
 
 describe('what is kept out of the log', () => {
   it('takes the encryption library’s own lines, including those that print keys', () => {
@@ -29,5 +29,12 @@ describe('what is kept out of the log', () => {
     assert.equal(isOwnDecryptFailure({ key: { fromMe: false } }, message), false);
     assert.equal(isOwnDecryptFailure({ key: { fromMe: true } }, 'something else'), false);
     assert.equal(isOwnDecryptFailure(null, message), false);
+  });
+
+  it('leaves out the parked contacts sync, and only that', () => {
+    const line = 'critical_unblock_low blocked on missing key from v19, parking after 2 attempts';
+    assert.equal(isParkedContactsSync({ name: 'critical_unblock_low', attempt: 2 }, line), true);
+    assert.equal(isParkedContactsSync({ name: 'regular', attempt: 2 }, 'regular blocked on missing key from v11, parking after 2 attempts'), false);
+    assert.equal(isParkedContactsSync({ name: 'critical_unblock_low' }, 'Could not forward a message to the group'), false);
   });
 });

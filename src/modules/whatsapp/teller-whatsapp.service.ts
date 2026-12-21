@@ -35,7 +35,7 @@ import { changeRefusal, changesAllowed } from './message-change';
 import { candidateNumbers } from './inbox-numbers';
 import { afterMessage, snippetAround, waitingSinceOf, type ChatStatus } from './chat-status';
 import { ackOf, HeardAcks, ON_ITS_WAY, TAKEN } from './send-ack';
-import { installSignalFilter, isOwnDecryptFailure, countHidden } from './signal-noise';
+import { installSignalFilter, isOwnDecryptFailure, countHidden, isParkedContactsSync, noteParkedContactsSync } from './signal-noise';
 
 /**
  * Each teller's own WhatsApp number, linked by the teller from the inbox.
@@ -125,6 +125,10 @@ const quiet = {
   debug() {},
   info() {},
   warn(obj: unknown, msg?: string) {
+    if (isParkedContactsSync(obj, msg)) {
+      noteParkedContactsSync();
+      return;
+    }
     log.warn(msg ?? 'baileys', { detail: obj });
   },
   error(obj: unknown, msg?: string) {
@@ -333,6 +337,31 @@ async function mergeTwins(ownerId: string): Promise<void> {
   }
 }
 
+/** Why a download failed, down to the network's own word, which «fetch failed» hides. */
+function failureOf(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const cause = (error as { cause?: { code?: unknown; message?: unknown } }).cause;
+  const status = (error as { output?: { statusCode?: unknown } }).output?.statusCode;
+  return [
+    error.message,
+    status ? `status ${String(status)}` : '',
+    cause?.code ? String(cause.code) : '',
+    typeof cause?.message === 'string' ? cause.message : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 240);
+}
+
+/** The server a file's address points to, and nothing of the rest. */
+function hostOf(url: string | null | undefined): string | null {
+  try {
+    return url ? new URL(url).host : null;
+  } catch {
+    return 'unreadable';
+  }
+}
+
 /** A file in a message the teller's number received, kept for the conversation; null for none. */
 async function keepIncomingMedia(
   message: Parameters<typeof downloadMediaMessage>[0],
@@ -354,7 +383,7 @@ async function keepIncomingMedia(
    * that will not come is named in the log, so its cause can be found.
    */
   let data: Buffer | null = null;
-  let reason = '';
+  const reasons: string[] = [];
   for (const wait of [0, 1_000, 3_000]) {
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     data = (await downloadMediaMessage(
@@ -363,16 +392,23 @@ async function keepIncomingMedia(
       {},
       { logger: quiet as never, reuploadRequest: sock.updateMediaMessage },
     ).catch((error: unknown) => {
-      reason = error instanceof Error ? error.message : 'unknown';
+      reasons.push(failureOf(error));
       return null;
     })) as Buffer | null;
     if (data && data.length > 0) break;
   }
   if (!data || data.length === 0) {
+    // What the file was and where it was looked for, without the address itself, which carries its keys.
     log.warn('A file in a teller message could not be fetched', {
-      kind: content.imageMessage ? 'image' : content.videoMessage ? 'video' : content.audioMessage ? 'audio' : 'document',
+      kind: content.imageMessage ? 'image' : content.videoMessage ? 'video' : content.audioMessage ? 'audio' : content.stickerMessage ? 'sticker' : 'document',
       group: Boolean(message.key?.remoteJid?.endsWith('@g.us')),
-      reason: reason.slice(0, 160),
+      fromMe: Boolean(message.key?.fromMe),
+      mimeType: file.mimetype ?? null,
+      size: Number(file.fileLength ?? 0),
+      host: hostOf(file.url),
+      hasDirectPath: Boolean(file.directPath),
+      hasKey: Boolean(file.mediaKey?.length),
+      reasons: [...new Set(reasons)],
     });
     return null;
   }

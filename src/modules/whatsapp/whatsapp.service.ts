@@ -20,7 +20,7 @@ import { prisma } from '@/core/db/prisma';
 import { errors } from '@/core/errors/app-error';
 import { createLogger } from '@/core/logger/logger';
 import { recordIssue } from './bot-issues';
-import { countHidden, installSignalFilter, isOwnDecryptFailure } from './signal-noise';
+import { countHidden, installSignalFilter, isOwnDecryptFailure, isParkedContactsSync, noteParkedContactsSync } from './signal-noise';
 import {
   ACCOUNTS,
   chooseAccount,
@@ -271,6 +271,10 @@ const quiet = {
   debug() {},
   info() {},
   warn(obj: unknown, msg?: string) {
+    if (isParkedContactsSync(obj, msg)) {
+      noteParkedContactsSync();
+      return;
+    }
     log.warn(msg ?? 'baileys', { detail: obj });
   },
   error(obj: unknown, msg?: string) {
