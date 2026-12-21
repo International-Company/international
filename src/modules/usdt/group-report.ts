@@ -228,3 +228,74 @@ export function reportText(
   }
   return lines.join('\n');
 }
+
+/** A figure as typed, 1,250.5, in the eighths money is kept in; null if it is not one. */
+function readFigure(figure: string): bigint | null {
+  const match = /^(-?)(\d[\d,]*)(?:\.(\d+))?$/.exec(figure);
+  if (!match) return null;
+  const whole = BigInt(match[2]!.replace(/,/g, ''));
+  const fraction = BigInt((match[3] ?? '').padEnd(8, '0').slice(0, 8));
+  const amount = whole * 100_000_000n + fraction;
+  return match[1] ? -amount : amount;
+}
+
+/** A line that is amounts and nothing else, 250 USDT + 0.5 BNB, read as coins; null if it is not. */
+function readAmounts(line: string): { coin: string; amount: bigint }[] | null {
+  const parts = line.split(' + ');
+  const coins: { coin: string; amount: bigint }[] = [];
+  for (const part of parts) {
+    const match = /^(\S+) ?([A-Z]{2,6})$/.exec(part.trim());
+    const amount = match ? readFigure(match[1]!) : null;
+    if (!match || amount === null) return null;
+    coins.push({ coin: match[2]!, amount });
+  }
+  return coins.length > 0 ? coins : null;
+}
+
+/**
+ * The message as the manager edits it, its sums made again from what they
+ * changed: the total and its count from the addresses above the line, and what
+ * is left from that total and the sales. Everything else stays as they wrote it.
+ * A message without the line is not the report's shape, and is left alone.
+ */
+export function retotal(text: string): string {
+  const lines = text.split('\n');
+  const plain = lines.map((line) => plainText(line).trim());
+  const rule = plain.findIndex((line) => line.startsWith('━'));
+  if (rule < 0) return text;
+
+  const received: { coin: string; amount: bigint }[] = [];
+  let count = 0;
+  let counted = false;
+  for (const line of plain.slice(0, rule)) {
+    const coins = readAmounts(line);
+    if (coins) received.push(...coins);
+    const times = /^عدد الاستلامات:\s*(\d+)$/.exec(line);
+    if (times) {
+      count += Number(times[1]);
+      counted = true;
+    }
+  }
+  const total = sumCoins(received);
+
+  for (let index = rule + 1; index < lines.length; index += 1) {
+    const line = plain[index]!;
+    if (/^\*?الإجمالي:/.test(line)) {
+      lines[index] = `*الإجمالي: ${coinWords(total)}*`;
+      if (counted && /^عدد الاستلامات:/.test(plain[index + 1] ?? '')) lines[index + 1] = `عدد الاستلامات: ${count}`;
+    }
+  }
+  const saleLine = plain.slice(rule + 1).find((line) => /^\*?المبيعات:/.test(line));
+  const sold = saleLine ? readAmounts(saleLine.replace(/^\*?المبيعات:\s*/, '').replace(/\*$/, '').trim()) : null;
+  if (sold) {
+    const usdtIn = total.find((entry) => entry.coin === 'USDT')?.amount ?? 0n;
+    const usdtOut = sold.filter((entry) => entry.coin === 'USDT').reduce((sum, entry) => sum + entry.amount, 0n);
+    const others = total.filter((entry) => entry.coin !== 'USDT');
+    for (let index = rule + 1; index < lines.length; index += 1) {
+      if (/^\*?المتبقي:/.test(plain[index]!)) {
+        lines[index] = `*المتبقي: ${signedWords(usdtIn - usdtOut)}${others.length > 0 ? ` + ${coinWords(others)}` : ''}*`;
+      }
+    }
+  }
+  return lines.join('\n');
+}

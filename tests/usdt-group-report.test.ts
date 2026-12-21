@@ -12,6 +12,7 @@ import {
   keepAmountsWhole,
   plainText,
   reportText,
+  retotal,
 } from '../src/modules/usdt/group-report.ts';
 
 const E8 = 100_000_000n;
@@ -109,6 +110,19 @@ test('a message edited by hand keeps its amounts whole and its dates as typed', 
   );
   const built = reportText(period, addresses, DEFAULT_GROUP_REPORT);
   assert.equal(keepAmountsWhole(plainText(built)), built.trim());
+});
+
+test('an edited address changes the total, its count and what is left', () => {
+  const built = reportText(period, addresses, DEFAULT_GROUP_REPORT, { count: 2, usdt: 100n * E8 });
+  assert.equal(retotal(built), built);
+  const edited = built.replace('1,500 USDT', '1,600.25 USDT').replace('عدد الاستلامات: 2\n\n*باينانس', 'عدد الاستلامات: 3\n\n*باينانس');
+  const text = words(retotal(edited));
+  assert.match(text, /\*الإجمالي: 1,850\.25 USDT \+ 0\.5 BNB\*\nعدد الاستلامات: 5/);
+  assert.match(text, /\*المبيعات: 100 USDT\*/);
+  assert.match(text, /\*المتبقي: 1,750\.25 USDT \+ 0\.5 BNB\*/);
+  const resold = words(retotal(built.replace('المبيعات: \u2066100 USDT', 'المبيعات: \u20662,000 USDT')));
+  assert.match(resold, /\*المتبقي: -250 USDT \+ 0\.5 BNB\*/);
+  assert.equal(retotal('رسالة بلا خط'), 'رسالة بلا خط');
 });
 
 test('it is off until switched on, and unreadable settings are the defaults', () => {

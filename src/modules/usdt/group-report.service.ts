@@ -10,6 +10,7 @@ import {
   openPeriod,
   parseGroupReport,
   reportText,
+  retotal,
   sumCoins,
   type GroupReportSettings,
   type ReportPeriod,
@@ -183,7 +184,7 @@ export async function sendReportNow(which: 'LAST' | 'NOW', edited?: string): Pro
   if (!group) throw errors.precondition('Choose a group first', 'errors.whatsappNoGroup');
   const options = parseGroupReport(await settings.get(GROUP_REPORT_SETTING));
   const period = periodFor(which, options.time);
-  const text = edited?.trim() ? keepAmountsWhole(edited) : (await buildReport(period, options)).text;
+  const text = edited?.trim() ? keepAmountsWhole(retotal(edited)) : (await buildReport(period, options)).text;
   await (await whatsapp()).sendText(group.id, text);
 
   const state = await readState();

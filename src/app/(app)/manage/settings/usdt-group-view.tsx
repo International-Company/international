@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Pencil, RotateCcw, Send } from 'lucide-react';
 import { formatDateTime } from '@/i18n/format';
@@ -8,7 +8,7 @@ import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { networkLabel } from '@/lib/network-label';
-import { nextReport, type GroupReportSettings } from '@/modules/usdt/group-report';
+import { nextReport, retotal, type GroupReportSettings } from '@/modules/usdt/group-report';
 import { Select, Switch, Textarea } from '@/ui/form';
 import { ConfirmDialog, useToast } from '@/ui/overlay';
 import { Alert, Button, Card, CardBody, CardHeader } from '@/ui/primitives';
@@ -59,6 +59,14 @@ export function UsdtGroupView({
   const [preview, setPreview] = useState<string | null>(null);
   /** The message as the manager is changing it; null while it is the bot's own. */
   const [draft, setDraft] = useState<string | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** Where the manager was typing: the sums made again below must not move them. */
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caret.current === null || !box.current) return;
+    box.current.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  }, [draft]);
   const [sentAt, setSentAt] = useState(lastSent);
   const [confirming, setConfirming] = useState(false);
   /** Told by the browser's clock, so only once the page is open in it. */
@@ -306,11 +314,15 @@ export function UsdtGroupView({
                   rows={Math.min(24, Math.max(8, draft.split('\n').length + 1))}
                   maxLength={6000}
                   value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
+                  ref={box}
+                  onChange={(event) => {
+                    caret.current = event.target.selectionStart;
+                    setDraft(retotal(event.target.value));
+                  }}
                   className="rounded-2xl bg-success-subtle text-sm leading-6"
                 />
                 <p className="text-xs text-content-secondary">
-                  يُرسل كما كتبته، بشكل رسالة البوت المعتاد. ضع الكلام بين نجمتين *هكذا* ليظهر عريضاً.
+                  يُرسل كما كتبته، بشكل رسالة البوت المعتاد. الإجمالي والمتبقي يُحسبان من جديد مع كل تعديل. ضع الكلام بين نجمتين *هكذا* ليظهر عريضاً.
                 </p>
               </div>
             )}
