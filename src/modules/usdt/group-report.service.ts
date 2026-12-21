@@ -22,8 +22,6 @@ const SYSTEM = { id: 'system', name: 'System' };
 
 /** Left for the last transfers of the day to be read off their networks. */
 const GRACE_MS = 5 * 60_000;
-/** How long an address that cannot be read holds the report back, before it goes saying so. */
-const PATIENCE_MS = 60 * 60_000;
 /** A group that refuses is not written to all night. */
 const MOST_TRIES = 5;
 
@@ -55,51 +53,67 @@ async function reportGroup(): Promise<{ id: string; name: string } | null> {
   return parseRoutes(await settings.getString('whatsapp.groupRoutes')).USDT_DAILY ?? null;
 }
 
-/** What each address received in the period, and the message that says it. */
+/**
+ * What the tellers recorded in the period from each address, and the message that says it.
+ *
+ * Counted by when the deal was recorded, not when the coins arrived, so a
+ * transfer that came just before the day ended and was recorded just after is
+ * in the next day's report rather than in neither. A deal taken back is not
+ * counted; money that arrived and was not recorded is not either.
+ */
 export async function buildReport(
   period: ReportPeriod,
   options: GroupReportSettings,
-): Promise<{ text: string; stale: string[] }> {
+): Promise<{ text: string }> {
   const wallets = (await reportAddresses()).filter((wallet) => !options.excluded.includes(wallet.id));
-  const within = { gte: period.from, lt: period.to };
-  const [rows, ours] = await Promise.all([
-    prisma.chainTransaction.findMany({
-      where: {
-        walletId: { in: wallets.map((wallet) => wallet.id) },
-        direction: 'IN',
-        status: { in: ['CONFIRMED', 'PENDING'] },
-        // When the network settled it; when it was first seen, where the network does not say.
-        OR: [{ blockTimestamp: within }, { blockTimestamp: null, firstSeenAt: within }],
-      },
-      select: { walletId: true, amount: true, tokenSymbol: true, status: true, fromAddress: true },
-    }),
-    prisma.wallet.findMany({ select: { address: true } }),
-  ]);
+  const deals = await prisma.transaction.findMany({
+    where: { createdAt: { gte: period.from, lt: period.to }, status: { not: 'REVERSED' } },
+    select: { id: true },
+  });
+  const recorded = new Set(deals.map((deal) => deal.id));
+  const ids = [...recorded];
+  const rows =
+    ids.length === 0
+      ? []
+      : await prisma.chainTransaction.findMany({
+          where: {
+            walletId: { in: wallets.map((wallet) => wallet.id) },
+            direction: 'IN',
+            OR: [
+              { linkedTransactionId: { in: ids } },
+              { mergedTransactionId: { in: ids } },
+              { splitTransactionId: { in: ids } },
+            ],
+          },
+          select: {
+            walletId: true,
+            amount: true,
+            tokenSymbol: true,
+            splitSettled: true,
+            linkedTransactionId: true,
+            mergedTransactionId: true,
+            splitTransactionId: true,
+          },
+        });
 
-  // Moved from one of the office's addresses to another: nobody paid it.
-  const own = new Set(ours.map((wallet) => wallet.address.trim().toLowerCase()));
-  const internal = rows.filter((row) => own.has(row.fromAddress.trim().toLowerCase()));
-  const received = rows.filter((row) => !internal.includes(row));
-  const settled = received.filter((row) => row.status === 'CONFIRMED');
-  const coinsOf = (list: typeof rows) => sumCoins(list.map((row) => ({ coin: row.tokenSymbol, amount: row.amount })));
-
-  const stale = wallets
-    .filter((wallet) => !wallet.lastSyncedAt || wallet.lastSyncStatus === 'ERROR' || (!period.open && wallet.lastSyncedAt < period.to))
-    .map((wallet) => wallet.labelAr || wallet.label);
+  // A transfer paid for in parts: the first part by the deal that took it, the rest by the one that closed it.
+  const parts = rows.map((row) => {
+    const of = (id: string | null) => Boolean(id && recorded.has(id));
+    let amount = 0n;
+    if (of(row.linkedTransactionId) || of(row.mergedTransactionId)) amount += row.amount - row.splitSettled;
+    if (of(row.splitTransactionId)) amount += row.splitSettled;
+    return { walletId: row.walletId, coin: row.tokenSymbol, amount };
+  }).filter((part) => part.amount > 0n);
 
   const text = reportText(
     period,
     wallets.map((wallet) => {
-      const mine = settled.filter((row) => row.walletId === wallet.id);
-      return { label: wallet.labelAr || wallet.label, network: wallet.network, count: mine.length, coins: coinsOf(mine) };
+      const mine = parts.filter((part) => part.walletId === wallet.id);
+      return { label: wallet.labelAr || wallet.label, network: wallet.network, count: mine.length, coins: sumCoins(mine) };
     }),
     options,
-    { pending: received.length - settled.length, internal: coinsOf(internal) },
   );
-  return {
-    text: stale.length > 0 ? `${text}\n\n⚠️ قد يكون المبلغ ناقصاً، تعذّرت قراءة: ${stale.join('، ')}` : text,
-    stale,
-  };
+  return { text };
 }
 
 /** What the settings page shows. */
@@ -185,8 +199,7 @@ export async function sendDueReport(now = new Date(), messenger?: Messenger): Pr
   const through = messenger ?? (await whatsapp());
   if (!through.isLinked()) return false;
 
-  const { text, stale } = await buildReport(period, options);
-  if (stale.length > 0 && since < PATIENCE_MS) return false;
+  const { text } = await buildReport(period, options);
   try {
     await through.sendText(group.id, text);
   } catch (error) {

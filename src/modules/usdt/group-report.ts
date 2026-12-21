@@ -167,7 +167,7 @@ export function reportText(
   const times = (many: number) => (options.showCount ? `\nعدد الاستلامات: ${many}` : '');
 
   const lines = [
-    `📥 *${period.open ? 'استلامات USDT حتى الآن' : 'إجمالي استلامات USDT'}*`,
+    `📥 *${period.open ? 'استلامات USDT المسجّلة حتى الآن' : 'إجمالي استلامات USDT المسجّلة'}*`,
     `${WEEKDAY.format(new Date(`${period.day}T00:00:00Z`))} ${day}/${month}/${year}`,
   ];
   // A day that does not run from midnight to midnight says what it covers.
@@ -182,7 +182,7 @@ export function reportText(
       `${coinWords(entry.coins)}${entry.count > 0 ? times(entry.count) : ''}`,
     );
   }
-  if (count === 0 && shown.length === 0) lines.push('', 'لا استلامات.');
+  if (count === 0 && shown.length === 0) lines.push('', 'لا استلامات مسجّلة.');
 
   lines.push('', '━━━━━━━━━━', `*الإجمالي: ${coinWords(sumCoins(addresses.flatMap((entry) => entry.coins)))}*${count > 0 ? times(count) : ''}`);
   if (beside.pending > 0) lines.push('', `لم تُحسب ${beside.pending} قيد التأكيد على الشبكة.`);

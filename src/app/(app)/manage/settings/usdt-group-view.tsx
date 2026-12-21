@@ -139,7 +139,7 @@ export function UsdtGroupView({
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-content">{t('nav.usdtGroup')}</h2>
         <p className="text-sm text-content-secondary">
-          في نهاية كل يوم يرسل البوت إلى المجموعة إجمالي ما وصل على كل عنوان باسمه، ثم الإجمالي العام.
+          في نهاية كل يوم يرسل البوت إلى المجموعة إجمالي ما سجّله التلرات على كل عنوان باسمه، ثم الإجمالي العام. ما وصل ولم يُسجّل لا يدخل فيه.
         </p>
       </div>
       <Card className="overflow-visible">
@@ -267,7 +267,7 @@ export function UsdtGroupView({
 
       {canManage && (
         <Card>
-          <CardHeader title="معاينة الرسالة" description="من الاستلامات الحقيقية. لا يُرسل شيء حتى تضغط «إرسال الآن»." />
+          <CardHeader title="معاينة الرسالة" description="من العمليات المسجّلة فعلاً. لا يُرسل شيء حتى تضغط «إرسال الآن»." />
           <CardBody className="space-y-3">
             <div role="radiogroup" aria-label="اليوم" className="grid max-w-md grid-cols-2 gap-1 rounded-xl bg-surface-sunken p-1">
               {([['NOW', 'اليوم حتى الآن'], ['LAST', 'آخر يوم مكتمل']] as const).map(([value, label]) => (
