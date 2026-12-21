@@ -154,6 +154,24 @@ const coinWords = (coins: { coin: string; amount: bigint }[]) =>
       : '0 USDT'
   }\u2069`;
 
+/** The marks that only set direction: hidden while the message is edited by hand. */
+export const plainText = (text: string) => text.replace(/[\u2066\u2069\u200e]/g, '');
+
+const AMOUNT = String.raw`-?\d[\d,]*(?:\.\d+)? ?[A-Z]{2,6}`;
+const AMOUNTS = new RegExp(`${AMOUNT}(?: \\+ ${AMOUNT})*`, 'g');
+
+/**
+ * A message written by hand, made to read as the bot's own: every amount with
+ * its coin kept in one left-to-right piece, as coinWords keeps them. A date or a
+ * time has no coin after it and is left as typed.
+ */
+export function keepAmountsWhole(text: string): string {
+  return plainText(text)
+    .replace(/\r\n/g, '\n')
+    .trim()
+    .replace(AMOUNTS, (run) => `\u2066${run.replace(/(\d)\.(\d)/g, '$1.\u200e$2')}\u2069`);
+}
+
 /** A signed USDT figure, kept in one piece like the rest. */
 const signedWords = (amount: bigint) =>
   amount < 0n ? `\u2066-${coinFigure(-amount).replace('.', '.\u200e')} USDT\u2069` : coinWords([{ coin: 'USDT', amount }]);

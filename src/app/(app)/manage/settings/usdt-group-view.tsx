@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Send } from 'lucide-react';
+import { Pencil, RotateCcw, Send } from 'lucide-react';
 import { formatDateTime } from '@/i18n/format';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { networkLabel } from '@/lib/network-label';
 import { nextReport, type GroupReportSettings } from '@/modules/usdt/group-report';
-import { Select, Switch } from '@/ui/form';
+import { Select, Switch, Textarea } from '@/ui/form';
 import { ConfirmDialog, useToast } from '@/ui/overlay';
 import { Alert, Button, Card, CardBody, CardHeader } from '@/ui/primitives';
 import { GroupPicker } from './group-picker';
@@ -57,6 +57,8 @@ export function UsdtGroupView({
   const [busy, setBusy] = useState<'groups' | 'group' | 'save' | 'send' | null>(null);
   const [which, setWhich] = useState<Which>('NOW');
   const [preview, setPreview] = useState<string | null>(null);
+  /** The message as the manager is changing it; null while it is the bot's own. */
+  const [draft, setDraft] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState(lastSent);
   const [confirming, setConfirming] = useState(false);
   /** Told by the browser's clock, so only once the page is open in it. */
@@ -128,9 +130,14 @@ export function UsdtGroupView({
 
   const send = () =>
     run('send', async () => {
-      const result = await api.post<{ sentAt: string }>('/api/admin/usdt-group', { action: 'send', which });
+      const result = await api.post<{ sentAt: string }>('/api/admin/usdt-group', {
+        action: 'send',
+        which,
+        ...(draft !== null ? { text: draft } : {}),
+      });
       setSentAt(result.sentAt);
       setConfirming(false);
+      setDraft(null);
       toast.success('أُرسل إلى المجموعة');
     });
 
@@ -276,19 +283,56 @@ export function UsdtGroupView({
                   type="button"
                   role="radio"
                   aria-checked={which === value}
-                  onClick={() => setWhich(value)}
+                  onClick={() => {
+                    setWhich(value);
+                    // Another day's figures: what was written for the last one does not carry over.
+                    setDraft(null);
+                  }}
                   className={`min-h-10 rounded-lg px-2 text-sm font-medium transition-colors ${which === value ? 'bg-surface text-content shadow-[var(--shadow-sm)]' : 'text-content-secondary hover:text-content'}`}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <p dir="rtl" className="max-w-md whitespace-pre-wrap break-words rounded-2xl bg-success-subtle px-4 py-3 text-sm leading-6 text-content">
-              {preview === null ? '…' : bold(preview)}
-            </p>
-            <Button variant="secondary" icon={<Send />} disabled={!group || changed || preview === null} onClick={() => setConfirming(true)}>
-              إرسال الآن
-            </Button>
+            {draft === null ? (
+              <p dir="rtl" className="max-w-md whitespace-pre-wrap break-words rounded-2xl bg-success-subtle px-4 py-3 text-sm leading-6 text-content">
+                {preview === null ? '…' : bold(preview)}
+              </p>
+            ) : (
+              <div className="max-w-md space-y-1.5">
+                <Textarea
+                  dir="rtl"
+                  aria-label="نص الرسالة"
+                  rows={Math.min(24, Math.max(8, draft.split('\n').length + 1))}
+                  maxLength={6000}
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  className="rounded-2xl bg-success-subtle text-sm leading-6"
+                />
+                <p className="text-xs text-content-secondary">
+                  يُرسل كما كتبته، بشكل رسالة البوت المعتاد. ضع الكلام بين نجمتين *هكذا* ليظهر عريضاً.
+                </p>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                icon={<Send />}
+                disabled={!group || changed || preview === null || (draft !== null && draft.trim() === '')}
+                onClick={() => setConfirming(true)}
+              >
+                إرسال الآن
+              </Button>
+              {draft === null ? (
+                <Button variant="ghost" icon={<Pencil />} disabled={preview === null} onClick={() => preview !== null && setDraft(preview)}>
+                  تعديل الرسالة
+                </Button>
+              ) : (
+                <Button variant="ghost" icon={<RotateCcw />} onClick={() => setDraft(null)}>
+                  إلغاء التعديل
+                </Button>
+              )}
+            </div>
             {(!group || changed) && (
               <p className="text-xs text-content-secondary">{group ? 'احفظ التغييرات أولاً ثم أرسل.' : 'اختر المجموعة أولاً.'}</p>
             )}

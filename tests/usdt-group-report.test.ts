@@ -9,6 +9,8 @@ import {
   officeMoment,
   openPeriod,
   parseGroupReport,
+  keepAmountsWhole,
+  plainText,
   reportText,
 } from '../src/modules/usdt/group-report.ts';
 
@@ -97,6 +99,16 @@ test('what was sold comes out of the total, and what is left is said', () => {
   assert.match(text, /\*المتبقي: 749\.5 USDT \+ 0\.5 BNB\*/);
   const over = words(reportText(period, addresses, DEFAULT_GROUP_REPORT, { count: 1, usdt: 2000n * E8 }));
   assert.match(over, /\*المتبقي: -250 USDT \+ 0\.5 BNB\*/);
+});
+
+test('a message edited by hand keeps its amounts whole and its dates as typed', () => {
+  const typed = '*الإجمالي: 1,400.5 USDT + 0.5 BNB*\r\nالاثنين 21/12/2026 حتى 13:49\n*المتبقي: -20 USDT*  ';
+  assert.equal(
+    keepAmountsWhole(typed),
+    '*الإجمالي: \u20661,400.\u200e5 USDT + 0.\u200e5 BNB\u2069*\nالاثنين 21/12/2026 حتى 13:49\n*المتبقي: \u2066-20 USDT\u2069*',
+  );
+  const built = reportText(period, addresses, DEFAULT_GROUP_REPORT);
+  assert.equal(keepAmountsWhole(plainText(built)), built.trim());
 });
 
 test('it is off until switched on, and unreadable settings are the defaults', () => {

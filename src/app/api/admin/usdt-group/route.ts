@@ -13,7 +13,7 @@ const optionsSchema = z.object({
 const which = z.enum(['LAST', 'NOW']);
 const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('preview'), which, options: optionsSchema }),
-  z.object({ action: z.literal('send'), which }),
+  z.object({ action: z.literal('send'), which, text: z.string().max(6000).optional() }),
 ]);
 
 export const PUT = route<z.infer<typeof optionsSchema>>({
@@ -29,5 +29,5 @@ export const POST = route<z.infer<typeof postSchema>>({
   handler: async ({ body }) =>
     body.action === 'preview'
       ? { text: (await buildReport(periodFor(body.which, body.options.time), body.options)).text }
-      : { sentAt: await sendReportNow(body.which) },
+      : { sentAt: await sendReportNow(body.which, body.text) },
 });

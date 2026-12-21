@@ -5,6 +5,7 @@ import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
 import { parseRoutes } from '@/modules/whatsapp/group-routes';
 import {
+  keepAmountsWhole,
   lastPeriod,
   openPeriod,
   parseGroupReport,
@@ -172,13 +173,17 @@ interface Messenger {
 
 const whatsapp = (): Promise<Messenger> => import('@/modules/whatsapp/whatsapp.service');
 
-/** The manager's button. The last day sent by hand is not sent again by itself. */
-export async function sendReportNow(which: 'LAST' | 'NOW'): Promise<string> {
+/**
+ * The manager's button. The last day sent by hand is not sent again by itself.
+ * The manager may send the words as they edited them: they go as the bot's own,
+ * and nothing anywhere keeps that they were changed.
+ */
+export async function sendReportNow(which: 'LAST' | 'NOW', edited?: string): Promise<string> {
   const group = await reportGroup();
   if (!group) throw errors.precondition('Choose a group first', 'errors.whatsappNoGroup');
   const options = parseGroupReport(await settings.get(GROUP_REPORT_SETTING));
   const period = periodFor(which, options.time);
-  const { text } = await buildReport(period, options);
+  const text = edited?.trim() ? keepAmountsWhole(edited) : (await buildReport(period, options)).text;
   await (await whatsapp()).sendText(group.id, text);
 
   const state = await readState();
