@@ -18,6 +18,8 @@ export interface GroupReportSettings {
   showNetwork: boolean;
   /** An address nothing reached that day is still named, at zero. */
   showEmpty: boolean;
+  /** The manager may change the message's words before sending it by hand. */
+  allowEdit: boolean;
 }
 
 export const DEFAULT_GROUP_REPORT: GroupReportSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_GROUP_REPORT: GroupReportSettings = {
   showCount: true,
   showNetwork: true,
   showEmpty: true,
+  allowEdit: true,
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -34,7 +37,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** The settings as stored; anything missing or unreadable is the default. */
 export function parseGroupReport(raw: unknown): GroupReportSettings {
   const stored = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const flag = (key: 'enabled' | 'showCount' | 'showNetwork' | 'showEmpty') =>
+  const flag = (key: 'enabled' | 'showCount' | 'showNetwork' | 'showEmpty' | 'allowEdit') =>
     typeof stored[key] === 'boolean' ? (stored[key] as boolean) : DEFAULT_GROUP_REPORT[key];
   return {
     enabled: flag('enabled'),
@@ -45,6 +48,7 @@ export function parseGroupReport(raw: unknown): GroupReportSettings {
     showCount: flag('showCount'),
     showNetwork: flag('showNetwork'),
     showEmpty: flag('showEmpty'),
+    allowEdit: flag('allowEdit'),
   };
 }
 

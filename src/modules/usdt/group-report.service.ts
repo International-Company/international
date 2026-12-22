@@ -183,6 +183,9 @@ export async function sendReportNow(which: 'LAST' | 'NOW', edited?: string): Pro
   const group = await reportGroup();
   if (!group) throw errors.precondition('Choose a group first', 'errors.whatsappNoGroup');
   const options = parseGroupReport(await settings.get(GROUP_REPORT_SETTING));
+  if (edited?.trim() && !options.allowEdit) {
+    throw errors.precondition('Editing the message is switched off', 'errors.forbidden');
+  }
   const period = periodFor(which, options.time);
   const text = edited?.trim() ? keepAmountsWhole(retotal(edited)) : (await buildReport(period, options)).text;
   await (await whatsapp()).sendText(group.id, text);

@@ -9,6 +9,7 @@ const optionsSchema = z.object({
   showCount: z.boolean(),
   showNetwork: z.boolean(),
   showEmpty: z.boolean(),
+  allowEdit: z.boolean().default(true),
 });
 const which = z.enum(['LAST', 'NOW']);
 const postSchema = z.discriminatedUnion('action', [

@@ -133,6 +133,7 @@ export function UsdtGroupView({
       const kept = await api.put<GroupReportSettings>('/api/admin/usdt-group', options);
       setSaved(kept);
       setOptions(kept);
+      if (!kept.allowEdit) setDraft(null);
       toast.success('حُفظت الإعدادات');
     });
 
@@ -269,6 +270,7 @@ export function UsdtGroupView({
           <Switch checked={options.showCount} disabled={!canManage} onCheckedChange={(showCount) => set({ showCount })} label="عدد الاستلامات" description="تحت مبلغ كل عنوان وتحت الإجمالي." />
           <Switch checked={options.showNetwork} disabled={!canManage} onCheckedChange={(showNetwork) => set({ showNetwork })} label="اسم الشبكة" description="بجانب اسم العنوان، مثل TRC20." />
           <Switch checked={options.showEmpty} disabled={!canManage} onCheckedChange={(showEmpty) => set({ showEmpty })} label="العناوين التي لم يصلها شيء" description="تظهر بمبلغ صفر." />
+          <Switch checked={options.allowEdit} disabled={!canManage} onCheckedChange={(allowEdit) => set({ allowEdit })} label="تعديل الرسالة قبل الإرسال" description="يظهر زر «تعديل الرسالة» تحت المعاينة عند الإرسال اليدوي." />
         </CardBody>
       </Card>
 
@@ -335,7 +337,7 @@ export function UsdtGroupView({
               >
                 إرسال الآن
               </Button>
-              {draft === null ? (
+              {!saved.allowEdit ? null : draft === null ? (
                 <Button variant="ghost" icon={<Pencil />} disabled={preview === null} onClick={() => preview !== null && setDraft(preview)}>
                   تعديل الرسالة
                 </Button>
