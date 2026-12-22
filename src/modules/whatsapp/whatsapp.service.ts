@@ -33,6 +33,7 @@ import {
 } from './accounts';
 import { clearSession, databaseAuthState, hasSession } from './auth-state';
 import { quotedStanzaId, quotedWords } from './wa-quote';
+import { hdOriginalId } from './wa-hd';
 import { withReaction } from './reactions';
 import { inGroupLogged } from './bot-activity';
 
@@ -533,7 +534,8 @@ async function open(account: Account): Promise<void> {
           const author = message.key.participant ?? null;
           tellGroup({
             chat: message.key.remoteJid,
-            waId: message.key.id,
+            // A photo's HD copy is the photo itself: told under the first's id, so once.
+            waId: hdOriginalId(message.message) ?? hdOriginalId(seen) ?? message.key.id,
             fromMe: Boolean(message.key.fromMe),
             author,
             name: message.pushName ?? null,
