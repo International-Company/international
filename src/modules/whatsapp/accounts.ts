@@ -72,3 +72,16 @@ export function firstSighting(seen: string[], key: string, keep = 500): boolean 
   if (seen.length > keep) seen.splice(0, seen.length - keep);
   return true;
 }
+
+/** WhatsApp refusing the number itself (403): a restricted or banned account, not a dropped line. */
+export const REFUSED_CODE = 403;
+
+/**
+ * How long to wait before asking again after the number was refused this many
+ * times in a row: 5 minutes, then 15, then every 30. Asking every few seconds,
+ * from each account on the phone, is what makes a restriction worse.
+ */
+export function refusedWait(tries: number): number {
+  const minutes = [5, 15, 30][Math.min(Math.max(tries, 1), 3) - 1]!;
+  return minutes * 60_000;
+}

@@ -4141,6 +4141,7 @@ const en = {
       qrExpired: 'The code expired before it was scanned — press “Link a WhatsApp number” again.',
       loggedOut: 'It was unlinked from the phone. Link it again to keep sending.',
       failed: 'Could not reach WhatsApp — try again shortly.',
+      refused: 'WhatsApp refused this number (403) — the account is likely restricted. Open WhatsApp on the phone; do not unlink.',
     },
   },
 

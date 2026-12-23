@@ -21,7 +21,7 @@ import { createLogger } from '@/core/logger/logger';
 import * as settings from '@/modules/settings/settings.service';
 import { toVoiceNote } from './voice-note';
 import { reactionsOf, withReaction } from './reactions';
-import { isPrivateChat, OFFICE_OWNER, TELLER_SESSION_PREFIX, tellerSessionPrefix } from './accounts';
+import { isPrivateChat, OFFICE_OWNER, REFUSED_CODE, refusedWait, TELLER_SESSION_PREFIX, tellerSessionPrefix } from './accounts';
 import { clearSession, databaseAuthState, hasSession } from './auth-state';
 import { mediaMark } from './bot-store';
 import { keepImage, keepMedia, MAX_KEPT_MEDIA, readyImage, type MediaKind } from './chat-images';
@@ -68,6 +68,8 @@ interface Holder {
   downSince?: number | null;
   /** The last reason a line was closed for, as written to the log. */
   toldClose?: { code: string; at: number };
+  /** Refused by WhatsApp (403) this many times in a row; nothing once it opens. */
+  refused?: number;
   /** Linking by number rather than QR: the number, then the code WhatsApp gives for it. */
   pairPhone: string | null;
   pairingCode: string | null;
@@ -758,6 +760,7 @@ async function open(userId: string): Promise<void> {
       holder.pairingCode = null;
       holder.error = null;
       holder.downSince = null;
+      holder.refused = 0;
       holder.me = digitsOf(sock.user?.id ? `${sock.user.id.split(':')[0]}@s.whatsapp.net` : null);
       log.info('A teller linked a number');
     }
@@ -794,6 +797,15 @@ async function open(userId: string): Promise<void> {
         return;
       }
       const replaced = code === DisconnectReason.connectionReplaced;
+      // Refused by WhatsApp itself: asked again less and less often, and the manager told why, once.
+      const refused = code === REFUSED_CODE;
+      holder.refused = refused ? (holder.refused ?? 0) + 1 : 0;
+      if (refused && holder.refused === 1) {
+        log.warn('WhatsApp refused the number; asking again less often', { number: userId === OFFICE_OWNER ? 'company' : 'teller' });
+        void import('./whatsapp.service').then(({ tellNumberRefused }) =>
+          tellNumberRefused(`teller:${userId}`, userId === OFFICE_OWNER ? 'رقم الشركة' : 'رقم التلر', '/manage/inbox'),
+        );
+      }
       void tellTellerDown(userId, false);
       void hasSession(prisma, prefix).then((linked) => {
         if (generation !== holder.generation) return;
@@ -804,12 +816,13 @@ async function open(userId: string): Promise<void> {
           return;
         }
         holder.status = 'CONNECTING';
+        if (refused) holder.error = 'refused';
         holder.retry = setTimeout(
           () => {
             holder.retry = null;
             void open(userId).catch((error) => fail(userId, error));
           },
-          replaced ? REPLACED_WAIT_MS : 5_000,
+          refused ? refusedWait(holder.refused ?? 1) : replaced ? REPLACED_WAIT_MS : 5_000,
         );
       }).catch((error) => {
         // The database not answering as the line dropped: tried again as any failure is.

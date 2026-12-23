@@ -28,6 +28,8 @@ import {
   GROUP_ACCOUNTS,
   groupEntry,
   isPrivateChat,
+  REFUSED_CODE,
+  refusedWait,
   SESSION_PREFIX,
   type Account,
 } from './accounts';
@@ -94,6 +96,8 @@ interface Session {
   downSince?: number | null;
   /** The last drop told in the log, so a number failing every few seconds is told once a minute. */
   toldClose?: { code: string; at: number };
+  /** Refused by WhatsApp (403) this many times in a row; nothing once it opens. */
+  refused?: number;
   /** Bumped whenever a socket is replaced, so a stale one's events are ignored. */
   generation: number;
   /** The groups this number is in, as last read, and when. */
@@ -687,6 +691,7 @@ async function open(account: Account): Promise<void> {
       holder.qr = null;
       holder.error = null;
       holder.downSince = null;
+      holder.refused = 0;
       // Back: the deals recorded while it was down go to their groups now, marked late.
       if (account !== 'private') {
         void import('./announce').then((module) => module.catchUpAfterReconnect()).catch(() => undefined);
@@ -744,6 +749,18 @@ async function open(account: Account): Promise<void> {
        */
       const replaced = code === DisconnectReason.connectionReplaced;
       if (replaced) log.warn('Another copy of the server took this number; waiting', { account });
+      // Refused by WhatsApp itself: asked again less and less often, and the manager told why, once.
+      const refused = code === REFUSED_CODE;
+      if (refused) {
+        holder.refused = (holder.refused ?? 0) + 1;
+        if (holder.refused === 1) {
+          log.warn('WhatsApp refused the number; asking again less often', { account });
+          recordIssue('whatsapp', 'WhatsApp refused the number (403)', { account });
+          tellNumberRefused(`bot:${account}`, `رقم البوت (${ACCOUNT_WORD[account] ?? account})`, '/manage/settings');
+        }
+      } else {
+        holder.refused = 0;
+      }
       // Still down after a while: told, once — a dropped line that comes back is not.
       watchDown(`bot:${account}`, () => shared.sessions[account].status === 'CONNECTED', `رقم البوت (${ACCOUNT_WORD[account] ?? account})`, '/manage/settings');
 
@@ -757,7 +774,8 @@ async function open(account: Account): Promise<void> {
           return;
         }
         holder.status = 'CONNECTING';
-        const wait = replaced ? REPLACED_WAIT_MS : 5_000;
+        if (refused) holder.error = 'refused';
+        const wait = refused ? refusedWait(holder.refused ?? 1) : replaced ? REPLACED_WAIT_MS : 5_000;
         holder.retryAt = Date.now() + wait;
         holder.retry = setTimeout(() => {
           holder.retry = null;
@@ -784,6 +802,20 @@ export function tellNumberDown(key: string, who: string, unlinked: boolean, link
         bodyAr: unlinked
           ? `${who} انفصل عن واتساب ولن يعمل حتى يُربط من جديد. افتح الرابط وامسح الرمز.`
           : `${who} منقطع عن واتساب منذ أكثر من 10 دقائق ولم يعد الاتصال.`,
+        link,
+      }),
+    )
+    .catch(() => undefined);
+}
+
+/** A number WhatsApp itself refused: no point linking it again; the phone says why. */
+export function tellNumberRefused(key: string, who: string, link: string): void {
+  void import('@/modules/bank/alerts.service')
+    .then(({ alertManager }) =>
+      alertManager({
+        key: `wa-refused:${key}:${new Date().toISOString().slice(0, 10)}`,
+        titleAr: 'واتساب رفض الرقم (403)',
+        bodyAr: `واتساب رفض ${who} ولا يقبل اتصاله، وغالباً قُيِّد الحساب أو حُظر. افتح واتساب على الهاتف واتبع ما يعرضه، ولا تفصل الربط. النظام يحاول من جديد بعد 5 دقائق ثم كل 15 ثم كل 30 دقيقة.`,
         link,
       }),
     )
