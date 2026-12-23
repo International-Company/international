@@ -3552,10 +3552,28 @@ function CompanyNumber({ canLink }: { canLink: boolean }) {
     );
   }
 
+  // Not coming back — WhatsApp refusing the number, say — so it can be unlinked from here and another linked.
   if (link.status === 'CONNECTING') {
     return (
-      <div className="shrink-0 border-b border-border-subtle p-4 text-center">
-        <p className="py-6 text-sm text-content-secondary">{t('inbox.mineConnecting')}</p>
+      <div className="shrink-0 space-y-3 border-b border-border-subtle p-4 text-center">
+        <p className="pt-3 text-sm text-content-secondary">{t('inbox.mineConnecting')}</p>
+        {link.error === 'refused' && (
+          <p className="rounded-xl bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t('inbox.mineRefused')}</p>
+        )}
+        <Button size="sm" variant="ghost" icon={<Unlink />} onClick={() => setConfirming(true)}>
+          {t('inbox.mineUnlink')}
+        </Button>
+        <ConfirmDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => void act('unlink')}
+          title={t('inbox.mineUnlink')}
+          message={t('inbox.mineUnlinkHint')}
+          confirmLabel={t('inbox.mineUnlink')}
+          cancelLabel={t('common.cancel')}
+          tone="danger"
+          loading={busy}
+        />
       </div>
     );
   }

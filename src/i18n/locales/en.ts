@@ -1630,6 +1630,7 @@ const en = {
     mineScan: 'Open WhatsApp on your phone → Linked devices → Link a device, then scan the code.',
     mineQrAlt: 'WhatsApp link code',
     mineConnecting: 'Connecting…',
+    mineRefused: 'WhatsApp refused this number (403) — it is likely banned or restricted. If the ban is not lifted, unlink it here and link another number.',
     mineLinked: 'Company number:',
     mineUnlink: 'Unlink the company number',
     mineUnlinkHint: "The system is removed from the company phone's linked devices, and its messages stop arriving here for everyone until it is linked again. Saved conversations stay.",
