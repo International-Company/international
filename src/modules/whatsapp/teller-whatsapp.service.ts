@@ -885,6 +885,12 @@ export function companyNumberDown(minutes = 10): number | null {
   return down >= minutes ? down : null;
 }
 
+/** The company number unlinked from the phone: it needs linking again, not waiting for. */
+export function companyNumberUnlinked(): boolean {
+  const holder = holders.get(OFFICE_OWNER);
+  return holder?.status === 'OFF' && holder.error === 'loggedOut';
+}
+
 function fail(userId: string, error: unknown) {
   const holder = holderOf(userId);
   holder.downSince ??= Date.now();

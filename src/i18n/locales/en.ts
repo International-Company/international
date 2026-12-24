@@ -4589,6 +4589,7 @@ const en = {
     correctNoBoard: 'The board has no price for that money — add one first, or correct in the same money',
     correctNothing: 'Nothing changed in the amount or the money',
     whatsappNoGroup: 'Choose the WhatsApp group first',
+    whatsappGroupForbidden: 'The bot’s number is not in this group or may not write in it — add it from the phone (as an admin if only admins may write), then try again.',
     whatsappWelcomeEmpty: 'Write the welcome message first',
     whatsappWelcomeFailed: 'It reached {reached} of {total} groups. Check the number is linked and in those groups.',
     tiktokNameRequired: 'Write the beneficiary name',

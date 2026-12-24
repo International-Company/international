@@ -961,12 +961,15 @@ export function onLateGroupText(listener: (late: LateGroupText) => Promise<void>
  * linked number down longer than this many minutes is named by role. Unlinked
  * on purpose, or never linked, is not down.
  */
-export function downNumbers(minutes = 10): { account: Account; minutes: number }[] {
+/** Numbers down this long; one unlinked from the phone is said as needing linking again, not as a line down. */
+export function downNumbers(minutes = 10): { account: Account; minutes: number; state: 'down' | 'unlinked' }[] {
   return ACCOUNTS.flatMap((account) => {
-    const since = shared.sessions[account].downSince;
+    const holder = shared.sessions[account];
+    const since = holder.downSince;
     if (!since) return [];
     const down = Math.floor((Date.now() - since) / 60_000);
-    return down >= minutes ? [{ account, minutes: down }] : [];
+    const state = holder.status === 'OFF' && holder.error === 'loggedOut' ? ('unlinked' as const) : ('down' as const);
+    return down >= minutes ? [{ account, minutes: down, state }] : [];
   });
 }
 
