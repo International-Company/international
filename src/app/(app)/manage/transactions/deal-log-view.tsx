@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowDownLeft, ArrowUpRight, Loader2, Paperclip, Pencil, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, FileDown, Loader2, Paperclip, Pencil, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError, queryString } from '@/lib/api-client';
 import { Badge, Button, Card, EmptyState, PageHeader } from '@/ui/primitives';
@@ -90,10 +90,13 @@ const today = (): DayRange => ({ from: keyOf(new Date()), to: keyOf(new Date()) 
 export function DealLogView({
   permissions,
   seesAll,
+  tellers = [],
   initialSearch = '',
 }: {
   permissions: string[];
   seesAll: boolean;
+  /** Whom the manager may narrow the log to. */
+  tellers?: { id: string; fullNameAr: string; fullNameEn: string }[];
   /** A customer's code, from the global search: their deals on every day. */
   initialSearch?: string;
 }) {
@@ -107,6 +110,7 @@ export function DealLogView({
   const [days, setDays] = useState<DayRange>(() => (initialSearch ? ANY_DAY : today()));
   const [status, setStatus] = useState<string | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
+  const [teller, setTeller] = useState<string | null>(null);
   const [typed, setTyped] = useState(initialSearch);
   const [search, setSearch] = useState(initialSearch.trim());
   const [data, setData] = useState<LogResponse | null>(null);
@@ -132,6 +136,7 @@ export function DealLogView({
             tab,
             status: status ?? '',
             currency: currency ?? '',
+            tellerId: seesAll ? (teller ?? '') : '',
             search,
             ...bounds(days),
             page: nextPage,
@@ -149,17 +154,27 @@ export function DealLogView({
         if (ticket === asked.current) setLoading(false);
       }
     },
-    [tab, status, currency, search, days, t, toast],
+    [tab, status, currency, teller, seesAll, search, days, t, toast],
   );
 
   useEffect(() => {
     void load(1);
   }, [load]);
 
-  const filtered = status !== null || currency !== null || search !== '' || days.from !== today().from || days.to !== today().to;
+  // The same filters, as a page the browser prints or keeps as a PDF.
+  const exportPdf = () => {
+    window.open(
+      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(days) })}`,
+      '_blank',
+      'noopener',
+    );
+  };
+
+  const filtered = teller !== null || status !== null || currency !== null || search !== '' || days.from !== today().from || days.to !== today().to;
   const clear = () => {
     setStatus(null);
     setCurrency(null);
+    setTeller(null);
     setTyped('');
     setSearch('');
     setDays(today());
@@ -180,9 +195,16 @@ export function DealLogView({
         title={t('dealLog.title')}
         description={t('dealLog.subtitle')}
         actions={
-          <Button variant="secondary" icon={<RefreshCw />} onClick={() => void load(1)}>
-            {t('common.refresh')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {seesAll && (
+              <Button variant="secondary" icon={<FileDown />} onClick={exportPdf}>
+                {t('dealLog.pdf')}
+              </Button>
+            )}
+            <Button variant="secondary" icon={<RefreshCw />} onClick={() => void load(1)}>
+              {t('common.refresh')}
+            </Button>
+          </div>
         }
       />
 
@@ -232,6 +254,15 @@ export function DealLogView({
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <DateRangePicker value={days} onChange={setDays} className="h-10" />
+          {seesAll && tellers.length > 0 && (
+            <PillSelect
+              value={teller}
+              onChange={setTeller}
+              label={t('dealLog.teller')}
+              placeholder={t('dealLog.allTellers')}
+              options={tellers.map((person) => ({ value: person.id, label: ln(person, 'fullName') }))}
+            />
+          )}
           <PillSelect
             value={status}
             onChange={setStatus}

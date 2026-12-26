@@ -9,6 +9,7 @@ const querySchema = z.object({
   search: z.string().max(100).optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  tellerId: z.string().max(60).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -31,6 +32,7 @@ export const GET = route<unknown, z.infer<typeof querySchema>>({
         search: query.search || undefined,
         from: day(query.from),
         to: day(query.to),
+        tellerId: query.tellerId || undefined,
         page: query.page,
         pageSize: query.pageSize,
       },

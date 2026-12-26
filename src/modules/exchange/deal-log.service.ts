@@ -44,6 +44,8 @@ export interface LogFilter {
   search?: string;
   from?: Date;
   to?: Date;
+  /** One person's work only; for those who see everyone's. */
+  tellerId?: string;
   page?: number;
   pageSize?: number;
 }
@@ -87,6 +89,7 @@ const MAX_REACH = 2000;
 function dealWhere(filter: LogFilter, actor: Actor, withTab: boolean): Prisma.TransactionWhereInput {
   const and: Prisma.TransactionWhereInput[] = [{ reversalOfId: null }];
   if (!seesAll(actor)) and.push({ createdById: actor.id });
+  else if (filter.tellerId) and.push({ createdById: filter.tellerId });
   if (withTab && filter.tab && filter.tab !== 'ALL' && filter.tab !== 'TIKTOK') {
     and.push({ type: { in: [...CATEGORIES[filter.tab]] } });
   }
@@ -122,6 +125,7 @@ function dealWhere(filter: LogFilter, actor: Actor, withTab: boolean): Prisma.Tr
 function tiktokWhere(filter: LogFilter, actor: Actor): Prisma.TiktokWithdrawalWhereInput {
   const and: Prisma.TiktokWithdrawalWhereInput[] = [];
   if (!seesAll(actor)) and.push({ createdById: actor.id });
+  else if (filter.tellerId) and.push({ createdById: filter.tellerId });
   if (filter.status === 'REVERSED') and.push({ deletedAt: { not: null } });
   else if (filter.status === 'POSTED') and.push({ deletedAt: null });
   else if (filter.status) and.push({ id: '' }); // No withdrawal waits on a transfer.
@@ -328,4 +332,26 @@ export async function dealLog(filter: LogFilter, actor: Actor) {
     /** The "all" tab reads both sources only this far back. */
     capped: tab === 'ALL' && skip + pageSize > MAX_REACH,
   };
+}
+
+/**
+ * The log as a file: every row the filters leave, up to the same reach the
+ * screen has, newest first, with the screen's own totals and counts, so the
+ * paper and the page never disagree about a figure.
+ */
+export async function dealLogPrint(filter: LogFilter, actor: Actor) {
+  const head = await dealLog({ ...filter, page: 1, pageSize: 1 }, actor);
+  const tab = filter.tab ?? 'ALL';
+  const [deals, tiktoks] = await Promise.all([
+    tab === 'TIKTOK'
+      ? []
+      : prisma.transaction.findMany({ where: dealWhere(filter, actor, true), orderBy: { createdAt: 'desc' }, take: MAX_REACH, select: dealSelect }),
+    tab === 'ALL' || tab === 'TIKTOK'
+      ? prisma.tiktokWithdrawal.findMany({ where: tiktokWhere(filter, actor), orderBy: { createdAt: 'desc' }, take: MAX_REACH, select: tiktokSelect })
+      : [],
+  ]);
+  const rows = [...deals.map(dealRow), ...tiktoks.map(tiktokRow)]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, MAX_REACH);
+  return { rows, totals: head.totals, total: head.total, capped: head.total > rows.length };
 }

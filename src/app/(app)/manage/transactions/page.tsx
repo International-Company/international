@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { prisma } from '@/core/db/prisma';
 import { requirePagePermission } from '@/modules/auth/context';
 import { TransactionsView } from './transactions-view';
 import { DealLogView, ViewSwitch } from './deal-log-view';
@@ -25,7 +26,17 @@ export default async function TransactionsPage({
     <div className="space-y-3">
       <ViewSwitch current={view === 'log' ? 'log' : 'list'} />
       {view === 'log' ? (
-        <DealLogView permissions={permissions} seesAll initialSearch={search ?? ''} />
+        <DealLogView
+          permissions={permissions}
+          seesAll
+          // Whoever has recorded anything: the log can be narrowed to one of them, and printed so.
+          tellers={await prisma.user.findMany({
+            where: { isSystem: false, OR: [{ createdTransactions: { some: {} } }, { tiktokWithdrawals: { some: {} } }] },
+            orderBy: { fullNameAr: 'asc' },
+            select: { id: true, fullNameAr: true, fullNameEn: true },
+          })}
+          initialSearch={search ?? ''}
+        />
       ) : (
         <TransactionsView permissions={permissions} initialSearch={search ?? ''} />
       )}
