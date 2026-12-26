@@ -162,9 +162,10 @@ export function DealLogView({
   }, [load]);
 
   // The same filters, as a page the browser prints or keeps as a PDF.
-  const exportPdf = () => {
+  // With notices: the same file, each movement's receipts after the table.
+  const exportPdf = (notices = false) => {
     window.open(
-      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(days) })}`,
+      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(days), ...(notices ? { notices: '1' } : {}) })}`,
       '_blank',
       'noopener',
     );
@@ -197,9 +198,14 @@ export function DealLogView({
         actions={
           <div className="flex flex-wrap gap-2">
             {seesAll && (
-              <Button variant="secondary" icon={<FileDown />} onClick={exportPdf}>
-                {t('dealLog.pdf')}
-              </Button>
+              <>
+                <Button variant="secondary" icon={<FileDown />} onClick={() => exportPdf()}>
+                  {t('dealLog.pdf')}
+                </Button>
+                <Button variant="secondary" icon={<Paperclip />} onClick={() => exportPdf(true)}>
+                  {t('dealLog.pdfNotices')}
+                </Button>
+              </>
             )}
             <Button variant="secondary" icon={<RefreshCw />} onClick={() => void load(1)}>
               {t('common.refresh')}

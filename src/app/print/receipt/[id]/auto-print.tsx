@@ -10,7 +10,8 @@ import { useEffect } from 'react';
  * metrics, and printing before the logo arrives produces one without it. A
  * short floor and a ceiling keep it from either racing or hanging.
  */
-export function AutoPrint() {
+/** `wait`: the longest it waits for the images, for a page that carries many. */
+export function AutoPrint({ wait = 3000 }: { wait?: number }) {
   useEffect(() => {
     let cancelled = false;
 
@@ -23,7 +24,7 @@ export function AutoPrint() {
           }),
     );
     const ready = Promise.all([document.fonts.ready, ...images]);
-    const ceiling = new Promise((resolve) => setTimeout(resolve, 3000));
+    const ceiling = new Promise((resolve) => setTimeout(resolve, wait));
     const floor = new Promise((resolve) => setTimeout(resolve, 400));
 
     void Promise.all([Promise.race([ready, ceiling]), floor]).then(() => {
@@ -33,7 +34,7 @@ export function AutoPrint() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [wait]);
 
   return null;
 }

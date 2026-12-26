@@ -355,3 +355,108 @@ export async function dealLogPrint(filter: LogFilter, actor: Actor) {
     .slice(0, MAX_REACH);
   return { rows, totals: head.totals, total: head.total, capped: head.total > rows.length };
 }
+
+/**
+ * The notices the log's rows carry, for the file with notices: what came in —
+ * the customer's payment, the notice of a remittance from abroad, a TikTok
+ * withdrawal's photos — and what went out, the bank's receipt of the transfer
+ * the office made. Photos of a beneficiary or of an address are not notices and
+ * are left out. Each picture is named by a reference the print's image route
+ * reads back, so the page carries links rather than the bytes.
+ */
+export interface RowNotices {
+  received: string[];
+  delivered: string[];
+}
+
+/** How many rows the file with notices holds: each brings its pictures. */
+export const NOTICES_REACH = 300;
+
+const RECEIVED_PROOFS = ['PAYMENT', 'NOTICE'];
+const DELIVERED_PROOFS = ['TRANSFER'];
+
+export async function noticesOf(rows: LogRow[]): Promise<Map<string, RowNotices>> {
+  const dealIds = rows.filter((row) => row.kind === 'deal').map((row) => row.id);
+  const tiktokIds = rows.filter((row) => row.kind === 'tiktok').map((row) => row.id);
+  const found = new Map<string, RowNotices>();
+  const entry = (key: string) => {
+    const at = found.get(key) ?? { received: [], delivered: [] };
+    found.set(key, at);
+    return at;
+  };
+
+  const [proofs, extras, withdrawals, receipts] = await Promise.all([
+    dealIds.length
+      ? prisma.transactionProof.findMany({
+          where: { transactionId: { in: dealIds }, kind: { in: [...RECEIVED_PROOFS, ...DELIVERED_PROOFS] } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, kind: true, transactionId: true },
+        })
+      : [],
+    tiktokIds.length
+      ? prisma.tiktokPhoto.findMany({
+          where: { withdrawalId: { in: tiktokIds } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, withdrawalId: true },
+        })
+      : [],
+    tiktokIds.length
+      ? prisma.tiktokWithdrawal.findMany({ where: { id: { in: tiktokIds } }, select: { id: true, receiptId: true } })
+      : [],
+    tiktokIds.length
+      ? prisma.transferReceipt.findMany({
+          where: { kind: 'tiktok', refId: { in: tiktokIds } },
+          orderBy: { createdAt: 'asc' },
+          select: { refId: true, imageId: true },
+        })
+      : [],
+  ]);
+
+  for (const proof of proofs) {
+    const at = entry(`deal:${proof.transactionId}`);
+    (DELIVERED_PROOFS.includes(proof.kind) ? at.delivered : at.received).push(`p_${proof.id}`);
+  }
+  for (const id of tiktokIds) entry(`tiktok:${id}`).received.push(`t_${id}`);
+  for (const photo of extras) entry(`tiktok:${photo.withdrawalId}`).received.push(`x_${photo.id}`);
+  for (const row of withdrawals) {
+    if (row.receiptId) entry(`tiktok:${row.id}`).delivered.push(`c_${row.id}_${row.receiptId}`);
+  }
+  for (const receipt of receipts) {
+    const at = entry(`tiktok:${receipt.refId}`);
+    const ref = `c_${receipt.refId}_${receipt.imageId}`;
+    if (!at.delivered.includes(ref)) at.delivered.push(ref);
+  }
+  return found;
+}
+
+/**
+ * One picture of the file with notices, by the reference `noticesOf` gave it.
+ * A bank receipt is a chat image: it is served only when it is the receipt of
+ * the withdrawal the reference names, so no other picture can be read this way.
+ */
+export async function noticeImage(ref: string): Promise<{ data: Uint8Array; mimeType: string } | null> {
+  const [kind, first, second] = ref.split('_');
+  if (!first) return null;
+  if (kind === 'p') {
+    const proof = await prisma.transactionProof.findFirst({
+      where: { id: first, kind: { in: [...RECEIVED_PROOFS, ...DELIVERED_PROOFS] } },
+      select: { data: true, mimeType: true },
+    });
+    return proof;
+  }
+  if (kind === 't') {
+    return prisma.tiktokWithdrawal.findUnique({ where: { id: first }, select: { data: true, mimeType: true } });
+  }
+  if (kind === 'x') {
+    return prisma.tiktokPhoto.findUnique({ where: { id: first }, select: { data: true, mimeType: true } });
+  }
+  if (kind === 'c' && second) {
+    const [withdrawal, listed] = await Promise.all([
+      prisma.tiktokWithdrawal.findUnique({ where: { id: first }, select: { receiptId: true } }),
+      prisma.transferReceipt.findFirst({ where: { kind: 'tiktok', refId: first, imageId: second }, select: { id: true } }),
+    ]);
+    if (withdrawal?.receiptId !== second && !listed) return null;
+    return prisma.chatImage.findUnique({ where: { id: second }, select: { data: true, mimeType: true } });
+  }
+  return null;
+}
