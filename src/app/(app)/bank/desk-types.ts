@@ -45,6 +45,13 @@ export interface Line {
   /** A group's request set down or corrected by hand: its fields, not its words, are what is passed on. */
   edited?: boolean;
   readable?: boolean;
+  /** A merged transfer: who merged it, and the transfers it carries. */
+  merged?: {
+    by: string | null;
+    parts: { kind: 'deal' | 'request'; id: string; label: string; name: string | null; account: string | null; amount: string }[];
+  } | null;
+  /** Taken into a merged transfer: that one's id, which is what is sent. */
+  mergedInto?: string | null;
 }
 
 export interface Desk {

@@ -75,6 +75,9 @@ export async function reopenSent(kind: DeskKind, id: string, actor: Actor & { na
       summaryAr: 'إلغاء تنفيذ طلب تحويل من مجموعة: عاد إلى الانتظار',
       actor,
     });
+    // A merged transfer back to waiting: those it took in wait again behind it.
+    const { reopenMerge } = await import('./bank-merge.service');
+    await reopenMerge(id, actor.name).catch((error) => log.warn('Could not reopen a merged transfer', { error }));
     return { id };
   }
 

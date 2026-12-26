@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { route } from '@/core/http/route';
 import { parseMoney } from '@/core/money/money';
 import { dismiss, editRequest, markRequestSent, requestDetail } from '@/modules/bank/bank-request.service';
+import { assertNotMerged } from '@/modules/bank/bank-merge.service';
 import { watched } from '@/modules/bank/group-feed.service';
 
 const paramsSchema = z.object({ id: z.string().min(1) });
@@ -24,7 +25,10 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
   anyPermission: DESK,
   paramsSchema,
   bodySchema,
-  handler: async ({ params, body, actor }) => markRequestSent(params.id, body.receipt ?? null, actor),
+  handler: async ({ params, body, actor }) => {
+    await assertNotMerged('request', params.id);
+    return markRequestSent(params.id, body.receipt ?? null, actor);
+  },
 });
 
 const editSchema = z.object({

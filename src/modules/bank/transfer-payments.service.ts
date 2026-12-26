@@ -514,6 +514,8 @@ async function reopenIfShort(kind: ReceiptKind, id: string): Promise<void> {
     if (kind === 'request') {
       const done = await prisma.bankRequest.updateMany({ where: { id, status: 'SENT' }, data: { status: 'PENDING', sentAt: null, sentByName: null } });
       if (done.count === 0) return;
+      const { reopenMerge } = await import('./bank-merge.service');
+      await reopenMerge(id, 'إشعار ناقص');
     } else {
       const done = await prisma.tiktokWithdrawal.updateMany({ where: { id, sentAt: { not: null }, deletedAt: null }, data: { sentAt: null, sentByName: null } });
       if (done.count === 0) return;

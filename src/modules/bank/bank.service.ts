@@ -330,8 +330,16 @@ export async function desk(
   }
   const byTime = <T extends { at: Date }>(list: T[]) =>
     list.sort((a, b) => a.at.getTime() - b.at.getTime());
+  /*
+   * Merged transfers: each one taken in waits behind the one that carries it,
+   * off the waiting list — that one is what is sent.
+   */
+  const { mergedParts } = await import('./bank-merge.service');
+  const merges = await mergedParts();
   const lists = {
-    waiting: byTime([...waiting.map(deskLine), ...requests.waiting, ...tiktok.waiting]),
+    waiting: byTime([...waiting.map(deskLine), ...requests.waiting, ...tiktok.waiting]).filter(
+      (line) => !merges.into.has(`${(line as { source?: string }).source === 'group' ? 'request' : (line as { source?: string }).source ?? 'deal'}:${line.id}`),
+    ),
     sent: [...sent.map(deskLine), ...requests.sent, ...tiktok.sent],
     range: inRange
       ? byTime([...inRange.map(deskLine), ...(requests.range ?? []), ...(tiktok.range ?? [])])
@@ -496,6 +504,10 @@ export async function desk(
           kept.find((row) => row.chat === messageRef.chat && row.waId === messageRef.waId)?.id) ??
         null,
       forwardedTo: handedOn(messageRef),
+      /** A merged transfer: what it is made of. */
+      merged: (line as { source?: string }).source === 'group' ? (merges.parts.get(line.id) ?? null) : null,
+      /** Taken into a merged transfer: that one's id. */
+      mergedInto: merges.into.get(`${kindOf((line as { source?: string }).source)}:${line.id}`) ?? null,
     };
   };
 

@@ -23,6 +23,7 @@ import {
   Wallet,
   X,
   UserCheck,
+  Link2,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
@@ -103,6 +104,8 @@ interface Detail {
   proofs?: { id: string; kind: string }[];
   /** The USDT the customer paid with, as the network's API gave it. */
   notices?: UsdtNotice[];
+  /** The deal's type, for whose name the transfer carries. */
+  type?: string;
   /** A request from a group: the message it was read from, and how it was added. */
   source?: 'deal' | 'group' | 'message' | 'tiktok';
   message?: string;
@@ -284,7 +287,7 @@ export function TransferDetail({
 
   // The banks a request added by hand may name.
   useEffect(() => {
-    if ((line?.source !== 'message' && line?.source !== 'group') || channels.length) return;
+    if (line?.source === 'tiktok' || channels.length) return;
     api
       .get<{ channels: string[] }>('/api/bank/groups')
       .then((result) => setChannels(result.channels))
@@ -360,13 +363,21 @@ export function TransferDetail({
     if (!editing) return;
     setBusy(true);
     try {
-      await api.patch(`/api/bank/requests/${line.id}`, {
-        account: editing.account.trim(),
-        name: editing.name.trim() || null,
-        channel: editing.channel || null,
-        amount: editing.amount.trim(),
-        currency: editing.currency,
-      });
+      if (detail?.source === 'deal') {
+        await api.patch(`/api/bank/${line.id}`, {
+          account: editing.account.trim(),
+          name: editing.name.trim() || null,
+          channel: editing.channel || null,
+        });
+      } else {
+        await api.patch(`/api/bank/requests/${line.id}`, {
+          account: editing.account.trim(),
+          name: editing.name.trim() || null,
+          channel: editing.channel || null,
+          amount: editing.amount.trim(),
+          currency: editing.currency,
+        });
+      }
       toast.success(t('bankDesk.edited'));
       setEditing(null);
       onChanged?.();
@@ -418,6 +429,28 @@ export function TransferDetail({
   );
 
   const pending = detail?.status === 'PENDING_TRANSFER';
+  /** Put right from the desk while it waits: a group's request, or a deal's transfer details. */
+  const editable = (detail?.source === 'group' || detail?.source === 'deal') && pending && !line.mergedInto;
+  /** A deal of a registered customer goes in their name, changed on their card, not here. */
+  const nameLocked =
+    detail?.source === 'deal' && detail.type !== 'REMITTANCE_IN' && detail.type !== 'PAYPAL_IN' && Boolean(detail.customerCode);
+  /** A merged transfer's sum is what it carries. */
+  const sumLocked = detail?.source === 'deal' || Boolean(line.merged);
+  const [unmerging, setUnmerging] = useState(false);
+  const [unmergeBusy, setUnmergeBusy] = useState(false);
+  const unmerge = async () => {
+    setUnmergeBusy(true);
+    try {
+      await api.post('/api/bank/merge', { action: 'unmerge', id: line.id });
+      toast.success(t('bankMerge.undone'));
+      setUnmerging(false);
+      onChanged?.();
+    } catch (cause) {
+      failure(cause);
+    } finally {
+      setUnmergeBusy(false);
+    }
+  };
 
   /** The forward taken back: the transfer waits again. */
   const takeBack = async () => {
@@ -771,12 +804,13 @@ export function TransferDetail({
               )}
 
               {/* --- Where it goes: corrected by hand while a request waits --- */}
-              {detail.source === 'group' && editing && (
+              {editable && editing && (
                 <section className="space-y-2.5 rounded-2xl bg-surface p-3 ring-2 ring-primary/40">
                   <h3 className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-primary-text">
                     <Pencil className="size-3" />
                     {t('bankDesk.editTitle')}
                   </h3>
+                  <p className="text-[11px] text-content-tertiary">{t('bankMerge.editHint')}</p>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                         <Field label={t('bank.account')} required>
                           {(props) => (
@@ -793,6 +827,8 @@ export function TransferDetail({
                             <Input
                               {...props}
                               value={editing.name}
+                              disabled={nameLocked}
+                              title={nameLocked ? t('bankMerge.nameLocked') : undefined}
                               onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                             />
                           )}
@@ -818,6 +854,7 @@ export function TransferDetail({
                               dir="ltr"
                               inputMode="decimal"
                               value={editing.amount}
+                              disabled={sumLocked}
                               onChange={(event) => setEditing({ ...editing, amount: event.target.value })}
                             />
                           )}
@@ -826,7 +863,8 @@ export function TransferDetail({
                         {(props) => (
                           <Select
                             {...props}
-                            options={['ILS', 'USD', 'JOD', 'EUR'].map((code) => ({ value: code, label: code }))}
+                            disabled={sumLocked}
+                            options={[...new Set([editing.currency, 'ILS', 'USD', 'JOD', 'EUR'])].map((code) => ({ value: code, label: code }))}
                             value={editing.currency}
                             onChange={(event) => setEditing({ ...editing, currency: event.target.value })}
                           />
@@ -851,14 +889,63 @@ export function TransferDetail({
                   </div>
                 </section>
               )}
-              {detail.source !== 'message' && !(detail.source === 'group' && editing) && (
+              {/* --- A merged transfer: what it carries; or one carried by a merged transfer --- */}
+              {line.merged && (
+                <section className="rounded-2xl bg-surface p-3 ring-1 ring-primary/30">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-primary-text">
+                      <Link2 className="size-3" />
+                      {t('bankMerge.carries', { count: line.merged.parts.length })}
+                    </h3>
+                    {pending && (
+                      <button
+                        type="button"
+                        onClick={() => setUnmerging(true)}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-danger-text hover:bg-danger-subtle"
+                      >
+                        <Undo2 className="size-3" />
+                        {t('bankMerge.unmerge')}
+                      </button>
+                    )}
+                  </div>
+                  <ul className="divide-y divide-border-subtle text-sm">
+                    {line.merged.parts.map((part) => (
+                      <li key={`${part.kind}:${part.id}`} className="flex items-center justify-between gap-3 py-1.5">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-content">{part.name || part.label}</span>
+                          <span className="block truncate text-[11px] text-content-tertiary">
+                            {part.label}
+                            {part.account && (
+                        <>
+                          {' · '}
+                          <span dir="ltr" className="ltr-content">
+                            {part.account}
+                          </span>
+                        </>
+                      )}
+                          </span>
+                        </span>
+                        <Money value={part.amount} currency={line.currency} className="shrink-0 tabular-nums" />
+                      </li>
+                    ))}
+                  </ul>
+                  {line.merged.by && <p className="mt-1.5 text-[11px] text-content-tertiary">{t('bankMerge.by', { name: line.merged.by })}</p>}
+                </section>
+              )}
+              {line.mergedInto && (
+                <p className="flex items-center gap-1.5 rounded-xl bg-primary-subtle/60 px-3 py-2 text-xs font-medium text-primary-text">
+                  <Link2 className="size-3.5 shrink-0" />
+                  {t('bankMerge.inside')}
+                </p>
+              )}
+              {detail.source !== 'message' && !(editable && editing) && (
               <section className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-content-tertiary">
                     {t('bank.detailTo')}
                   </h3>
                   <span className="flex items-center gap-1">
-                    {detail.source === 'group' && pending && (
+                    {editable && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1241,13 +1328,13 @@ export function TransferDetail({
                 {t('bankDesk.forwardTab')}
               </Button>
             )}
-            {pending && (
+            {pending && !line.mergedInto && (
               <Button variant="primary" fullWidth icon={<Check />} onClick={() => onSend(line)}>
                 {t('bank.markSent')}
               </Button>
             )}
             {detail.source === 'group' ? (
-              pending && (
+              pending && !line.merged && !line.mergedInto && (
                 <button
                   type="button"
                   onClick={() => setDismissing('')}
@@ -1272,6 +1359,17 @@ export function TransferDetail({
           </footer>
         )}
       <MessageTrace id={tracing} onClose={() => setTracing(null)} onOpen={setTracing} />
+      <ConfirmDialog
+        open={unmerging}
+        onClose={() => setUnmerging(false)}
+        onConfirm={() => void unmerge()}
+        title={t('bankMerge.unmergeTitle')}
+        message={t('bankMerge.unmergeHint')}
+        confirmLabel={t('bankMerge.unmerge')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        loading={unmergeBusy}
+      />
       <ConfirmDialog
         open={reopening}
         onClose={() => setReopening(false)}

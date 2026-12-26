@@ -1019,6 +1019,8 @@ export async function updateDetails(
     counterpartyName?: string | null;
     counterpartyPhone?: string | null;
     customerId?: string | null;
+    /** A remittance's recipient, as the transfer goes to them. */
+    recipientName?: string | null;
     /** Where a transfer goes: words on the deal, not a ledger account. */
     payoutAccount?: string | null;
     payoutBankChannel?: string | null;
@@ -1066,6 +1068,7 @@ export async function updateDetails(
         ? { counterpartyPhone: patch.counterpartyPhone }
         : {}),
       ...(patch.customerId !== undefined ? { customerId: patch.customerId } : {}),
+      ...(patch.recipientName !== undefined ? { recipientName: patch.recipientName } : {}),
       // Only on a deal that pays by transfer: one paid in notes has nowhere to send.
       ...(patch.payoutAccount !== undefined && original.payoutBankAmount > 0n
         ? { payoutAccount: patch.payoutAccount }
@@ -1089,6 +1092,7 @@ export async function updateDetails(
       counterpartyName: original.counterpartyName,
       counterpartyPhone: original.counterpartyPhone,
       customerId: original.customerId,
+      recipientName: original.recipientName,
       payoutAccount: original.payoutAccount,
       payoutBankChannel: original.payoutBankChannel,
     },
@@ -1097,6 +1101,7 @@ export async function updateDetails(
       counterpartyName: updated.counterpartyName,
       counterpartyPhone: updated.counterpartyPhone,
       customerId: updated.customerId,
+      recipientName: updated.recipientName,
       payoutAccount: updated.payoutAccount,
       payoutBankChannel: updated.payoutBankChannel,
     },
@@ -1109,6 +1114,7 @@ export async function updateDetails(
     'counterpartyName',
     'counterpartyPhone',
     'customerId',
+    'recipientName',
     'payoutAccount',
     'payoutBankChannel',
   ] as const;

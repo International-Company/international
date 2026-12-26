@@ -4,6 +4,7 @@ import { typedSum } from '@/lib/bank-log-search';
 import { messageIdOf, partWaId } from '@/modules/bank/request-parts';
 import { containsInsensitive } from '@/core/db/search';
 import { errors } from '@/core/errors/app-error';
+import * as audit from '@/modules/audit/audit.service';
 import { createLogger } from '@/core/logger/logger';
 import { transferChannels } from '@/modules/exchange/machine.service';
 import { readProofImage } from '@/modules/exchange/proof-image';
@@ -227,11 +228,15 @@ export function requestLine(row: RequestRow, groupName: string | null) {
     // Set down by hand, or corrected: the forward starts from these fields rather than the words.
     edited: !row.auto || row.editedAt !== null,
     // Asked in the group by a number outside the office: whoever wrote it, and their number.
-    origin: {
-      kind: 'external' as 'system' | 'external',
-      name: row.senderName,
-      phone: row.senderPhone,
-    },
+    // Written by the office itself — a merged transfer, no sender — it is the office's, by whoever merged it.
+    origin:
+      !row.auto && !row.senderJid && !row.senderPhone
+        ? { kind: 'system' as 'system' | 'external', name: row.addedByName, phone: null }
+        : {
+            kind: 'external' as 'system' | 'external',
+            name: row.senderName,
+            phone: row.senderPhone,
+          },
     // The message it was asked in — one of several transfers in it, or the only one.
     messageRef: { chat: row.chat, waId: messageIdOf(row.waId) } as { chat: string; waId: string } | null,
   };
@@ -374,6 +379,9 @@ export async function markRequestSent(id: string, receipt: string | null, actor:
     log.warn('Could not answer a transfer request in its group', { error });
   }
   log.info('A transfer request from a group was sent');
+  // A merged transfer: those it took in are sent with it.
+  const { settleMerge } = await import('./bank-merge.service');
+  await settleMerge(id, actor.name).catch((error) => log.warn('Could not settle a merged transfer', { error }));
   return { id };
 }
 
@@ -396,6 +404,13 @@ export async function editRequest(
   if (input.amount <= 0n) {
     throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
   }
+  const { assertNotMerged } = await import('./bank-merge.service');
+  await assertNotMerged('request', id);
+  // A merged transfer's sum is what it carries: its name, number and bank are put right, not its sum.
+  const merged = await prisma.bankMerge.findFirst({ where: { requestId: id, undoneAt: null }, select: { id: true } });
+  if (merged && (input.amount !== row.amount || input.currency !== row.currency)) {
+    throw errors.precondition('A merged transfer’s sum is the sum of what it carries', 'errors.mergedSumFixed');
+  }
   // Changed only while it still waits: one marked sent meanwhile is what was sent.
   const changed = await prisma.bankRequest.updateMany({
     where: { id, status: 'PENDING' },
@@ -411,12 +426,32 @@ export async function editRequest(
   if (changed.count === 0) {
     throw errors.conflict('This request is not waiting on a transfer', 'errors.notPendingTransfer');
   }
+  await audit.record({
+    action: 'UPDATE',
+    module: 'bank',
+    entityType: 'BankRequest',
+    entityId: id,
+    summaryEn: 'Put right a transfer request’s details on the bank desk',
+    summaryAr: 'تعديل بيانات طلب تحويل من قائمة بنك',
+    actor,
+    before: { account: row.account, name: row.name, channel: row.channel, amount: row.amount.toString(), currency: row.currency },
+    after: { account: input.account.trim(), name: input.name?.trim() || null, channel: input.channel?.trim() || null, amount: input.amount.toString(), currency: input.currency },
+  });
+  // WhatsApp told: the copies passed on, and a merged transfer's own message.
+  const { tellRequestEdited } = await import('./bank-edit.service');
+  await tellRequestEdited(id).catch((error) => log.warn('Could not tell WhatsApp of an edited request', { error }));
   return { id };
 }
 
 /** Not the desk's: taken off the list, the group told nothing. */
 export async function dismiss(id: string, actor: Actor, reason?: string | null) {
   requireDesk(actor);
+  // A merged transfer is taken apart, not put aside: its transfers would wait behind nothing.
+  const { assertNotMerged } = await import('./bank-merge.service');
+  if (await prisma.bankMerge.findFirst({ where: { requestId: id, undoneAt: null }, select: { id: true } })) {
+    throw errors.conflict('Take the merge apart instead', 'errors.mergeUseUnmerge');
+  }
+  await assertNotMerged('request', id);
   const row = await prisma.bankRequest.findUnique({ where: { id } });
   if (!row) throw errors.notFound('BankRequest', id);
   if (row.status === 'SENT') {

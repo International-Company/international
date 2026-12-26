@@ -3315,3 +3315,37 @@ model EwalletStatement {
   @@index([drawerId, kind, periodFrom])
   @@map("ewallet_statements")
 }
+
+/// Two or more waiting transfers sent as one. The transfer that carries them is
+/// a request the bot wrote in the bank group; each one merged waits behind it,
+/// off the desk's list, and is marked sent when it is. Taken apart while it
+/// still waits, they wait again on their own. Nothing is deleted either way.
+model BankMerge {
+  id            String            @id @default(cuid())
+  /// The request written for them in the bank group.
+  requestId     String            @unique
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime          @default(now())
+  undoneAt      DateTime?
+  undoneByName  String?
+  members       BankMergeMember[]
+
+  @@index([createdAt])
+  @@map("bank_merges")
+}
+
+/// One transfer in a merge: a deal's or a group request's, and its sum then.
+model BankMergeMember {
+  id      String    @id @default(cuid())
+  mergeId String
+  merge   BankMerge @relation(fields: [mergeId], references: [id], onDelete: Cascade)
+  /// deal | request
+  kind    String
+  refId   String
+  amount  BigInt
+
+  @@index([kind, refId])
+  @@index([mergeId])
+  @@map("bank_merge_members")
+}

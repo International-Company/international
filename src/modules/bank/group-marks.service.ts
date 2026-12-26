@@ -29,6 +29,7 @@ import { judgeReceiptPhoto, readReceiptPhoto } from './receipt-reader';
 import { sentToLinkedAccount } from './account-match';
 import { parseMoney } from '@/core/money/money';
 import { bankGroup, executorGroups, watched } from './group-feed.service';
+import { activeMergeOf, settleMerge } from './bank-merge.service';
 import { markedBy, markOf, wordsOf } from './group-marks';
 
 const log = createLogger('bank:marks');
@@ -410,6 +411,11 @@ async function heldShort(found: Found): Promise<boolean> {
  */
 async function markDone(found: Found, who: string, how: '👍' | '📎', where: string): Promise<void> {
   if (!found.waiting) return;
+  // Merged into another: that one is sent, not this — a mark here changes nothing.
+  if (found.kind !== 'tiktok' && (await activeMergeOf(found.kind, found.id))) {
+    log.info('A mark on a transfer merged into another was left', { kind: found.kind, how });
+    return;
+  }
   let marked = false;
   if (found.kind === 'request') {
     const done = await prisma.bankRequest.updateMany({
@@ -418,6 +424,7 @@ async function markDone(found: Found, who: string, how: '👍' | '📎', where: 
     });
     marked = done.count > 0;
     if (marked && where !== found.ref.chat) await answerSentInGroup('request', found.id);
+    if (marked) await settleMerge(found.id, `${who} (${how} واتساب)`).catch((error) => log.warn('Could not settle a merged transfer', { error }));
   } else if (found.kind === 'tiktok') {
     const done = await prisma.tiktokWithdrawal.updateMany({
       where: { id: found.id, sentAt: null, deletedAt: null },
@@ -700,6 +707,9 @@ async function openTransfers(): Promise<Found[]> {
       take: 300,
     }),
   ]);
+  // Merged into another: a receipt is the merged transfer's, never one it carries.
+  const merged = await prisma.bankMergeMember.findMany({ where: { merge: { undoneAt: null } }, select: { kind: true, refId: true }, take: 2000 });
+  const inMerge = new Set(merged.map((row) => `${row.kind}:${row.refId}`));
   return [
     // Its message, whichever of the transfers written in it this is.
     ...requests.map((row) => ({
@@ -725,7 +735,7 @@ async function openTransfers(): Promise<Found[]> {
       ref: { chat: row.bankChat!, waId: row.bankMessageId! },
       ...(row.sentAt && row.receiptId ? { partly: true } : {}),
     })),
-  ];
+  ].filter((found) => !inMerge.has(`${found.kind}:${found.id}`));
 }
 
 /** The one candidate a receipt reads as: by its account, told apart by the sum when two share it; else, where allowed, by the sum alone. */

@@ -15,11 +15,13 @@ import {
   Square,
   X,
   Wallet,
+  Link2,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { Button, Card, EmptyState, Skeleton } from '@/ui/primitives';
+import { Field, Input } from '@/ui/form';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { Money } from '@/ui/display';
 import { PartsBar, remainingOf } from './parts';
@@ -511,6 +513,56 @@ export function BankTable({
     copy(text, t('bankTable.copiedMany', { count: ticked.length }));
   };
 
+  /*
+   * Merged into one: two or more waiting of one currency, a deal's or a
+   * group's request, none handed to a wallet or merged already. Where it goes
+   * is the first one's, to be put right before it is sent.
+   */
+  const mergeable =
+    ticked.length >= 2 &&
+    ticked.every(
+      (line) =>
+        pendingOf(line) &&
+        (line.source === 'group' || (line.source ?? 'deal') === 'deal') &&
+        !line.wallet &&
+        !line.mergedInto &&
+        !line.merged &&
+        !(line.paid && line.paid !== '0') &&
+        line.currency === ticked[0]!.currency,
+    );
+  const [merging, setMerging] = useState<{ account: string; name: string; channel: string } | null>(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const mergeTotal = ticked.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+  const openMerge = () => {
+    const first = ticked.find((line) => line.account) ?? ticked[0]!;
+    setMerging({ account: first.account ?? '', name: first.name ?? '', channel: first.channel ?? '' });
+  };
+  const mergeTicked = async () => {
+    if (!merging) return;
+    setMergeBusy(true);
+    try {
+      await api.post('/api/bank/merge', {
+        action: 'merge',
+        lines: ticked.map((line) => ({ kind: line.source === 'group' ? 'request' : 'deal', id: line.id })),
+        account: merging.account.trim(),
+        name: merging.name.trim() || null,
+        channel: merging.channel.trim() || null,
+      });
+      toast.success(t('bankMerge.done', { count: ticked.length }));
+      setMerging(null);
+      setChecked(new Set());
+      onChanged();
+      void load();
+    } catch (cause) {
+      toast.error(
+        t('errors.title'),
+        cause instanceof ApiError ? say(t, cause.messageKey, cause.params) || cause.message : t('errors.generic'),
+      );
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+
   /** Sent, all of them: as the desk's button, without a receipt each. */
   const sendTicked = async () => {
     setSending(true);
@@ -765,6 +817,20 @@ export function BankTable({
       >
         <UserCheck className="size-3 shrink-0" />
         {t('bankTable.agent', { name: line.agent.name })}
+      </span>
+    ) : null;
+
+  /** A merged transfer, and how many it carries. */
+  const mergedChip = (line: Line) =>
+    line.merged ? (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-primary-text">
+        <Link2 className="size-3 shrink-0" />
+        {t('bankMerge.chip', { count: line.merged.parts.length })}
+      </span>
+    ) : line.mergedInto ? (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-content-tertiary">
+        <Link2 className="size-3 shrink-0" />
+        {t('bankMerge.insideChip')}
       </span>
     ) : null;
 
@@ -1108,6 +1174,7 @@ export function BankTable({
                               )}
                               {walletChip(line)}
                               {agentChip(line)}
+                              {mergedChip(line)}
                               {line.unsentMessage && stateOf(line) !== 'done' && (
                                 <span className="font-medium text-warning-text" title="سُجّلت في النظام ولم تصل رسالتها لمجموعة التحويلات بعد">
                                   ⏳ لم تصل للمجموعة
@@ -1285,6 +1352,7 @@ export function BankTable({
                               )}
                               {walletChip(line)}
                               {agentChip(line)}
+                              {mergedChip(line)}
                               {line.unsentMessage && stateOf(line) !== 'done' && (
                                 <span className="font-medium text-warning-text">⏳ لم تصل للمجموعة</span>
                               )}
@@ -1314,6 +1382,11 @@ export function BankTable({
           <Button size="sm" variant="secondary" icon={<Copy />} onClick={copyTicked}>
             {t('bankTable.copyTicked')}
           </Button>
+          {mergeable && (
+            <Button size="sm" variant="secondary" icon={<Link2 />} onClick={openMerge}>
+              {t('bankMerge.merge')}
+            </Button>
+          )}
           <Button size="sm" variant="primary" icon={<CheckCircle2 />} onClick={() => setConfirming(true)}>
             {t('bankTable.sendTicked')}
           </Button>
@@ -1382,6 +1455,95 @@ export function BankTable({
               ))}
             </div>
             <p className="text-[11px] text-content-tertiary">{t('bankAsk.sendHint')}</p>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Merged into one: where the one transfer goes, and what it carries. */}
+      <Dialog
+        open={merging !== null}
+        onClose={() => setMerging(null)}
+        size="sm"
+        title={t('bankMerge.title', { count: ticked.length })}
+        description={t('bankMerge.hint')}
+        footer={
+          <div className="flex w-full items-center justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setMerging(null)} disabled={mergeBusy}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Link2 />}
+              loading={mergeBusy}
+              disabled={!merging?.account.trim()}
+              onClick={() => void mergeTicked()}
+            >
+              {t('bankMerge.send')}
+            </Button>
+          </div>
+        }
+      >
+        {merging && (
+          <div className="space-y-3">
+            <ul className="divide-y divide-border-subtle rounded-xl bg-surface-sunken px-3 text-sm ring-1 ring-border-subtle">
+              {ticked.map((line) => (
+                <li key={keyOf(line)} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-content">{line.name || line.account || line.reference}</span>
+                    <span className="block truncate text-[11px] text-content-tertiary">
+                      {line.reference}
+                      {line.account && (
+                        <>
+                          {' · '}
+                          <span dir="ltr" className="ltr-content">
+                            {line.account}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <Money value={line.amount} currency={line.currency} className="shrink-0 tabular-nums" />
+                </li>
+              ))}
+              <li className="flex items-center justify-between gap-3 py-2 font-bold text-content">
+                <span>{t('bankMerge.total')}</span>
+                <Money value={mergeTotal.toString()} currency={ticked[0]?.currency ?? ''} className="tabular-nums" />
+              </li>
+            </ul>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <Field label={t('bank.account')} required>
+                {(props) => (
+                  <Input
+                    {...props}
+                    dir="ltr"
+                    value={merging.account}
+                    onChange={(event) => setMerging({ ...merging, account: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label={t('bank.name')}>
+                {(props) => (
+                  <Input {...props} value={merging.name} onChange={(event) => setMerging({ ...merging, name: event.target.value })} />
+                )}
+              </Field>
+              <Field label={t('bankFeed.channel')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    list="bank-merge-channels"
+                    value={merging.channel}
+                    onChange={(event) => setMerging({ ...merging, channel: event.target.value })}
+                  />
+                )}
+              </Field>
+              <datalist id="bank-merge-channels">
+                {[...new Set(ticked.map((line) => line.channel).filter((entry): entry is string => Boolean(entry)))].map((entry) => (
+                  <option key={entry} value={entry} />
+                ))}
+              </datalist>
+            </div>
+            <p className="text-[11px] text-content-tertiary">{t('bankMerge.sendHint')}</p>
           </div>
         )}
       </Dialog>
