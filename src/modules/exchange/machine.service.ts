@@ -31,14 +31,14 @@ import { readProofImage } from './proof-image';
  */
 
 /** The cash currencies the machine trades. USDT is the counter's business. */
-export const MACHINE_CURRENCIES = ['ILS', 'USD', 'JOD'] as const;
+export const MACHINE_CURRENCIES = ['ILS', 'USD', 'JOD', 'EUR'] as const;
 export type MachineCurrency = (typeof MACHINE_CURRENCIES)[number];
 
 export function isMachineCurrency(value: string): value is MachineCurrency {
   return (MACHINE_CURRENCIES as readonly string[]).includes(value);
 }
 
-/** Every ordered pair the three currencies allow. */
+/** Every ordered pair the currencies allow. The euro's are off until the manager turns them on. */
 export const MACHINE_PAIRS: [MachineCurrency, MachineCurrency][] = MACHINE_CURRENCIES.flatMap(
   (from) =>
     MACHINE_CURRENCIES.filter((to) => to !== from).map(

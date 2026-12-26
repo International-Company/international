@@ -2988,7 +2988,7 @@ const en = {
     deleted: '{reference} deleted',
     deletedBadge: 'Deleted',
     title: 'Exchange Machine',
-    subtitle: 'Fast counter exchange between shekels, dollars and dinars',
+    subtitle: 'Fast counter exchange between shekels, dollars, dinars and euros',
     disabledTitle: 'The machine is switched off',
     disabledBody:
       'A manager can turn it on under Settings → Operations. Exchanges can still be recorded on the transaction form.',
@@ -4660,7 +4660,7 @@ const en = {
     // --- The exchange machine ---
     machineDisabled: 'The exchange machine is switched off',
     machineOverLimit: 'The counter limit is {maximum} {currency}',
-    notAMachineCurrency: 'The machine trades shekels, dollars and dinars only',
+    notAMachineCurrency: 'The machine trades shekels, dollars, dinars and euros only',
     pairNotOffered: 'The {pair} pair is not offered at the counter',
     splitNeedsPayAmount:
       'A split is priced from what the customer hands over — put the amount in the "customer pays" field',

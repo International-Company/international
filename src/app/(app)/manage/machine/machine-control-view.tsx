@@ -392,7 +392,7 @@ export function MachineControlView({
             </Link>
           }
         />
-        <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <CardBody className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {drawers.map((drawer) => {
             const empty = BigInt(drawer.balance) === 0n;
             return (

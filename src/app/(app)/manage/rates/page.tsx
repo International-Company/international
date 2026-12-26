@@ -40,7 +40,7 @@ export default async function RatesPage() {
   // The USDT window prices in whatever currency the teller chooses to pay out,
   // so every cash currency it can settle into needs a rate against USDT too.
   const usdtPairs = addresses.length > 0
-    ? MACHINE_CURRENCIES.map((code) => `USDT/${code}`)
+    ? MACHINE_CURRENCIES.filter((code) => code !== 'EUR').map((code) => `USDT/${code}`)
     : [];
 
   // Each pair once, the way it is published: USD/ILS, never ILS/USD as well.
