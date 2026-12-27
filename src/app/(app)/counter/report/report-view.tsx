@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError, queryString } from '@/lib/api-client';
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, PageHeader } from '@/ui/primitives';
@@ -56,6 +56,29 @@ interface Balance {
   other: string;
   balance: string;
 }
+
+/** A TikTok withdrawal of mine, as the movements log gives it. */
+interface TiktokRow {
+  id: string;
+  fromCurrency: string;
+  fromAmount: string;
+  toCurrency: string;
+  toAmount: string;
+  createdAt: string;
+  name: string | null;
+  account: string | null;
+  tiktok?: { channel: string; rateText: string | null; egpText: string | null; deleted: boolean };
+}
+
+interface TiktokLog {
+  rows: TiktokRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+  totals: { currency: string; received: string; paid: string }[];
+}
+
+const TIKTOK_PAGE = 50;
 
 interface Report {
   summary: Summary | null;
@@ -113,6 +136,37 @@ export function MyReportView({ userId }: { userId: string }) {
     void load();
   }, [load, reloadKey]);
 
+  // My TikTok withdrawals in the period: not deals, so read from the movements log, narrowed to me.
+  const [tiktok, setTiktok] = useState<TiktokLog | null>(null);
+  const [tiktokLoading, setTiktokLoading] = useState(false);
+  const loadTiktok = useCallback(
+    async (page: number) => {
+      setTiktokLoading(true);
+      try {
+        const found = await api.get<TiktokLog>(
+          `/api/manage/transactions/log${queryString({
+            tab: 'TIKTOK',
+            tellerId: userId,
+            from: range.from.toISOString(),
+            to: range.to.toISOString(),
+            page,
+            pageSize: TIKTOK_PAGE,
+          })}`,
+        );
+        setTiktok((before) => (page === 1 || !before ? found : { ...found, rows: [...before.rows, ...found.rows] }));
+      } catch (error) {
+        toast.error(t('errors.title'), error instanceof ApiError ? error.message : t('errors.generic'));
+      } finally {
+        setTiktokLoading(false);
+      }
+    },
+    [range, t, toast, userId],
+  );
+
+  useEffect(() => {
+    void loadTiktok(1);
+  }, [loadTiktok, reloadKey]);
+
   const summary = report?.summary;
 
   return (
@@ -139,11 +193,12 @@ export function MyReportView({ userId }: { userId: string }) {
       </Card>
 
       {/* --- At a glance ----------------------------------------------------- */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label={t('myReport.operations')} value={summary?.total ?? 0} strong />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <Stat label={t('myReport.operations')} value={(summary?.total ?? 0) + (tiktok?.total ?? 0)} strong />
         {CATEGORY_KEYS.map((key) => (
           <Stat key={key} label={t(`activity.category.${key}`)} value={summary?.counts[key] ?? 0} />
         ))}
+        <Stat label={t('myReport.tiktok')} value={tiktok?.total ?? 0} />
       </div>
       {summary && (summary.reversed > 0 || summary.lastAt) && (
         <div className="flex flex-wrap items-center gap-3 text-xs text-content-secondary">
@@ -240,6 +295,90 @@ export function MyReportView({ userId }: { userId: string }) {
 
       {/* Day by day: what each came to, and what was owed when it ended. */}
       <DailyLedger days={30} refreshKey={reloadKey} />
+
+      {/* --- My TikTok withdrawals ------------------------------------------- */}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title={t('myReport.tiktokList')}
+          description={
+            tiktok && tiktok.totals.length > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>{t('myReport.tiktokTotal')}:</span>
+                {tiktok.totals.map((total) => (
+                  <span key={total.currency} className="ltr-content">
+                    {BigInt(total.received) > 0n && <Money value={total.received} currency={total.currency} />}
+                    {BigInt(total.received) > 0n && BigInt(total.paid) > 0n && ' · '}
+                    {BigInt(total.paid) > 0n && (
+                      <>
+                        {t('myReport.tiktokPaid')} <Money value={total.paid} currency={total.currency} />
+                      </>
+                    )}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              t('myReport.tiktokHint')
+            )
+          }
+        />
+        {tiktok && tiktok.rows.length === 0 && !tiktokLoading ? (
+          <EmptyState title={t('myReport.tiktokEmpty')} />
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {tiktok?.rows.map((row) => (
+              <li key={row.id} className={row.tiktok?.deleted ? 'opacity-60' : undefined}>
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <a href={`/api/tiktok/${row.id}/photo`} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a stored photo, opened full size on a tap. */}
+                    <img
+                      src={`/api/tiktok/${row.id}/photo`}
+                      alt=""
+                      loading="lazy"
+                      className="size-11 rounded-lg object-cover ring-1 ring-border-subtle"
+                    />
+                  </a>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-content">{row.name ?? '—'}</span>
+                    <span className="mt-0.5 block truncate text-xs text-content-tertiary">
+                      {[row.tiktok?.channel, row.account, row.tiktok?.rateText].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <span className="shrink-0 space-y-1 text-end">
+                    <Money value={row.fromAmount} currency={row.fromCurrency} className="block text-sm font-bold" />
+                    {(row.toCurrency !== row.fromCurrency || row.toAmount !== row.fromAmount) && (
+                      <span className="block text-xs text-content-tertiary">
+                        → <Money value={row.toAmount} currency={row.toCurrency} />
+                      </span>
+                    )}
+                    <span className="flex items-center justify-end gap-2">
+                      {row.tiktok?.deleted && (
+                        <Badge tone="danger" dot>
+                          {t('dealLog.deleted')}
+                        </Badge>
+                      )}
+                      <span className="text-xs text-content-tertiary">
+                        <DateText value={row.createdAt} withTime />
+                      </span>
+                    </span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tiktokLoading && (
+          <div className="flex justify-center py-4 text-content-tertiary">
+            <Loader2 className="size-5 animate-spin" />
+          </div>
+        )}
+        {!tiktokLoading && tiktok && tiktok.page < tiktok.pageCount && (
+          <div className="border-t border-border-subtle p-3 text-center">
+            <Button variant="secondary" onClick={() => void loadTiktok(tiktok.page + 1)}>
+              {t('dealLog.loadMore')}
+            </Button>
+          </div>
+        )}
+      </Card>
 
       <OperationsList
         range={range}

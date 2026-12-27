@@ -2451,6 +2451,12 @@ const en = {
     now: 'Holds now',
     noBalances: 'You hold no balance yet. One opens when the treasury hands you a float.',
     list: 'My operations',
+    tiktok: 'TikTok',
+    tiktokList: 'TikTok withdrawals',
+    tiktokHint: 'Every TikTok withdrawal you recorded in this period.',
+    tiktokEmpty: 'No TikTok withdrawals in this period.',
+    tiktokTotal: 'Total',
+    tiktokPaid: 'paid',
   },
 
   evaluation: {

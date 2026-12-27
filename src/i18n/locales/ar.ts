@@ -2450,6 +2450,12 @@ const ar: Dictionary = {
     now: 'الرصيد الآن',
     noBalances: 'لا يوجد بين يديك رصيد بعد. يُفتح الرصيد عندما تسلّمك الخزنة مبلغاً.',
     list: 'عملياتي',
+    tiktok: 'تيكتوك',
+    tiktokList: 'سحوبات تيكتوك',
+    tiktokHint: 'كل سحب تيكتوك سجّلته في هذه الفترة.',
+    tiktokEmpty: 'لا سحوبات تيكتوك في هذه الفترة.',
+    tiktokTotal: 'المجموع',
+    tiktokPaid: 'دُفع',
   },
 
   evaluation: {
