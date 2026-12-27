@@ -8,7 +8,7 @@ import { keepMedia } from './chat-images';
 import { candidateNumbers } from './inbox-numbers';
 import { privateNumberAddress, sendPrivateImage, snapshot } from './whatsapp.service';
 import { usdtReceiptImage, whenOf } from './usdt-receipt-image';
-import { ltr } from './customer-transfer';
+import { amountInArabic, ltr } from './customer-transfer';
 
 const log = createLogger('whatsapp:usdt-receipt');
 
@@ -40,7 +40,8 @@ async function networkOf(transactionId: string): Promise<string | null> {
  */
 /**
  * The office's message under the receipt, its marks filled in. The amounts are
- * kept left to right inside the Arabic around them.
+ * kept left to right inside the Arabic around them; `total` comes written for
+ * that already, the shekel named in Arabic.
  */
 export function receiptCaption(
   template: string,
@@ -48,7 +49,7 @@ export function receiptCaption(
 ): string {
   return template
     .replaceAll('{coins}', ltr(values.coins))
-    .replaceAll('{total}', ltr(values.total))
+    .replaceAll('{total}', values.total)
     .replaceAll('{customer}', values.customer ?? '')
     .trim();
 }
@@ -147,7 +148,7 @@ export async function tellUsdtReceipt(
   // The office's words; never read, the usual ones. Empty is the image alone.
   const caption = receiptCaption(template ?? DEFAULT_CAPTION, {
     coins: `${formatFigure(deal.fromAmount)} ${deal.fromCurrency}`,
-    total: `${formatFigure(deal.toAmount)} ${deal.toCurrency}`,
+    total: amountInArabic(formatFigure(deal.toAmount), deal.toCurrency),
     customer: customerName,
   });
 

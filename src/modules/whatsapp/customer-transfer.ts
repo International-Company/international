@@ -8,11 +8,20 @@ import { recordMessage } from './bot-store';
 import { keepMedia } from './chat-images';
 import { candidateNumbers } from './inbox-numbers';
 import { isLinked, sendPrivateImage } from './whatsapp.service';
+import { currencyName, hasArabicName } from './currency-name';
 
 const log = createLogger('whatsapp:customer-transfer');
 
 /** Kept left to right inside Arabic, so «220.5 ILS» is not read as «ILS 220.5». */
 export const ltr = (text: string) => `⁦${text}⁩`;
+
+/**
+ * An amount inside Arabic words: the figure kept left to right, an Arabic name
+ * after it as the sentence runs (٢٬٨٨٠ شيكل), a code kept with its figure.
+ */
+export function amountInArabic(figure: string, currency: string): string {
+  return hasArabicName(currency) ? `${ltr(figure)} ${currencyName(currency)}` : ltr(`${figure} ${currency}`);
+}
 
 /**
  * The private number's conversation with this customer, if there is one: the
@@ -95,7 +104,7 @@ export async function tellCustomerTransfer(transactionId: string, actorName = '�
     (await prisma.transactionProof.count({ where: { transactionId, kind: 'TRANSFER' } })) === 1;
   const words = [
     'تم التحويل بنجاح ✔',
-    whole ? `المبلغ: ${ltr(`${formatFigure(deal.payoutBankAmount)} ${deal.toCurrency}`)}` : null,
+    whole ? `المبلغ: ${amountInArabic(formatFigure(deal.payoutBankAmount), deal.toCurrency)}` : null,
     where ? `إلى: ${where}` : null,
   ]
     .filter(Boolean)

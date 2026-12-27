@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { BRAND } from '@/app/_shell/brand';
+import { currencyName, hasArabicName } from './currency-name';
 
 /**
  * The receipt a customer is sent on WhatsApp when their USDT is taken in: the
@@ -11,7 +12,9 @@ import { BRAND } from '@/app/_shell/brand';
  * Drawn as SVG and rasterised by resvg from the font shipped in the repository,
  * as the teller's report is. A figure never shares a line with Arabic words —
  * the bidi rules would reorder them — so values are written in Latin letters
- * and digits alone (1,000 USDT · 3,650 ILS) in their own column.
+ * and digits alone (1,000 USDT · 3,650 ILS) in their own column. The shekel is
+ * named in Arabic; a right-to-left mark before it keeps the figure first as
+ * the Arabic reads (3,650 شيكل).
  */
 
 export const FONTS = ['Tajawal-Regular.ttf', 'Tajawal-Bold.ttf'].map((file) =>
@@ -81,6 +84,10 @@ export const C = {
   greenSoft: '#d1fae5',
   stripe: '#f8fafc',
 };
+
+/** An amount in the values' column, its currency as the customer reads it. */
+const money = (figure: string, currency: string) =>
+  hasArabicName(currency) ? `\u200f${figure} ${currencyName(currency)}` : `${figure} ${currency}`;
 
 const esc = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -159,19 +166,19 @@ export function usdtReceiptSvg(receipt: UsdtReceipt, logoUri: string | null = lo
   parts.push(
     `<rect x="${PAD}" y="${y - 44}" width="${W - PAD * 2}" height="72" rx="16" fill="${C.greenSoft}"/>`,
     t(RIGHT - 22, y, 'المبلغ المستحق لك', 24, C.green, { bold: true }),
-    t(PAD + 22, y + 2, `${receipt.total} ${receipt.currency}`, 36, C.green, { bold: true, anchor: 'start' }),
+    t(PAD + 22, y + 2, money(receipt.total, receipt.currency), 36, C.green, { bold: true, anchor: 'start' }),
   );
   y += 30;
   let striped = false;
   if (receipt.cash) {
     y += 54;
-    parts.push(row(y, 'نقداً من الصندوق', `${receipt.cash} ${receipt.currency}`, { striped }));
+    parts.push(row(y, 'نقداً من الصندوق', money(receipt.cash, receipt.currency), { striped }));
     striped = !striped;
   }
   if (receipt.bank) {
     y += 54;
     parts.push(
-      row(y, receipt.bank.channel ? `تحويل إلى ${receipt.bank.channel}` : 'تحويل بنكي', `${receipt.bank.amount} ${receipt.currency}`, { striped }),
+      row(y, receipt.bank.channel ? `تحويل إلى ${receipt.bank.channel}` : 'تحويل بنكي', money(receipt.bank.amount, receipt.currency), { striped }),
     );
     striped = !striped;
     if (receipt.bank.account) {

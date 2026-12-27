@@ -4,11 +4,12 @@ import './support/test-env.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { receiptCaption } from '../src/modules/whatsapp/usdt-receipt.ts';
+import { amountInArabic } from '../src/modules/whatsapp/customer-transfer.ts';
 import { usdtReceiptSvg } from '../src/modules/whatsapp/usdt-receipt-image.ts';
 
 /** The USDT receipt in the office's own words, from the settings. */
 
-const values = { coins: '100 USDT', total: '350 ILS', customer: 'أحمد' };
+const values = { coins: '100 USDT', total: amountInArabic('350', 'ILS'), customer: 'أحمد' };
 const receipt = {
   office: 'انترنشونال',
   customer: 'أحمد',
@@ -25,7 +26,7 @@ const receipt = {
 describe('the USDT receipt message', () => {
   it('fills in what arrived, what is owed and the name', () => {
     const text = receiptCaption('وصلنا {coins} يا {customer}\nلك {total}', values);
-    assert.equal(text, 'وصلنا ⁦100 USDT⁩ يا أحمد\nلك ⁦350 ILS⁩');
+    assert.equal(text, 'وصلنا ⁦100 USDT⁩ يا أحمد\nلك ⁦350⁩ شيكل');
   });
 
   it('is nothing when the office left it empty', () => {
