@@ -31,7 +31,6 @@ import { priceRemittance, type FeeKind } from '@/modules/exchange/remittance-pri
 import { RemittancePrices, type PriceRow } from './remittance-prices';
 import { UnpricedRemittances } from './remittance-unpriced';
 import { OwnCurrencyPanel, PaymentSummary, SecondCurrencyPanel, type PaymentLine } from './second-currency-panel';
-import { boardPrice, convertPaid, exchangeProfit, pairFor, type PairRate } from '@/modules/exchange/second-currency';
 
 /**
  * The remittance tool.
@@ -146,7 +145,8 @@ export function RemittanceView({
   const [secondOn, setSecondOn] = useState(false);
   const [secondCurrency, setSecondCurrency] = useState('');
   const [secondAmount, setSecondAmount] = useState('');
-  const [secondPrice, setSecondPrice] = useState('');
+  /** What was taken in the remittance's own money beside the other; typed, as taken. */
+  const [ownAmount, setOwnAmount] = useState('');
   /** The other money transferred into an office account rather than handed over. */
   const [secondByTransfer, setSecondByTransfer] = useState(false);
   const [secondChannel, setSecondChannel] = useState(config.transferChannels[0] ?? '');
@@ -200,28 +200,21 @@ export function RemittanceView({
 
   const outgoing = direction === 'OUT';
 
-  // Part in other money: what it comes to, and what is left to pay in the remittance's own.
-  const boardRates: PairRate[] = config.rates.map((rate) => ({
-    baseCode: rate.baseCode,
-    quoteCode: rate.quoteCode,
-    buyRate: BigInt(rate.buyRate),
-    sellRate: BigInt(rate.sellRate),
-    midRate: BigInt(rate.midRate),
-  }));
+  /*
+   * Two currencies: what was taken in each, as taken — no price is typed. The
+   * other money stands for the rest of the sum, and the server records it so.
+   */
   const usingSecond = outgoing && secondOn && Boolean(secondCurrency) && secondCurrency !== currency;
-  const secondPair = usingSecond ? pairFor(secondCurrency, currency, boardRates) : null;
   const secondAmountValue = scaleAmount(secondAmount);
-  const secondPriceValue = scaleAmount(secondPrice);
-  const secondValue =
-    secondPair && secondAmountValue > 0n && secondPriceValue > 0n
-      ? convertPaid(secondAmountValue, secondCurrency, secondPair, secondPriceValue, decimals)
-      : 0n;
-  const secondTooMuch = usingSecond && secondValue > 0n && grossValue > 0n && secondValue > grossValue;
-  const secondRest = usingSecond && secondValue > 0n && grossValue > 0n ? grossValue - secondValue : null;
-  const secondBad = outgoing && secondOn && (!usingSecond || secondValue <= 0n || secondTooMuch);
+  const ownValue = scaleAmount(ownAmount);
+  /** The part of the sum the other money stands for. */
+  const secondValue = usingSecond && grossValue > 0n && ownValue < grossValue ? grossValue - ownValue : 0n;
+  const ownTooMuch = usingSecond && grossValue > 0n && ownAmount.trim() !== '' && ownValue >= grossValue;
+  const secondBad =
+    outgoing && secondOn && (!usingSecond || secondAmountValue <= 0n || ownAmount.trim() === '' || secondValue <= 0n);
   const secondTransferred = usingSecond && secondByTransfer && Boolean(secondChannel);
-  /** What is still paid in the remittance's money; all of it without other money. */
-  const ownPart = usingSecond && secondValue > 0n ? grossValue - secondValue : grossValue;
+  /** What is paid in the remittance's money; all of it without other money. */
+  const ownPart = usingSecond ? ownValue : grossValue;
 
   // With other money the rest comes one way: notes, or a transfer of all of it.
   const method = outgoing && secondOn && paidVia === 'SPLIT' ? 'CASH' : paidVia;
@@ -250,40 +243,27 @@ export function RemittanceView({
     } else {
       own(ownPart, byTransfer ? intakeChannel : null);
     }
-    if (usingSecond && secondValue > 0n && !secondTooMuch) {
+    if (usingSecond && secondAmountValue > 0n) {
       paymentLines.push({
         amount: formatScaled(secondAmountValue.toString(), config.currencies.find((entry) => entry.code === secondCurrency)?.decimals ?? 2),
         currency: secondCurrency,
         account: secondTransferred ? secondChannel : null,
-        comesTo: formatScaled(secondValue.toString(), decimals),
       });
     }
   }
 
-  /** Choosing the other money puts the board's price for it in the price box, to be changed at will. */
+  /** Choosing the other money starts its amount afresh. */
   const chooseSecond = (code: string) => {
     setSecondCurrency(code);
     setSecondAmount('');
     setDone(null);
-    if (!code || code === currency) {
-      setSecondPrice('');
-      return;
-    }
-    const pair = pairFor(code, currency, boardRates);
-    const board = boardPrice(code, pair);
-    setSecondPrice(board !== null ? plainAmount(board) : '');
   };
 
-  // The remittance's money changed under it: the pair is another, so is its price.
-  /** Set by a restored draft, whose other money and price stand as they were left. */
-  const keptSecond = useRef(false);
+  // The remittance's money became the other one: the other money moves to another.
   useEffect(() => {
-    if (keptSecond.current) {
-      keptSecond.current = false;
-      return;
+    if (secondOn && secondCurrency === currency) {
+      chooseSecond(config.currencies.find((entry) => entry.code !== currency)?.code ?? '');
     }
-    if (!secondOn) return;
-    chooseSecond(secondCurrency && secondCurrency !== currency ? secondCurrency : (config.currencies.find((entry) => entry.code !== currency)?.code ?? ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency]);
 
@@ -300,7 +280,7 @@ export function RemittanceView({
     setBankPart('');
     setSecondOn(false);
     setSecondAmount('');
-    setSecondPrice('');
+    setOwnAmount('');
     setSecondByTransfer(false);
     setCounterpartyName('');
     setCounterpartyPhone('');
@@ -370,13 +350,13 @@ export function RemittanceView({
         notes: notes.trim() || null,
         intakeChannel: byTransfer ? intakeChannel : null,
         // With other money in notes, a transfer is of the rest only: the two together are a split.
-        intakeTransfer: split ? unscale(split.broker) : byTransfer && usingSecond && secondValue > 0n ? unscale(ownPart) : null,
+        intakeTransfer: split ? unscale(split.broker) : byTransfer && usingSecond && secondValue > 0n ? unscale(ownValue) : null,
         second:
           usingSecond && secondValue > 0n
             ? {
                 currency: secondCurrency,
                 amount: unscale(secondAmountValue),
-                price: unscale(secondPriceValue),
+                own: unscale(ownValue),
                 channel: secondTransferred ? secondChannel : null,
               }
             : null,
@@ -404,7 +384,7 @@ export function RemittanceView({
       setBankPart('');
       setSecondOn(false);
       setSecondAmount('');
-      setSecondPrice('');
+      setOwnAmount('');
       setSecondByTransfer(false);
       setPayVia('CASH');
       setPayoutPart('');
@@ -489,7 +469,7 @@ export function RemittanceView({
       secondOn,
       secondCurrency,
       secondAmount,
-      secondPrice,
+      ownAmount,
       secondByTransfer,
       secondChannel,
       intakeChannel,
@@ -514,6 +494,7 @@ export function RemittanceView({
         sum,
         bankPart,
         secondAmount,
+        ownAmount,
         payoutAccount,
         payoutPart,
         delivered,
@@ -552,11 +533,10 @@ export function RemittanceView({
         setBankPart(kept.bankPart ?? '');
         // The other money, where it is still taken.
         if (kept.secondOn && config.currencies.some((entry) => entry.code === kept.secondCurrency)) {
-          keptSecond.current = kept.currency !== currency;
           setSecondOn(true);
           setSecondCurrency(kept.secondCurrency!);
           setSecondAmount(kept.secondAmount ?? '');
-          setSecondPrice(kept.secondPrice ?? '');
+          setOwnAmount(kept.ownAmount ?? '');
           setSecondByTransfer(Boolean(kept.secondByTransfer) && config.transferChannels.length > 0);
           if (kept.secondChannel && config.transferChannels.includes(kept.secondChannel)) setSecondChannel(kept.secondChannel);
         }
@@ -916,7 +896,11 @@ export function RemittanceView({
               <p className="mb-3 text-xs font-medium text-content-secondary">{t('machine.intakeTitle')}</p>
               <OwnCurrencyPanel
                 currency={currency}
-                amount={grossValue > 0n && !secondTooMuch ? formatScaled(ownPart.toString(), decimals) : null}
+                amount={ownAmount}
+                onAmount={(raw) => {
+                  setDone(null);
+                  setOwnAmount(sanitiseAmount(raw, decimals));
+                }}
                 byTransfer={method === 'TRANSFER'}
                 onByTransfer={(next) => {
                   setPaidVia(next ? 'TRANSFER' : 'CASH');
@@ -1020,7 +1004,7 @@ export function RemittanceView({
           )}
           </>
           )}
-          {/* Part in other money, at its own price. */}
+          {/* Part in other money, as taken. */}
           {secondOn ? (
             <SecondCurrencyPanel
               currencies={config.currencies}
@@ -1032,11 +1016,6 @@ export function RemittanceView({
                 setDone(null);
                 setSecondAmount(sanitiseAmount(raw, config.currencies.find((entry) => entry.code === secondCurrency)?.decimals ?? 2));
               }}
-              price={secondPrice}
-              onPrice={(raw) => {
-                setDone(null);
-                setSecondPrice(sanitiseAmount(raw, 6));
-              }}
               byTransfer={secondByTransfer}
               onByTransfer={(next) => {
                 setSecondByTransfer(next);
@@ -1045,28 +1024,10 @@ export function RemittanceView({
               channel={secondChannel}
               onChannel={setSecondChannel}
               channels={config.transferChannels}
-              base={secondPair?.base ?? secondCurrency}
-              quote={secondPair?.quote ?? currency}
-              boardPrice={
-                secondPair && boardPrice(secondCurrency, secondPair) !== null
-                  ? `1 ${secondPair.base} = ${plainAmount(boardPrice(secondCurrency, secondPair)!)} ${secondPair.quote}`
-                  : null
-              }
-              converted={secondValue > 0n ? formatScaled(secondValue.toString(), decimals) : null}
-              rest={secondRest !== null ? formatScaled(secondRest.toString(), decimals) : null}
-              tooMuch={secondTooMuch}
-              profit={
-                canSeeMargin && secondPair?.row && secondValue > 0n
-                  ? (() => {
-                      const kept = exchangeProfit(secondAmountValue, secondCurrency, secondPair, secondValue, decimals);
-                      return { text: `${formatScaled(kept.toString(), decimals)} ${currency}`, negative: kept < 0n };
-                    })()
-                  : null
-              }
               onClose={() => {
                 setSecondOn(false);
                 setSecondAmount('');
-                setSecondPrice('');
+                setOwnAmount('');
                 setSecondByTransfer(false);
                 setDone(null);
               }}
@@ -1085,8 +1046,13 @@ export function RemittanceView({
               {t('remittance.second.add')}
             </button>
           )}
-          {/* Paid more than one way: each line, and that they add up to the remittance. */}
-          {paymentLines.length > 1 && grossValue > 0n && !secondTooMuch && (
+          {ownTooMuch && (
+            <p role="alert" className="mt-2 text-sm text-danger-text">
+              {t('errors.secondCurrencyNothingLeft')}
+            </p>
+          )}
+          {/* Paid more than one way: each line, beside the remittance's sum. */}
+          {paymentLines.length > 1 && grossValue > 0n && !ownTooMuch && (
             <PaymentSummary lines={paymentLines} total={formatScaled(grossValue.toString(), decimals)} currency={currency} />
           )}
         </div>

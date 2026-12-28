@@ -460,7 +460,6 @@ export function TransactionDetail({
             ? t('transactions.pairedRemittance', {
                 // Each figure kept left to right inside the Arabic sentence: 1750 ILS, never ILS 1750.
                 amount: `\u2066${plainFigure(paired.fromAmount)} ${paired.fromCurrency}\u2069`,
-                comes: `\u2066${plainFigure(paired.toAmount)} ${paired.toCurrency}\u2069`,
                 reference: `\u2066${paired.reference}\u2069`,
               })
             : t('transactions.pairedExchange', { reference: `\u2066${paired.reference}\u2069` })}{' '}

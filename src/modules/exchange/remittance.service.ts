@@ -12,7 +12,8 @@ import { intakeShares } from './intake-split';
 import { transferChannels } from './machine.service';
 import { isSentRemittance } from './transaction-types';
 import { listActiveRates, quoteExchange } from './rates.service';
-import { appliedRate, convertPaid, exchangeProfit, pairFor } from './second-currency';
+import { exchangeProfit, pairFor } from './second-currency';
+import { divideScaled } from '@/core/money/money';
 import { MAX_PROOFS, readProofImage, type ProofKind } from './proof-image';
 import * as transactions from './transaction.service';
 import type { Actor } from './transaction.service';
@@ -141,12 +142,13 @@ export interface SendInput extends Common {
   /** A photo of who the remittance is for, as base64. */
   beneficiary?: string | null;
   /**
-   * Part of it handed over in other money: which, how much, the price agreed for
-   * it, written as the board writes the pair (1 USD = 3.40 ILS), and the office
-   * account it was transferred into — nothing for notes. Recorded as an exchange
-   * of its own whose proceeds go into the remittance.
+   * Part of it handed over in other money: which, how much, and the office
+   * account it was transferred into — nothing for notes — beside `own`, what was
+   * taken in the remittance's own money. No price is typed: the other money stands
+   * for the rest of the sum, and is recorded as an exchange of its own at the
+   * price that makes, whose proceeds go into the remittance.
    */
-  second?: { currency: string; amount: bigint; price: bigint; channel?: string | null } | null;
+  second?: { currency: string; amount: bigint; own: bigint; channel?: string | null } | null;
 }
 
 export interface ReceiveInput extends Common {
@@ -360,7 +362,7 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
  * kept on it against the board's middle price.
  */
 async function secondPart(
-  part: { currency: string; amount: bigint; price: bigint },
+  part: { currency: string; amount: bigint; own: bigint },
   into: string,
   collected: bigint,
   db: DbClient,
@@ -369,8 +371,13 @@ async function secondPart(
   if (currency === into) {
     throw errors.precondition('The other money is the remittance’s own', 'errors.sameCurrencyPair');
   }
-  if (part.amount <= 0n || part.price <= 0n) {
+  if (part.amount <= 0n || part.own < 0n) {
     throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+  }
+  // What the other money stands for: the sum, less what came in the remittance's own.
+  const converted = collected - part.own;
+  if (converted <= 0n) {
+    throw errors.precondition('The remittance’s own money already covers the whole sum', 'errors.secondCurrencyNothingLeft');
   }
   const [known, target, rates] = await Promise.all([
     db.currency.findFirst({ where: { code: currency, isActive: true, kind: 'FIAT' }, select: { code: true } }),
@@ -382,18 +389,12 @@ async function secondPart(
   }
   const decimals = target?.decimals ?? 2;
   const pair = pairFor(currency, into, rates.filter((rate) => rate.channel === 'CASH'));
-  const converted = convertPaid(part.amount, currency, pair, part.price, decimals);
-  if (converted <= 0n) {
-    throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
-  }
-  if (converted > collected) {
-    throw errors.precondition('The other money comes to more than the remittance', 'errors.secondCurrencyTooMuch');
-  }
   return {
     currency,
     amount: part.amount,
     converted,
-    rate: appliedRate(currency, pair, part.price),
+    // One of the other money in the remittance's, as it came out: 1750 ILS for 500 USD is 0.2857.
+    rate: divideScaled(converted, part.amount),
     rateId: pair.row && 'id' in pair.row ? (pair.row as { id: string }).id : null,
     profit: exchangeProfit(part.amount, currency, pair, converted, decimals),
   };

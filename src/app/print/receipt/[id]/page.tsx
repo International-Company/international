@@ -11,7 +11,6 @@ import { BRAND } from '@/app/_shell/brand';
 import { QrCode } from '@/core/qr/qr-code';
 import { receiptQrText, receiptWhatsappLink } from '@/modules/exchange/receipt-qr';
 import { isSentRemittance, isWalletType } from '@/modules/exchange/transaction-types';
-import { invertRate } from '@/core/money/money';
 import { AutoPrint } from './auto-print';
 
 export const metadata: Metadata = { title: 'Receipt', robots: { index: false } };
@@ -106,9 +105,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   }
 
   /*
-   * A remittance paid partly in other money: how much of it, at what price, what
-   * it came to, and the rest in the remittance's own money. The price is written
-   * with the stronger money first, as the board writes it: 1 USD = 3.40 ILS.
+   * A remittance paid partly in other money: what was taken in each currency, and
+   * how — no price, as none was asked at the counter.
    */
   const paired =
     transaction.pairedId && isSentRemittance(transaction.type)
@@ -117,11 +115,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           select: { fromCurrency: true, fromAmount: true, toAmount: true, rate: true, intakeBrokerAmount: true, intakeBankChannel: true },
         })
       : null;
-  const pairedPrice = paired
-    ? paired.rate >= 100000000n
-      ? `1 ${paired.fromCurrency} = ${toDecimalString(paired.rate, 4)} ${transaction.fromCurrency}`
-      : `1 ${transaction.fromCurrency} = ${toDecimalString(invertRate(paired.rate), 4)} ${paired.fromCurrency}`
-    : null;
 
   const isExchange = transaction.toCurrency !== transaction.fromCurrency;
   // A gold customer's USDT: credited to the gold section, and the paper says so in large.
@@ -323,18 +316,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                           <td className="py-1 text-end font-semibold">{paired.intakeBankChannel ?? '—'}</td>
                         </tr>
                       )}
-                      <tr>
-                        <td className="py-1">{t('receipt.rate')}</td>
-                        <td className="py-1 text-end" dir="ltr">
-                          {pairedPrice}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="py-1">{t('receipt.comesTo')}</td>
-                        <td className="py-1 text-end" dir="ltr">
-                          {toDecimalString(paired.toAmount, 2)} {transaction.fromCurrency}
-                        </td>
-                      </tr>
                       {transaction.fromAmount > paired.toAmount && (
                         <tr>
                           <td className="py-1">{t('receipt.paidInOwn', { currency: transaction.fromCurrency })}</td>
