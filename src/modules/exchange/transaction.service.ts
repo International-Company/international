@@ -505,6 +505,8 @@ export async function reverse(
     quiet?: boolean;
     /** Only while its transfer is still unconfirmed: a correction must never undo money already sent. */
     unconfirmed?: boolean;
+    /** Undoing the exchange that paid part of a remittance, as part of undoing the remittance. */
+    withPair?: boolean;
   } = {},
 ): Promise<{ reversalId: string; reference: string }> {
   if (!reason.trim()) {
@@ -555,6 +557,22 @@ export async function reverse(
     const existing = await tx.transaction.findFirst({ where: { reversalOfId: id } });
     if (existing) {
       throw errors.conflict('This transaction has already been reversed', 'errors.alreadyReversed');
+    }
+
+    /*
+     * A remittance paid partly in other money, and the exchange that turned that
+     * money into the remittance's, are undone together. The exchange goes first,
+     * putting back the money the remittance then gives up, in the same database
+     * transaction: both or neither. Alone, the exchange is not undone.
+     */
+    if (original.pairedId && original.type === 'EXCHANGE' && !options.withPair) {
+      throw errors.conflict('This exchange paid part of a remittance: undo the remittance', 'errors.pairedExchange');
+    }
+    if (original.pairedId && original.type !== 'EXCHANGE') {
+      const pairUndone = await tx.transaction.findFirst({ where: { reversalOfId: original.pairedId }, select: { id: true } });
+      if (!pairUndone) {
+        await reverse(original.pairedId, reason, actor, tx, { quiet: true, unconfirmed: options.unconfirmed, withPair: true });
+      }
     }
 
     const day = await requireOpenDay(original.branchId, new Date(), tx, actor);
@@ -1165,6 +1183,9 @@ export async function changeIntake(
         'Only a remittance sent has its payment changed',
         'errors.intakeNotChangeable',
       );
+    }
+    if (original.pairedId) {
+      throw errors.precondition('Paid partly in other money: undo it and send it again', 'errors.correctPaired');
     }
     if (original.reversalOfId) {
       throw errors.conflict('A reversal cannot itself be changed', 'errors.cannotEditReversal');

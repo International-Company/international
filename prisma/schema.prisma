@@ -1341,6 +1341,11 @@ model Transaction {
   /// so a receipt or a mark that arrives for the old one reaches the new.
   correctedToId String?
 
+  /// A remittance paid partly in other money and the exchange that turned that
+  /// money into the remittance's: each names the other. Undone together, never
+  /// one without the other, and neither corrected on its own.
+  pairedId String?
+
   businessDayId String?
   businessDay   BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: SetNull)
 
@@ -1359,6 +1364,7 @@ model Transaction {
   @@index([createdAt])
   @@index([transferConfirmedAt])
   @@index([customerId])
+  @@index([pairedId])
   @@map("transactions")
 }
 

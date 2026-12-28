@@ -12,6 +12,7 @@ import { toJsonSafe } from '@/core/http/json';
 import { PageHeader } from '@/ui/primitives';
 import { dealParts } from '@/modules/bank/transfer-payments.service';
 import { noticesOf } from '@/modules/usdt/arrival-notice.service';
+import { prisma } from '@/core/db/prisma';
 import { TransactionDetail } from './transaction-detail';
 
 export const metadata: Metadata = { title: 'Transaction' };
@@ -38,6 +39,13 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
   const parts = (await dealParts([id])).get(id) ?? null;
   const proofs = await listProofs(id);
   const notices = await noticesOf(transaction);
+  // A remittance paid partly in other money, and the exchange that paid it: each points to the other.
+  const paired = transaction.pairedId
+    ? await prisma.transaction.findUnique({
+        where: { id: transaction.pairedId },
+        select: { id: true, reference: true, type: true, fromCurrency: true, fromAmount: true, toCurrency: true, toAmount: true },
+      })
+    : null;
   // Only for whoever can act on it: a teller has no reason to read the staff list.
   const tellers = session.user.permissions.includes('exchange.transaction.reverse')
     ? await movableTellers()
@@ -71,6 +79,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
         proofs={toJsonSafe(proofs)}
         notices={toJsonSafe(notices) as never}
         parts={parts ? toJsonSafe(parts) : null}
+        paired={paired ? toJsonSafe(paired) : null}
         permissions={session.user.permissions}
       />
     </div>

@@ -10,7 +10,8 @@ import { formatDateTime } from '@/i18n/format';
 import { BRAND } from '@/app/_shell/brand';
 import { QrCode } from '@/core/qr/qr-code';
 import { receiptQrText, receiptWhatsappLink } from '@/modules/exchange/receipt-qr';
-import { isWalletType } from '@/modules/exchange/transaction-types';
+import { isSentRemittance, isWalletType } from '@/modules/exchange/transaction-types';
+import { invertRate } from '@/core/money/money';
 import { AutoPrint } from './auto-print';
 
 export const metadata: Metadata = { title: 'Receipt', robots: { index: false } };
@@ -103,6 +104,24 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
       metadata: { printedCount: receipt.printedCount + 1 },
     });
   }
+
+  /*
+   * A remittance paid partly in other money: how much of it, at what price, what
+   * it came to, and the rest in the remittance's own money. The price is written
+   * with the stronger money first, as the board writes it: 1 USD = 3.40 ILS.
+   */
+  const paired =
+    transaction.pairedId && isSentRemittance(transaction.type)
+      ? await prisma.transaction.findUnique({
+          where: { id: transaction.pairedId },
+          select: { fromCurrency: true, fromAmount: true, toAmount: true, rate: true },
+        })
+      : null;
+  const pairedPrice = paired
+    ? paired.rate >= 100000000n
+      ? `1 ${paired.fromCurrency} = ${toDecimalString(paired.rate, 4)} ${transaction.fromCurrency}`
+      : `1 ${transaction.fromCurrency} = ${toDecimalString(invertRate(paired.rate), 4)} ${paired.fromCurrency}`
+    : null;
 
   const isExchange = transaction.toCurrency !== transaction.fromCurrency;
   // A gold customer's USDT: credited to the gold section, and the paper says so in large.
@@ -289,6 +308,42 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                     </td>
                   </tr>
 
+                  {paired && (
+                    <>
+                      <tr>
+                        <td className="py-1">{t('receipt.paidInOther', { currency: paired.fromCurrency })}</td>
+                        <td className="py-1 text-end font-semibold" dir="ltr">
+                          {toDecimalString(paired.fromAmount, 2)} {paired.fromCurrency}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-1">{t('receipt.rate')}</td>
+                        <td className="py-1 text-end" dir="ltr">
+                          {pairedPrice}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-1">{t('receipt.comesTo')}</td>
+                        <td className="py-1 text-end" dir="ltr">
+                          {toDecimalString(paired.toAmount, 2)} {transaction.fromCurrency}
+                        </td>
+                      </tr>
+                      {transaction.fromAmount > paired.toAmount && (
+                        <tr>
+                          <td className="py-1">
+                            {t('receipt.paidInOwn', { currency: transaction.fromCurrency })}
+                            {/* The rest by transfer: into which account. */}
+                            {transaction.intakeBrokerAmount > 0n &&
+                              ` — ${t('receipt.paidByTransfer')}${transaction.intakeBankChannel ? ` ${transaction.intakeBankChannel}` : ''}`}
+                          </td>
+                          <td className="py-1 text-end font-semibold" dir="ltr">
+                            {toDecimalString(transaction.fromAmount - paired.toAmount, 2)} {transaction.fromCurrency}
+                          </td>
+                        </tr>
+                      )}
+                    </>
+                  )}
+
                   {isExchange && (
                     <>
                       <tr>
@@ -369,7 +424,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                     Paid both ways: the customer's money came part by transfer,
                     part in notes, and the paper says how much each way.
                   */}
-                  {transaction.intakeBrokerAmount > 0n && transaction.intakeCashAmount > 0n && (
+                  {!paired && transaction.intakeBrokerAmount > 0n && transaction.intakeCashAmount > 0n && (
                     <>
                       <tr className={`border-t ${rule}`}>
                         <td className="py-1">

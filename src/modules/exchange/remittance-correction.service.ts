@@ -44,9 +44,11 @@ export interface RemittanceCorrection {
   currency?: string | null;
 }
 
-function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null }): string | null {
+function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null; pairedId?: string | null }): string | null {
   if (!isRemittanceType(deal.type)) return 'errors.correctNotHere';
   if (deal.reversalOfId) return 'errors.cannotReverseReversal';
+  // Paid partly in other money: the remittance and its exchange stand or go together, so it is undone and sent again.
+  if (deal.pairedId) return 'errors.correctPaired';
   if (deal.status !== 'POSTED' && deal.status !== 'PENDING_TRANSFER') return 'errors.notPosted';
   if (deal.transferConfirmedAt) return 'errors.ownReverseSent';
   return null;

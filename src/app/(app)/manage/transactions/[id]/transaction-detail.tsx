@@ -15,6 +15,7 @@ import {
   Printer,
   Undo2,
   UserRoundCheck,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { api, ApiError } from '@/lib/api-client';
@@ -116,6 +117,7 @@ export function TransactionDetail({
   tellers,
   channels = [],
   parts = null,
+  paired = null,
   permissions,
 }: {
   transaction: TransactionData;
@@ -130,6 +132,8 @@ export function TransactionDetail({
   channels?: string[];
   /** Its transfer paid in part: what was sent, and what is left. */
   parts?: { total: string; paid: string; remaining: string; currency: string; closed?: boolean } | null;
+  /** The other half of a remittance paid partly in other money: the exchange, or the remittance. */
+  paired?: { id: string; reference: string; type: string; fromCurrency: string; fromAmount: string; toCurrency: string; toAmount: string } | null;
   permissions: string[];
 }) {
   const { t, ln } = useLocale();
@@ -445,6 +449,22 @@ export function TransactionDetail({
         <Alert tone="warning" icon={<AlertTriangle />} title={t('transactions.reverse')}>
           {t('transactions.reversedBy', { reference: transaction.reversedBy.reference })}{' '}
           <Link href={`/manage/transactions/${transaction.reversedBy.id}`} className="underline">
+            {t('common.view')}
+          </Link>
+        </Alert>
+      )}
+      {/* Paid partly in other money, or the exchange that paid it: the other half, one tap away. */}
+      {paired && (
+        <Alert tone="neutral" icon={<ArrowLeftRight />}>
+          {paired.type === 'EXCHANGE'
+            ? t('transactions.pairedRemittance', {
+                // Each figure kept left to right inside the Arabic sentence: 1750 ILS, never ILS 1750.
+                amount: `\u2066${plainFigure(paired.fromAmount)} ${paired.fromCurrency}\u2069`,
+                comes: `\u2066${plainFigure(paired.toAmount)} ${paired.toCurrency}\u2069`,
+                reference: `\u2066${paired.reference}\u2069`,
+              })
+            : t('transactions.pairedExchange', { reference: `\u2066${paired.reference}\u2069` })}{' '}
+          <Link href={`/manage/transactions/${paired.id}`} className="underline">
             {t('common.view')}
           </Link>
         </Alert>

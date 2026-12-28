@@ -47,9 +47,11 @@ export async function correctionFacts(id: string, db: DbClient = prisma) {
   };
 }
 
-function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null }): string | null {
+function refusalOf(deal: { type: string; status: string; reversalOfId: string | null; transferConfirmedAt: Date | null; pairedId?: string | null }): string | null {
   if (!(CORRECTABLE as readonly string[]).includes(deal.type)) return 'errors.correctNotHere';
   if (deal.reversalOfId) return 'errors.cannotReverseReversal';
+  // Paid partly in other money: the remittance and its exchange stand or go together, so it is undone and sent again.
+  if (deal.pairedId) return 'errors.correctPaired';
   if (deal.status !== 'POSTED' && deal.status !== 'PENDING_TRANSFER') return 'errors.notPosted';
   // Once the bank has sent it, the money has left: putting the figure right here would say it is still owed.
   if (deal.transferConfirmedAt) return 'errors.ownReverseSent';

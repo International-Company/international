@@ -11,7 +11,8 @@ import * as settings from '@/modules/settings/settings.service';
 import { intakeShares } from './intake-split';
 import { transferChannels } from './machine.service';
 import { isSentRemittance } from './transaction-types';
-import { quoteExchange } from './rates.service';
+import { listActiveRates, quoteExchange } from './rates.service';
+import { appliedRate, convertPaid, exchangeProfit, pairFor } from './second-currency';
 import { MAX_PROOFS, readProofImage, type ProofKind } from './proof-image';
 import * as transactions from './transaction.service';
 import type { Actor } from './transaction.service';
@@ -65,6 +66,8 @@ export interface RemittanceConfig {
     costValue: bigint;
   }[];
   currencies: { code: string; nameEn: string; nameAr: string; symbol: string; decimals: number }[];
+  /** The board's cash prices, for the price of a part paid in other money. */
+  rates: { baseCode: string; quoteCode: string; buyRate: bigint; sellRate: bigint; midRate: bigint }[];
 }
 
 /**
@@ -74,7 +77,7 @@ export interface RemittanceConfig {
  * USDT reaches the branch by a different road with its own screen.
  */
 export async function config(db: DbClient = prisma): Promise<RemittanceConfig> {
-  const [list, channels, prices, currencies] = await Promise.all([
+  const [list, channels, prices, currencies, board] = await Promise.all([
     destinations(db),
     transferChannels(db),
     db.remittancePrice.findMany({
@@ -94,9 +97,13 @@ export async function config(db: DbClient = prisma): Promise<RemittanceConfig> {
       orderBy: { sortOrder: 'asc' },
       select: { code: true, nameEn: true, nameAr: true, symbol: true, decimals: true },
     }),
+    listActiveRates(db),
   ]);
 
-  return { destinations: list, transferChannels: channels, prices, currencies };
+  const rates = board
+    .filter((rate) => rate.channel === 'CASH')
+    .map(({ baseCode, quoteCode, buyRate, sellRate, midRate }) => ({ baseCode, quoteCode, buyRate, sellRate, midRate }));
+  return { destinations: list, transferChannels: channels, prices, currencies, rates };
 }
 
 /** What a PayPal remittance says in place of a destination: it goes through the account. */
@@ -133,6 +140,12 @@ export interface SendInput extends Common {
   proof?: string | null;
   /** A photo of who the remittance is for, as base64. */
   beneficiary?: string | null;
+  /**
+   * Part of it handed over in other money, in notes: which, how much, and the
+   * price agreed for it, written as the board writes the pair (1 USD = 3.40 ILS).
+   * Recorded as an exchange of its own whose proceeds go into the remittance.
+   */
+  second?: { currency: string; amount: bigint; price: bigint } | null;
 }
 
 export interface ReceiveInput extends Common {
@@ -238,6 +251,9 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
       { channel: intakeChannel },
     );
   }
+  // Part in other money: what it comes to in the remittance's, worked out before anything is written.
+  const second = input.second ? await secondPart(input.second, input.currency, input.collected, db) : null;
+
   const split = intakeChannel && input.intakeTransfer != null;
   const intake = split
     ? intakeShares(input.collected, input.intakeTransfer!)
@@ -249,6 +265,10 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
       'The part paid by transfer must be above nothing and below the whole sum',
       'errors.intakeSplitInvalid',
     );
+  }
+  // The other money came in notes: only what is left of the sum can have come by transfer.
+  if (second && intake && intake.broker > input.collected - second.converted) {
+    throw errors.precondition('The part paid by transfer is more than what is left after the other money', 'errors.secondCurrencyTransfer');
   }
 
   /*
@@ -282,6 +302,31 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
       actor,
       tx,
     );
+    if (second) {
+      // The other money, bought by the office for the remittance's: its own deal, kept from the group.
+      const exchange = await transactions.record(
+        {
+          type: 'EXCHANGE',
+          branchId: input.branchId,
+          customerId: input.customerId ?? null,
+          fromCurrency: second.currency,
+          fromAmount: second.amount,
+          toCurrency: input.currency,
+          toAmount: second.converted,
+          rate: second.rate,
+          rateId: second.rateId,
+          profitAmount: second.profit,
+          counterpartyName: input.counterpartyName ?? null,
+          counterpartyPhone: input.counterpartyPhone ?? null,
+          notes: `دفعة بعملة ثانية للحوالة ${posted.reference}`,
+        },
+        actor,
+        tx,
+        { unannounced: true },
+      );
+      await tx.transaction.update({ where: { id: exchange.id }, data: { pairedId: posted.id } });
+      await tx.transaction.update({ where: { id: posted.id }, data: { pairedId: exchange.id } });
+    }
     for (const { kind, image } of photos) {
       await tx.transactionProof.create({
         data: {
@@ -296,6 +341,51 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
     }
     return posted;
   }, db);
+}
+
+/**
+ * The part of a remittance handed over in other money, priced: what it comes to
+ * in the remittance's money, the rate the exchange records, and what the office
+ * kept on it against the board's middle price.
+ */
+async function secondPart(
+  part: { currency: string; amount: bigint; price: bigint },
+  into: string,
+  collected: bigint,
+  db: DbClient,
+) {
+  const currency = part.currency.trim().toUpperCase();
+  if (currency === into) {
+    throw errors.precondition('The other money is the remittance’s own', 'errors.sameCurrencyPair');
+  }
+  if (part.amount <= 0n || part.price <= 0n) {
+    throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+  }
+  const [known, target, rates] = await Promise.all([
+    db.currency.findFirst({ where: { code: currency, isActive: true, kind: 'FIAT' }, select: { code: true } }),
+    db.currency.findUnique({ where: { code: into }, select: { decimals: true } }),
+    listActiveRates(db),
+  ]);
+  if (!known) {
+    throw errors.precondition(`${currency} is not a currency the counter takes`, 'errors.currencyNotAllowed', { currency });
+  }
+  const decimals = target?.decimals ?? 2;
+  const pair = pairFor(currency, into, rates.filter((rate) => rate.channel === 'CASH'));
+  const converted = convertPaid(part.amount, currency, pair, part.price, decimals);
+  if (converted <= 0n) {
+    throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+  }
+  if (converted > collected) {
+    throw errors.precondition('The other money comes to more than the remittance', 'errors.secondCurrencyTooMuch');
+  }
+  return {
+    currency,
+    amount: part.amount,
+    converted,
+    rate: appliedRate(currency, pair, part.price),
+    rateId: pair.row && 'id' in pair.row ? (pair.row as { id: string }).id : null,
+    profit: exchangeProfit(part.amount, currency, pair, converted, decimals),
+  };
 }
 
 /**
