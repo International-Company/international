@@ -1974,7 +1974,7 @@ const ar: Dictionary = {
     paypalInHint: 'وصلت إلى حساب باي بال بالدولار، ويُضاف المبلغ إلى رصيد باي بال لا إلى المراسل.',
     second: {
       add: 'دفع جزء بعملة ثانية',
-      title: 'جزء بعملة ثانية',
+      title: 'العملة الثانية — {currency}',
       remove: 'إزالة العملة الثانية',
       amount: 'المبلغ المدفوع بـ{currency}',
       price: 'سعر الصرف',
@@ -1991,6 +1991,9 @@ const ar: Dictionary = {
       summary: 'ملخص ما دفعه العميل',
       total: 'المجموع',
       ownMoney: 'بـ{currency}',
+      firstTitle: 'العملة الأولى — {currency}',
+      toTill: 'يُرصد نقداً في صندوق الموظف الذي يسجّل الحوالة.',
+      toAccount: 'يُرصد في رصيد هذا الحساب.',
     },
     missing: {
       destination: 'اختر الوجهة',

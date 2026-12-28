@@ -70,7 +70,7 @@ export function SecondCurrencyPanel({
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-content">
           <ArrowLeftRight className="size-4 text-primary-text" />
-          {t('remittance.second.title')}
+          {t('remittance.second.title', { currency })}
         </span>
         <button
           type="button"
@@ -101,45 +101,7 @@ export function SecondCurrencyPanel({
       </div>
 
       {/* How the other money came: notes to the till, or a transfer to an account. */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-content-tertiary">{t('remittance.second.how')}</span>
-          <div className="flex gap-1 rounded-full bg-surface p-1 ring-1 ring-border-subtle">
-            {([false, true] as const).map((option) => (
-              <button
-                key={String(option)}
-                type="button"
-                aria-pressed={byTransfer === option}
-                disabled={option && channels.length === 0}
-                onClick={() => onByTransfer(option)}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors disabled:opacity-40',
-                  byTransfer === option ? 'bg-primary text-white shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
-                )}
-              >
-                {option ? <Landmark className="size-3.5" /> : <Banknote className="size-3.5" />}
-                {option ? t('remittance.second.transfer') : t('remittance.second.cash')}
-              </button>
-            ))}
-          </div>
-        </div>
-        {byTransfer && (
-          <label className="block">
-            <span className="text-xs text-content-tertiary">{t('machine.intakeInto')}</span>
-            <select
-              value={channel}
-              onChange={(event) => onChannel(event.target.value)}
-              className="mt-1 h-11 w-full rounded-xl bg-surface px-3 text-sm font-medium text-content outline-none ring-1 ring-border-subtle focus:ring-primary"
-            >
-              {channels.map((entry) => (
-                <option key={entry} value={entry}>
-                  {entry}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
+      <MethodChoice byTransfer={byTransfer} onByTransfer={onByTransfer} channel={channel} onChannel={onChannel} channels={channels} />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
@@ -259,6 +221,106 @@ export function PaymentSummary({ lines, total, currency }: { lines: PaymentLine[
           {total} {currency}
         </span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * How one currency of the payment came: notes into the till of whoever records
+ * it, or a transfer into one of the office's accounts — and which.
+ */
+function MethodChoice({
+  byTransfer,
+  onByTransfer,
+  channel,
+  onChannel,
+  channels,
+}: {
+  byTransfer: boolean;
+  onByTransfer: (next: boolean) => void;
+  channel: string;
+  onChannel: (next: string) => void;
+  channels: string[];
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-content-tertiary">{t('remittance.second.how')}</span>
+        <div className="flex gap-1 rounded-full bg-surface p-1 ring-1 ring-border-subtle">
+          {([false, true] as const).map((option) => (
+            <button
+              key={String(option)}
+              type="button"
+              aria-pressed={byTransfer === option}
+              disabled={option && channels.length === 0}
+              onClick={() => onByTransfer(option)}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors disabled:opacity-40',
+                byTransfer === option ? 'bg-primary text-white shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
+              )}
+            >
+              {option ? <Landmark className="size-3.5" /> : <Banknote className="size-3.5" />}
+              {option ? t('remittance.second.transfer') : t('remittance.second.cash')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {byTransfer && (
+        <label className="block">
+          <span className="text-xs text-content-tertiary">{t('machine.intakeInto')}</span>
+          <select
+            value={channel}
+            onChange={(event) => onChannel(event.target.value)}
+            className="mt-1 h-11 w-full rounded-xl bg-surface px-3 text-sm font-medium text-content outline-none ring-1 ring-border-subtle focus:ring-primary"
+          >
+            {channels.map((entry) => (
+              <option key={entry} value={entry}>
+                {entry}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="text-[0.6875rem] text-content-tertiary">
+        {byTransfer ? t('remittance.second.toAccount') : t('remittance.second.toTill')}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The remittance's own money beside the other: what is left of the sum to pay
+ * in it, and how — notes or a transfer — laid out as the other money's panel is.
+ */
+export function OwnCurrencyPanel({
+  currency,
+  amount,
+  byTransfer,
+  onByTransfer,
+  channel,
+  onChannel,
+  channels,
+}: {
+  currency: string;
+  /** What is left to pay in it, formatted; null until the sum and the other money are known. */
+  amount: string | null;
+  byTransfer: boolean;
+  onByTransfer: (next: boolean) => void;
+  channel: string;
+  onChannel: (next: string) => void;
+  channels: string[];
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="space-y-3 rounded-2xl bg-surface-sunken p-3 ring-1 ring-border-subtle">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-content">{t('remittance.second.firstTitle', { currency })}</span>
+        <span className="font-semibold tabular-nums text-content ltr-content">
+          {amount ?? '—'} {currency}
+        </span>
+      </div>
+      <MethodChoice byTransfer={byTransfer} onByTransfer={onByTransfer} channel={channel} onChannel={onChannel} channels={channels} />
     </div>
   );
 }

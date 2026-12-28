@@ -30,7 +30,7 @@ import { intakeShares } from '@/modules/exchange/intake-split';
 import { priceRemittance, type FeeKind } from '@/modules/exchange/remittance-pricing';
 import { RemittancePrices, type PriceRow } from './remittance-prices';
 import { UnpricedRemittances } from './remittance-unpriced';
-import { PaymentSummary, SecondCurrencyPanel, type PaymentLine } from './second-currency-panel';
+import { OwnCurrencyPanel, PaymentSummary, SecondCurrencyPanel, type PaymentLine } from './second-currency-panel';
 import { boardPrice, convertPaid, exchangeProfit, pairFor, type PairRate } from '@/modules/exchange/second-currency';
 
 /**
@@ -224,7 +224,7 @@ export function RemittanceView({
   const ownPart = usingSecond && secondValue > 0n ? grossValue - secondValue : grossValue;
 
   // With other money the rest comes one way: notes, or a transfer of all of it.
-  const method = usingSecond && paidVia === 'SPLIT' ? 'CASH' : paidVia;
+  const method = outgoing && secondOn && paidVia === 'SPLIT' ? 'CASH' : paidVia;
   const byTransfer = outgoing && method !== 'CASH' && ownPart > 0n;
   const splitting = outgoing && method === 'SPLIT';
   const bankValue = scaleAmount(bankPart);
@@ -910,15 +910,28 @@ export function RemittanceView({
       {/* ============ How the customer pays ============ */}
       {outgoing && (
         <div className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">
+          {secondOn ? (
+            // Two currencies: each its own panel, each paid in notes or by transfer.
+            <>
+              <p className="mb-3 text-xs font-medium text-content-secondary">{t('machine.intakeTitle')}</p>
+              <OwnCurrencyPanel
+                currency={currency}
+                amount={grossValue > 0n && !secondTooMuch ? formatScaled(ownPart.toString(), decimals) : null}
+                byTransfer={method === 'TRANSFER'}
+                onByTransfer={(next) => {
+                  setPaidVia(next ? 'TRANSFER' : 'CASH');
+                  setDone(null);
+                }}
+                channel={intakeChannel}
+                onChannel={setIntakeChannel}
+                channels={config.transferChannels}
+              />
+            </>
+          ) : (
+          <>
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-content-secondary">
               {t('machine.intakeTitle')}
-              {/* With other money beside it, these are the ways the remittance's own money came. */}
-              {usingSecond && (
-                <span className="ms-1.5 rounded-full bg-surface-sunken px-2 py-0.5 text-[0.6875rem] font-semibold text-content">
-                  {t('remittance.second.ownMoney', { currency })}
-                </span>
-              )}
             </span>
             <div dir="ltr" className="flex gap-1 rounded-full bg-surface-sunken p-1">
               {(['CASH', 'TRANSFER', 'SPLIT'] as const).map((option) => (
@@ -926,8 +939,7 @@ export function RemittanceView({
                   key={option}
                   type="button"
                   aria-pressed={method === option}
-                  disabled={(option !== 'CASH' && config.transferChannels.length === 0) || (option === 'SPLIT' && usingSecond)}
-                  title={option === 'SPLIT' && usingSecond ? t('remittance.second.noSplit') : undefined}
+                  disabled={option !== 'CASH' && config.transferChannels.length === 0}
                   onClick={() => {
                     setPaidVia(option);
                     setDone(null);
@@ -1005,6 +1017,8 @@ export function RemittanceView({
                 </p>
               )}
             </div>
+          )}
+          </>
           )}
           {/* Part in other money, at its own price. */}
           {secondOn ? (

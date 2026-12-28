@@ -1974,7 +1974,7 @@ const en = {
     paypalInHint: 'Arrived on the PayPal account in dollars; it goes onto the PayPal balance, not the correspondent.',
     second: {
       add: 'Pay part in another currency',
-      title: 'Part in another currency',
+      title: 'Second currency — {currency}',
       remove: 'Remove the other currency',
       amount: 'Amount paid in {currency}',
       price: 'Exchange rate',
@@ -1991,6 +1991,9 @@ const en = {
       summary: 'What the customer paid',
       total: 'Total',
       ownMoney: 'in {currency}',
+      firstTitle: 'First currency — {currency}',
+      toTill: 'Counted as cash in the till of the employee recording the remittance.',
+      toAccount: 'Counted in this account’s balance.',
     },
     missing: {
       destination: 'Choose the destination',
