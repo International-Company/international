@@ -1,14 +1,15 @@
 'use client';
 
-import { ArrowLeftRight, X } from 'lucide-react';
+import { ArrowLeftRight, Banknote, Landmark, X } from 'lucide-react';
 import { useLocale } from '@/i18n/provider';
 import { cn } from '@/ui/utils';
 
 /**
- * Part of a remittance handed over in other money: which money, how much of it,
- * and the price agreed for it at the counter — then what it comes to in the
- * remittance's money and what is left to pay in it. Only shows; the figures are
- * worked out by the remittance screen, which sends them.
+ * Part of a remittance paid in other money: which money, how much of it, how it
+ * came — notes, or a transfer into one of the office's accounts — and the price
+ * agreed for it at the counter; then what it comes to in the remittance's money
+ * and what is left to pay in it. Only shows; the remittance screen works the
+ * figures out and sends them.
  */
 export function SecondCurrencyPanel({
   currencies,
@@ -19,6 +20,11 @@ export function SecondCurrencyPanel({
   onAmount,
   price,
   onPrice,
+  byTransfer,
+  onByTransfer,
+  channel,
+  onChannel,
+  channels,
   base,
   quote,
   boardPrice,
@@ -36,6 +42,13 @@ export function SecondCurrencyPanel({
   onAmount: (raw: string) => void;
   price: string;
   onPrice: (raw: string) => void;
+  /** Transferred into an office account rather than handed over. */
+  byTransfer: boolean;
+  onByTransfer: (next: boolean) => void;
+  channel: string;
+  onChannel: (next: string) => void;
+  /** The office's accounts; none, and only notes can be taken. */
+  channels: string[];
   /** How the price is written: 1 {base} = {price} {quote}. */
   base: string;
   quote: string;
@@ -85,6 +98,47 @@ export function SecondCurrencyPanel({
             {entry.code} — {entry.nameAr}
           </button>
         ))}
+      </div>
+
+      {/* How the other money came: notes to the till, or a transfer to an account. */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-content-tertiary">{t('remittance.second.how')}</span>
+          <div className="flex gap-1 rounded-full bg-surface p-1 ring-1 ring-border-subtle">
+            {([false, true] as const).map((option) => (
+              <button
+                key={String(option)}
+                type="button"
+                aria-pressed={byTransfer === option}
+                disabled={option && channels.length === 0}
+                onClick={() => onByTransfer(option)}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors disabled:opacity-40',
+                  byTransfer === option ? 'bg-primary text-white shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
+                )}
+              >
+                {option ? <Landmark className="size-3.5" /> : <Banknote className="size-3.5" />}
+                {option ? t('remittance.second.transfer') : t('remittance.second.cash')}
+              </button>
+            ))}
+          </div>
+        </div>
+        {byTransfer && (
+          <label className="block">
+            <span className="text-xs text-content-tertiary">{t('machine.intakeInto')}</span>
+            <select
+              value={channel}
+              onChange={(event) => onChannel(event.target.value)}
+              className="mt-1 h-11 w-full rounded-xl bg-surface px-3 text-sm font-medium text-content outline-none ring-1 ring-border-subtle focus:ring-primary"
+            >
+              {channels.map((entry) => (
+                <option key={entry} value={entry}>
+                  {entry}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -156,7 +210,55 @@ export function SecondCurrencyPanel({
           {t('remittance.second.profit')} <span className="font-semibold tabular-nums ltr-content">{profit.text}</span>
         </p>
       )}
-      <p className="text-[0.6875rem] text-content-tertiary">{t('remittance.second.hint')}</p>
+    </div>
+  );
+}
+
+/** One way the customer paid, as the summary lists it. */
+export interface PaymentLine {
+  amount: string;
+  currency: string;
+  /** Notes, or a transfer into this account. */
+  account: string | null;
+  /** What it came to in the remittance's money, when paid in other money. */
+  comesTo?: string;
+}
+
+/**
+ * How the customer paid, line by line, and that it adds up to the remittance:
+ * the figure the teller reads back to the customer before recording it.
+ */
+export function PaymentSummary({ lines, total, currency }: { lines: PaymentLine[]; total: string; currency: string }) {
+  const { t } = useLocale();
+  return (
+    <div className="mt-3 rounded-2xl bg-surface-sunken p-3 ring-1 ring-border-subtle">
+      <p className="text-xs font-semibold text-content-secondary">{t('remittance.second.summary')}</p>
+      <ul className="mt-2 divide-y divide-border-subtle">
+        {lines.map((line, index) => (
+          <li key={index} className="flex items-center justify-between gap-3 py-2">
+            <span className="inline-flex min-w-0 items-center gap-2 text-sm text-content-secondary">
+              {line.account ? <Landmark className="size-4 shrink-0 text-primary-text" /> : <Banknote className="size-4 shrink-0 text-success-text" />}
+              <span className="truncate">{line.account ? `${t('remittance.second.transfer')} · ${line.account}` : t('remittance.second.cash')}</span>
+            </span>
+            <span className="text-end">
+              <span className="block font-semibold tabular-nums text-content ltr-content">
+                {line.amount} {line.currency}
+              </span>
+              {line.comesTo && (
+                <span className="block text-[0.6875rem] tabular-nums text-content-tertiary ltr-content">
+                  = {line.comesTo} {currency}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 flex items-center justify-between gap-3 border-t border-border-subtle pt-2">
+        <span className="text-sm font-semibold text-content">{t('remittance.second.total')}</span>
+        <span className="font-bold tabular-nums text-content ltr-content">
+          {total} {currency}
+        </span>
+      </div>
     </div>
   );
 }

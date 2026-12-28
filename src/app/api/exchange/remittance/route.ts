@@ -55,9 +55,14 @@ const bodySchema = z.object({
   payoutBank: z.string().nullish(),
   payoutChannel: z.string().max(80).nullish(),
   payoutAccount: z.string().max(80).nullish(),
-  /** Sending: part handed over in other money, in notes, at the price agreed (1 USD = 3.40 ILS). */
+  /** Sending: part paid in other money at the price agreed (1 USD = 3.40 ILS), in notes or into an account. */
   second: z
-    .object({ currency: z.string().min(2).max(8), amount: z.string().min(1).max(40), price: z.string().min(1).max(40) })
+    .object({
+      currency: z.string().min(2).max(8),
+      amount: z.string().min(1).max(40),
+      price: z.string().min(1).max(40),
+      channel: z.string().max(80).nullish(),
+    })
     .nullish(),
 });
 
@@ -93,7 +98,12 @@ export const POST = route<z.infer<typeof bodySchema>>({
           proof: body.proof ?? null,
           beneficiary: body.beneficiary ?? null,
           second: body.second
-            ? { currency: body.second.currency, amount: parseMoney(body.second.amount), price: parseMoney(body.second.price) }
+            ? {
+                currency: body.second.currency,
+                amount: parseMoney(body.second.amount),
+                price: parseMoney(body.second.price),
+                channel: body.second.channel ?? null,
+              }
             : null,
         },
         actor,

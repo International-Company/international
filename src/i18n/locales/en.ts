@@ -1985,6 +1985,12 @@ const en = {
       profit: 'Exchange profit:',
       hint: 'The other currency is taken in cash; its exchange is recorded with the remittance as a linked operation, and both are undone together.',
       noSplit: 'With another currency the rest is paid in cash or wholly by transfer',
+      how: 'How this currency was paid',
+      cash: 'Cash',
+      transfer: 'Transfer',
+      summary: 'What the customer paid',
+      total: 'Total',
+      ownMoney: 'in {currency}',
     },
     missing: {
       destination: 'Choose the destination',

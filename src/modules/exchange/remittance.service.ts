@@ -141,11 +141,12 @@ export interface SendInput extends Common {
   /** A photo of who the remittance is for, as base64. */
   beneficiary?: string | null;
   /**
-   * Part of it handed over in other money, in notes: which, how much, and the
-   * price agreed for it, written as the board writes the pair (1 USD = 3.40 ILS).
-   * Recorded as an exchange of its own whose proceeds go into the remittance.
+   * Part of it handed over in other money: which, how much, the price agreed for
+   * it, written as the board writes the pair (1 USD = 3.40 ILS), and the office
+   * account it was transferred into — nothing for notes. Recorded as an exchange
+   * of its own whose proceeds go into the remittance.
    */
-  second?: { currency: string; amount: bigint; price: bigint } | null;
+  second?: { currency: string; amount: bigint; price: bigint; channel?: string | null } | null;
 }
 
 export interface ReceiveInput extends Common {
@@ -253,6 +254,13 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
   }
   // Part in other money: what it comes to in the remittance's, worked out before anything is written.
   const second = input.second ? await secondPart(input.second, input.currency, input.collected, db) : null;
+  // Transferred rather than handed over: into one of the counter's accounts.
+  const secondChannel = input.second?.channel?.trim() || null;
+  if (secondChannel && !(await transferChannels(db)).includes(secondChannel)) {
+    throw errors.precondition(`${secondChannel} is not an account the counter offers`, 'errors.transferChannelUnknown', {
+      channel: secondChannel,
+    });
+  }
 
   const split = intakeChannel && input.intakeTransfer != null;
   const intake = split
@@ -311,6 +319,9 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
           customerId: input.customerId ?? null,
           fromCurrency: second.currency,
           fromAmount: second.amount,
+          // In notes to the till, or by transfer to the account named.
+          intake: secondChannel ? { cash: 0n, broker: second.amount } : undefined,
+          intakeChannel: secondChannel,
           toCurrency: input.currency,
           toAmount: second.converted,
           rate: second.rate,

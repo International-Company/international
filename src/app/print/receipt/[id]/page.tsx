@@ -114,7 +114,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     transaction.pairedId && isSentRemittance(transaction.type)
       ? await prisma.transaction.findUnique({
           where: { id: transaction.pairedId },
-          select: { fromCurrency: true, fromAmount: true, toAmount: true, rate: true },
+          select: { fromCurrency: true, fromAmount: true, toAmount: true, rate: true, intakeBrokerAmount: true, intakeBankChannel: true },
         })
       : null;
   const pairedPrice = paired
@@ -316,6 +316,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                           {toDecimalString(paired.fromAmount, 2)} {paired.fromCurrency}
                         </td>
                       </tr>
+                      {/* Transferred rather than handed over: into which account. */}
+                      {paired.intakeBrokerAmount > 0n && (
+                        <tr>
+                          <td className="py-1">{t('receipt.paidByTransfer')}</td>
+                          <td className="py-1 text-end font-semibold">{paired.intakeBankChannel ?? '—'}</td>
+                        </tr>
+                      )}
                       <tr>
                         <td className="py-1">{t('receipt.rate')}</td>
                         <td className="py-1 text-end" dir="ltr">
@@ -330,15 +337,17 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                       </tr>
                       {transaction.fromAmount > paired.toAmount && (
                         <tr>
-                          <td className="py-1">
-                            {t('receipt.paidInOwn', { currency: transaction.fromCurrency })}
-                            {/* The rest by transfer: into which account. */}
-                            {transaction.intakeBrokerAmount > 0n &&
-                              ` — ${t('receipt.paidByTransfer')}${transaction.intakeBankChannel ? ` ${transaction.intakeBankChannel}` : ''}`}
-                          </td>
+                          <td className="py-1">{t('receipt.paidInOwn', { currency: transaction.fromCurrency })}</td>
                           <td className="py-1 text-end font-semibold" dir="ltr">
                             {toDecimalString(transaction.fromAmount - paired.toAmount, 2)} {transaction.fromCurrency}
                           </td>
+                        </tr>
+                      )}
+                      {/* The rest by transfer: into which account. */}
+                      {transaction.intakeBrokerAmount > 0n && (
+                        <tr>
+                          <td className="py-1">{t('receipt.paidByTransfer')}</td>
+                          <td className="py-1 text-end font-semibold">{transaction.intakeBankChannel ?? '—'}</td>
                         </tr>
                       )}
                     </>
