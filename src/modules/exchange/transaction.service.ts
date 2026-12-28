@@ -104,6 +104,12 @@ export interface RecordOptions {
   quiet?: boolean;
   /** Keeps it from the group; the office's own alerts still hear of it. */
   unannounced?: boolean;
+  /**
+   * A remittance's commission taken in other money: an exchange of that money
+   * for nothing, the whole of it kept. Only then may an exchange pay out nothing,
+   * in the money it took.
+   */
+  commission?: boolean;
 }
 
 export interface RecordedTransaction {
@@ -126,7 +132,8 @@ export async function record(
   db: DbClient = prisma,
   options: RecordOptions = {},
 ): Promise<RecordedTransaction> {
-  if (input.fromAmount <= 0n || input.toAmount <= 0n) {
+  const commission = Boolean(options.commission) && input.type === 'EXCHANGE';
+  if (input.fromAmount <= 0n || input.toAmount < 0n || (input.toAmount === 0n && !commission)) {
     throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
   }
   /*
@@ -138,7 +145,7 @@ export async function record(
   // A wallet cash-out or top-up is one currency through two balances, the
   // fee being the gap — the same shape as a remittance, for the same reason.
   const isRemittance = isRemittanceType(input.type) || isWalletType(input.type);
-  if (!isRemittance && input.fromCurrency === input.toCurrency) {
+  if (!isRemittance && !commission && input.fromCurrency === input.toCurrency) {
     throw errors.precondition('Both sides are the same currency', 'errors.sameCurrencyPair');
   }
   /*

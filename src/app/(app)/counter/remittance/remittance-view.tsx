@@ -149,6 +149,8 @@ export function RemittanceView({
   const [ownAmount, setOwnAmount] = useState('');
   /** The other money transferred into an office account rather than handed over. */
   const [secondByTransfer, setSecondByTransfer] = useState(false);
+  /** The other money is the commission, taken on top of a sum paid in full in the remittance's. */
+  const [secondFee, setSecondFee] = useState(false);
   const [secondChannel, setSecondChannel] = useState(config.transferChannels[0] ?? '');
   const [intakeChannel, setIntakeChannel] = useState(config.transferChannels[0] ?? '');
   /** Receiving: how the one collecting it is paid — notes, a transfer, or part of each. */
@@ -205,19 +207,25 @@ export function RemittanceView({
    * other money stands for the rest of the sum, and the server records it so.
    */
   const usingSecond = outgoing && secondOn && Boolean(secondCurrency) && secondCurrency !== currency;
+  /** The other money is the commission: the sum is paid in full in the remittance's, as without it. */
+  const secondIsFee = usingSecond && secondFee;
+  /** The other money stands for part of the sum. */
+  const secondIsPart = usingSecond && !secondFee;
   const secondAmountValue = scaleAmount(secondAmount);
   const ownValue = scaleAmount(ownAmount);
   /** The part of the sum the other money stands for. */
-  const secondValue = usingSecond && grossValue > 0n && ownValue < grossValue ? grossValue - ownValue : 0n;
-  const ownTooMuch = usingSecond && grossValue > 0n && ownAmount.trim() !== '' && ownValue >= grossValue;
+  const secondValue = secondIsPart && grossValue > 0n && ownValue < grossValue ? grossValue - ownValue : 0n;
+  const ownTooMuch = secondIsPart && grossValue > 0n && ownAmount.trim() !== '' && ownValue >= grossValue;
   const secondBad =
-    outgoing && secondOn && (!usingSecond || secondAmountValue <= 0n || ownAmount.trim() === '' || secondValue <= 0n);
+    outgoing &&
+    secondOn &&
+    (!usingSecond || secondAmountValue <= 0n || (secondIsPart && (ownAmount.trim() === '' || secondValue <= 0n)));
   const secondTransferred = usingSecond && secondByTransfer && Boolean(secondChannel);
-  /** What is paid in the remittance's money; all of it without other money. */
-  const ownPart = usingSecond ? ownValue : grossValue;
+  /** What is paid in the remittance's money; all of it without other money, or beside a commission. */
+  const ownPart = secondIsPart ? ownValue : grossValue;
 
-  // With other money the rest comes one way: notes, or a transfer of all of it.
-  const method = outgoing && secondOn && paidVia === 'SPLIT' ? 'CASH' : paidVia;
+  // With part in other money the rest comes one way: notes, or a transfer of all of it.
+  const method = outgoing && secondOn && !secondFee && paidVia === 'SPLIT' ? 'CASH' : paidVia;
   const byTransfer = outgoing && method !== 'CASH' && ownPart > 0n;
   const splitting = outgoing && method === 'SPLIT';
   const bankValue = scaleAmount(bankPart);
@@ -248,6 +256,7 @@ export function RemittanceView({
         amount: formatScaled(secondAmountValue.toString(), config.currencies.find((entry) => entry.code === secondCurrency)?.decimals ?? 2),
         currency: secondCurrency,
         account: secondTransferred ? secondChannel : null,
+        fee: secondIsFee,
       });
     }
   }
@@ -282,6 +291,7 @@ export function RemittanceView({
     setSecondAmount('');
     setOwnAmount('');
     setSecondByTransfer(false);
+    setSecondFee(false);
     setCounterpartyName('');
     setCounterpartyPhone('');
     setRecipientName('');
@@ -350,16 +360,23 @@ export function RemittanceView({
         notes: notes.trim() || null,
         intakeChannel: byTransfer ? intakeChannel : null,
         // With other money in notes, a transfer is of the rest only: the two together are a split.
-        intakeTransfer: split ? unscale(split.broker) : byTransfer && usingSecond && secondValue > 0n ? unscale(ownValue) : null,
+        intakeTransfer: split ? unscale(split.broker) : byTransfer && secondIsPart && secondValue > 0n ? unscale(ownValue) : null,
         second:
-          usingSecond && secondValue > 0n
+          secondIsPart && secondValue > 0n
             ? {
                 currency: secondCurrency,
                 amount: unscale(secondAmountValue),
                 own: unscale(ownValue),
                 channel: secondTransferred ? secondChannel : null,
               }
-            : null,
+            : secondIsFee && secondAmountValue > 0n
+              ? {
+                  currency: secondCurrency,
+                  amount: unscale(secondAmountValue),
+                  fee: true,
+                  channel: secondTransferred ? secondChannel : null,
+                }
+              : null,
         proof: outgoing ? proof : null,
         beneficiary: outgoing ? beneficiaryPhoto : null,
         notice: outgoing ? null : proof,
@@ -386,6 +403,7 @@ export function RemittanceView({
       setSecondAmount('');
       setOwnAmount('');
       setSecondByTransfer(false);
+      setSecondFee(false);
       setPayVia('CASH');
       setPayoutPart('');
       setPayoutAccount('');
@@ -471,6 +489,7 @@ export function RemittanceView({
       secondAmount,
       ownAmount,
       secondByTransfer,
+      secondFee,
       secondChannel,
       intakeChannel,
       payVia,
@@ -538,6 +557,7 @@ export function RemittanceView({
           setSecondAmount(kept.secondAmount ?? '');
           setOwnAmount(kept.ownAmount ?? '');
           setSecondByTransfer(Boolean(kept.secondByTransfer) && config.transferChannels.length > 0);
+          setSecondFee(Boolean(kept.secondFee));
           if (kept.secondChannel && config.transferChannels.includes(kept.secondChannel)) setSecondChannel(kept.secondChannel);
         }
         setPayVia(kept.payVia ?? 'CASH');
@@ -890,7 +910,7 @@ export function RemittanceView({
       {/* ============ How the customer pays ============ */}
       {outgoing && (
         <div className="rounded-2xl bg-surface p-3 ring-1 ring-border-subtle">
-          {secondOn ? (
+          {secondOn && !secondFee ? (
             // Two currencies: each its own panel, each paid in notes or by transfer.
             <>
               <p className="mb-3 text-xs font-medium text-content-secondary">{t('machine.intakeTitle')}</p>
@@ -1016,6 +1036,11 @@ export function RemittanceView({
                 setDone(null);
                 setSecondAmount(sanitiseAmount(raw, config.currencies.find((entry) => entry.code === secondCurrency)?.decimals ?? 2));
               }}
+              fee={secondFee}
+              onFee={(next) => {
+                setSecondFee(next);
+                setDone(null);
+              }}
               byTransfer={secondByTransfer}
               onByTransfer={(next) => {
                 setSecondByTransfer(next);
@@ -1029,6 +1054,7 @@ export function RemittanceView({
                 setSecondAmount('');
                 setOwnAmount('');
                 setSecondByTransfer(false);
+                setSecondFee(false);
                 setDone(null);
               }}
             />

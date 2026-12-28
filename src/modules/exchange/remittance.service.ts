@@ -147,8 +147,12 @@ export interface SendInput extends Common {
    * taken in the remittance's own money. No price is typed: the other money stands
    * for the rest of the sum, and is recorded as an exchange of its own at the
    * price that makes, whose proceeds go into the remittance.
+   *
+   * With `fee`, it is the commission instead: the sum is paid in full in the
+   * remittance's money, as without it, and the other money is taken on top and
+   * kept whole — no price, and `own` is not read.
    */
-  second?: { currency: string; amount: bigint; own: bigint; channel?: string | null } | null;
+  second?: { currency: string; amount: bigint; own: bigint; fee?: boolean; channel?: string | null } | null;
 }
 
 export interface ReceiveInput extends Common {
@@ -255,7 +259,8 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
     );
   }
   // Part in other money: what it comes to in the remittance's, worked out before anything is written.
-  const second = input.second ? await secondPart(input.second, input.currency, input.collected, db) : null;
+  const fee = input.second?.fee ? await feePart(input.second, input.currency, db) : null;
+  const second = input.second && !fee ? await secondPart(input.second, input.currency, input.collected, db) : null;
   // Transferred rather than handed over: into one of the counter's accounts.
   const secondChannel = input.second?.channel?.trim() || null;
   if (secondChannel && !(await transferChannels(db)).includes(secondChannel)) {
@@ -340,6 +345,32 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
       await tx.transaction.update({ where: { id: exchange.id }, data: { pairedId: posted.id } });
       await tx.transaction.update({ where: { id: posted.id }, data: { pairedId: exchange.id } });
     }
+    if (fee) {
+      // The commission in other money: taken whole, for nothing back, kept from the group as well.
+      const commission = await transactions.record(
+        {
+          type: 'EXCHANGE',
+          branchId: input.branchId,
+          customerId: input.customerId ?? null,
+          fromCurrency: fee.currency,
+          fromAmount: fee.amount,
+          intake: secondChannel ? { cash: 0n, broker: fee.amount } : undefined,
+          intakeChannel: secondChannel,
+          toCurrency: fee.currency,
+          toAmount: 0n,
+          rate: 100000000n,
+          profitAmount: fee.amount,
+          counterpartyName: input.counterpartyName ?? null,
+          counterpartyPhone: input.counterpartyPhone ?? null,
+          notes: `عمولة بعملة ثانية للحوالة ${posted.reference}`,
+        },
+        actor,
+        tx,
+        { unannounced: true, commission: true },
+      );
+      await tx.transaction.update({ where: { id: commission.id }, data: { pairedId: posted.id } });
+      await tx.transaction.update({ where: { id: posted.id }, data: { pairedId: commission.id } });
+    }
     for (const { kind, image } of photos) {
       await tx.transactionProof.create({
         data: {
@@ -354,6 +385,22 @@ export async function send(input: SendInput, actor: Actor, db: DbClient = prisma
     }
     return posted;
   }, db);
+}
+
+/** A remittance's commission taken in other money: which, and how much, as typed. */
+async function feePart(part: { currency: string; amount: bigint }, into: string, db: DbClient) {
+  const currency = part.currency.trim().toUpperCase();
+  if (currency === into) {
+    throw errors.precondition('The other money is the remittance’s own', 'errors.sameCurrencyPair');
+  }
+  if (part.amount <= 0n) {
+    throw errors.precondition('Amount must be greater than zero', 'errors.amountNotPositive');
+  }
+  const known = await db.currency.findFirst({ where: { code: currency, isActive: true, kind: 'FIAT' }, select: { code: true } });
+  if (!known) {
+    throw errors.precondition(`${currency} is not a currency the counter takes`, 'errors.currencyNotAllowed', { currency });
+  }
+  return { currency, amount: part.amount };
 }
 
 /**

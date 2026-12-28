@@ -456,7 +456,14 @@ export function TransactionDetail({
       {/* Paid partly in other money, or the exchange that paid it: the other half, one tap away. */}
       {paired && (
         <Alert tone="neutral" icon={<ArrowLeftRight />}>
-          {paired.type === 'EXCHANGE'
+          {paired.type === 'EXCHANGE' && Number(paired.toAmount) === 0
+            ? t('transactions.pairedFee', {
+                amount: `\u2066${plainFigure(paired.fromAmount)} ${paired.fromCurrency}\u2069`,
+                reference: `\u2066${paired.reference}\u2069`,
+              })
+            : transaction.type === 'EXCHANGE' && Number(transaction.toAmount) === 0
+              ? t('transactions.pairedFeeExchange', { reference: `\u2066${paired.reference}\u2069` })
+              : paired.type === 'EXCHANGE'
             ? t('transactions.pairedRemittance', {
                 // Each figure kept left to right inside the Arabic sentence: 1750 ILS, never ILS 1750.
                 amount: `\u2066${plainFigure(paired.fromAmount)} ${paired.fromCurrency}\u2069`,

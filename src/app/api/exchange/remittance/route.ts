@@ -55,14 +55,20 @@ const bodySchema = z.object({
   payoutBank: z.string().nullish(),
   payoutChannel: z.string().max(80).nullish(),
   payoutAccount: z.string().max(80).nullish(),
-  /** Sending: part paid in other money, in notes or into an account, beside `own` taken in the remittance's money. */
+  /**
+   * Sending: part paid in other money, in notes or into an account, beside `own`
+   * taken in the remittance's money — or, with `fee`, the commission in other
+   * money, on top of a sum paid in full.
+   */
   second: z
     .object({
       currency: z.string().min(2).max(8),
       amount: z.string().min(1).max(40),
-      own: z.string().min(1).max(40),
+      own: z.string().min(1).max(40).nullish(),
+      fee: z.boolean().nullish(),
       channel: z.string().max(80).nullish(),
     })
+    .refine((part) => part.fee || part.own, { message: 'own is required unless this is the commission' })
     .nullish(),
 });
 
@@ -101,7 +107,8 @@ export const POST = route<z.infer<typeof bodySchema>>({
             ? {
                 currency: body.second.currency,
                 amount: parseMoney(body.second.amount),
-                own: parseMoney(body.second.own),
+                own: body.second.fee ? 0n : parseMoney(body.second.own!),
+                fee: Boolean(body.second.fee),
                 channel: body.second.channel ?? null,
               }
             : null,

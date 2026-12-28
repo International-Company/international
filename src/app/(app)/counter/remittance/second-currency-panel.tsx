@@ -7,7 +7,8 @@ import { cn } from '@/ui/utils';
 /**
  * Part of a remittance paid in other money: which money, how it came — notes, or
  * a transfer into one of the office's accounts — and how much of it was taken.
- * No price: what was taken is written down as it was taken.
+ * No price: what was taken is written down as it was taken. Either it stands for
+ * part of the sum, or it is the commission, taken on top of a sum paid in full.
  */
 export function SecondCurrencyPanel({
   currencies,
@@ -16,6 +17,8 @@ export function SecondCurrencyPanel({
   onCurrency,
   amount,
   onAmount,
+  fee,
+  onFee,
   byTransfer,
   onByTransfer,
   channel,
@@ -29,6 +32,9 @@ export function SecondCurrencyPanel({
   onCurrency: (code: string) => void;
   amount: string;
   onAmount: (raw: string) => void;
+  /** The commission, on top of the sum, rather than part of the sum. */
+  fee: boolean;
+  onFee: (next: boolean) => void;
   /** Transferred into an office account rather than handed over. */
   byTransfer: boolean;
   onByTransfer: (next: boolean) => void;
@@ -76,7 +82,33 @@ export function SecondCurrencyPanel({
         ))}
       </div>
 
-      <AmountField label={t('remittance.second.amount', { currency })} currency={currency} value={amount} onChange={onAmount} />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-content-tertiary">{t('remittance.second.what')}</span>
+        <div className="flex gap-1 rounded-full bg-surface p-1 ring-1 ring-border-subtle">
+          {([false, true] as const).map((option) => (
+            <button
+              key={String(option)}
+              type="button"
+              aria-pressed={fee === option}
+              onClick={() => onFee(option)}
+              className={cn(
+                'h-8 rounded-full px-3 text-xs font-semibold transition-colors',
+                fee === option ? 'bg-primary text-white shadow-[var(--shadow-sm)]' : 'text-content-tertiary hover:text-content-secondary',
+              )}
+            >
+              {option ? t('remittance.second.fee') : t('remittance.second.part')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {fee && <p className="text-[0.6875rem] text-content-tertiary">{t('remittance.second.feeNote')}</p>}
+
+      <AmountField
+        label={t(fee ? 'remittance.second.feeAmount' : 'remittance.second.amount', { currency })}
+        currency={currency}
+        value={amount}
+        onChange={onAmount}
+      />
       <MethodChoice byTransfer={byTransfer} onByTransfer={onByTransfer} channel={channel} onChannel={onChannel} channels={channels} />
     </div>
   );
@@ -112,6 +144,8 @@ export interface PaymentLine {
   currency: string;
   /** Notes, or a transfer into this account. */
   account: string | null;
+  /** The commission, paid on top of the sum. */
+  fee?: boolean;
 }
 
 /**
@@ -128,7 +162,10 @@ export function PaymentSummary({ lines, total, currency }: { lines: PaymentLine[
           <li key={index} className="flex items-center justify-between gap-3 py-2">
             <span className="inline-flex min-w-0 items-center gap-2 text-sm text-content-secondary">
               {line.account ? <Landmark className="size-4 shrink-0 text-primary-text" /> : <Banknote className="size-4 shrink-0 text-success-text" />}
-              <span className="truncate">{line.account ? `${t('remittance.second.transfer')} · ${line.account}` : t('remittance.second.cash')}</span>
+              <span className="truncate">
+                {line.fee ? `${t('remittance.second.fee')} · ` : ''}
+                {line.account ? `${t('remittance.second.transfer')} · ${line.account}` : t('remittance.second.cash')}
+              </span>
             </span>
             <span className="text-end">
               <span className="block font-semibold tabular-nums text-content ltr-content">

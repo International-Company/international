@@ -115,6 +115,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           select: { fromCurrency: true, fromAmount: true, toAmount: true, rate: true, intakeBrokerAmount: true, intakeBankChannel: true },
         })
       : null;
+  // The other money was the commission, on top of a sum paid in full: nothing of it went into the sum.
+  const feePaid = paired?.toAmount === 0n;
 
   const isExchange = transaction.toCurrency !== transaction.fromCurrency;
   // A gold customer's USDT: credited to the gold section, and the paper says so in large.
@@ -301,7 +303,23 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                     </td>
                   </tr>
 
-                  {paired && (
+                  {paired && feePaid && (
+                    <>
+                      <tr>
+                        <td className="py-1">{t('receipt.feeInOther', { currency: paired.fromCurrency })}</td>
+                        <td className="py-1 text-end font-semibold" dir="ltr">
+                          {toDecimalString(paired.fromAmount, 2)} {paired.fromCurrency}
+                        </td>
+                      </tr>
+                      {paired.intakeBrokerAmount > 0n && (
+                        <tr>
+                          <td className="py-1">{t('receipt.paidByTransfer')}</td>
+                          <td className="py-1 text-end font-semibold">{paired.intakeBankChannel ?? '—'}</td>
+                        </tr>
+                      )}
+                    </>
+                  )}
+                  {paired && !feePaid && (
                     <>
                       <tr>
                         <td className="py-1">{t('receipt.paidInOther', { currency: paired.fromCurrency })}</td>
@@ -414,7 +432,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                     Paid both ways: the customer's money came part by transfer,
                     part in notes, and the paper says how much each way.
                   */}
-                  {!paired && transaction.intakeBrokerAmount > 0n && transaction.intakeCashAmount > 0n && (
+                  {(!paired || feePaid) && transaction.intakeBrokerAmount > 0n && transaction.intakeCashAmount > 0n && (
                     <>
                       <tr className={`border-t ${rule}`}>
                         <td className="py-1">
