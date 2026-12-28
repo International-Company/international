@@ -13,8 +13,6 @@ import { cn } from '@/ui/utils';
 import { foldSearch, searchRank } from '@/modules/remit-info/world';
 import { BASES, BASE_NAMES, figure, methodServes, quote, quoteText, type Base, type Direction, type Method, type Rates } from '@/modules/remit-info/remit-info';
 import { Flag } from '../../counter/remit-info/flag';
-import { QrCode } from '@/core/qr/qr-code';
-import { encodeQr, QR_QUIET_ZONE } from '@/core/qr/encoder';
 import { accountMessages, accountsInfoText, countryInfoText, usdtInfoText, type OfficeAccount, type OfficeAddress } from '@/modules/whatsapp/customer-info-text';
 
 interface Country {
@@ -326,7 +324,7 @@ function AccountsTab({
       for (; done < messages.length; done++) {
         const message = messages[done]!;
         const withQr = qrAddress && message.addressId === qrAddress.id;
-        await onSend(message.text, withQr ? qrJpeg(qrAddress.address) : undefined);
+        await onSend(message.text, withQr ? await addressCard(qrAddress.id) : undefined);
         setGone(done + 1);
       }
       onDone();
@@ -420,9 +418,8 @@ function AccountsTab({
                 )}
               >
                 {qrAddress && message.addressId === qrAddress.id && (
-                  <span className="mb-2 flex justify-center rounded-lg bg-white p-2">
-                    <QrCode value={qrAddress.address} size={132} title={qrAddress.address} />
-                  </span>
+                  // eslint-disable-next-line @next/next/no-img-element -- the server draws it; nothing for next/image to size.
+                  <img src={addressCardUrl(qrAddress.id)} alt={qrAddress.address} className="mb-2 block w-56 max-w-full rounded-lg ring-1 ring-black/5" />
                 )}
                 {message.copy ? (
                   <span dir="ltr" className="block break-all font-semibold">
@@ -440,7 +437,13 @@ function AccountsTab({
           {!started && (
             <button
               type="button"
-              onClick={() => onUse(accountsInfoText(accounts, addresses), qrAddress ? qrJpeg(qrAddress.address) : undefined)}
+              onClick={async () => {
+                try {
+                  onUse(accountsInfoText(accounts, addresses), qrAddress ? await addressCard(qrAddress.id) : undefined);
+                } catch (cause) {
+                  toast.error('تعذّر تجهيز صورة العنوان', why(cause));
+                }
+              }}
               className="w-full py-1 text-center text-xs font-semibold text-primary-text hover:underline"
             >
               ضعها في رسالة واحدة بدلاً من ذلك
@@ -530,25 +533,18 @@ function AccountsEditor({ accounts, onSave, onCancel }: { accounts: OfficeAccoun
   );
 }
 
+const addressCardUrl = (id: string) => `/api/inbox/info/address-card/${encodeURIComponent(id)}`;
+
 /**
- * An address's QR as the photo that goes with the message: black on white, a
- * wide quiet margin, nothing else on it, as the USDT counter draws it. Base64
- * JPEG, the form every photo in the reply box takes.
+ * An address's card as the photo that goes with the message — its QR, network
+ * and warning on the office's card, drawn by the server as the USDT receipt is.
+ * Base64, the form every photo in the reply box takes.
  */
-function qrJpeg(value: string): string {
-  const matrix = encodeQr(value, { level: 'Q' });
-  const extent = matrix.size + QR_QUIET_ZONE * 2;
-  const scale = Math.max(8, Math.ceil(720 / extent));
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = extent * scale;
-  const context = canvas.getContext('2d')!;
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#000000';
-  matrix.modules.forEach((row, y) =>
-    row.forEach((dark, x) => {
-      if (dark) context.fillRect((x + QR_QUIET_ZONE) * scale, (y + QR_QUIET_ZONE) * scale, scale, scale);
-    }),
-  );
-  return canvas.toDataURL('image/jpeg', 0.95).split(',')[1]!;
+async function addressCard(id: string): Promise<string> {
+  const response = await fetch(addressCardUrl(id), { credentials: 'same-origin' });
+  if (!response.ok) throw new Error('تعذّر تجهيز صورة العنوان');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
 }

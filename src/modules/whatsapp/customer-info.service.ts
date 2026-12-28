@@ -6,6 +6,7 @@ import { listInfoCountries } from '@/modules/remit-info/remit-info.service';
 import { listActiveRates } from '@/modules/exchange/rates.service';
 import { networkLabel } from '@/lib/network-label';
 import type { OfficeAccount } from './customer-info-text';
+import { depositCardImage } from './deposit-card-image';
 
 /**
  * What the inbox's «معلومات» button draws on: the remittance sheet's active
@@ -50,6 +51,29 @@ export async function saveOfficeAccounts(accounts: OfficeAccount[], actor: Actor
   return clean;
 }
 
+const GIVEN_NETWORKS = ['TRON', 'ETHEREUM', 'BSC', 'BINANCE'];
+
+/**
+ * The picture of one of the addresses the inbox gives out: its QR, network and
+ * warning on the office's card. Only an address the list above would offer.
+ * JPEG, the form every photo in the reply box takes; PNG where there is no image tool.
+ */
+export async function addressCard(id: string): Promise<{ data: Buffer; mimeType: string }> {
+  const wallet = await prisma.wallet.findFirst({
+    where: { id, isActive: true, isCounterAddress: true, network: { in: GIVEN_NETWORKS } },
+    select: { network: true, address: true },
+  });
+  if (!wallet) throw errors.notFound('Address', id);
+  const office = (await settings.getString('company.name.ar').catch(() => '')).trim();
+  const png = depositCardImage({ office, network: networkLabel(wallet.network), address: wallet.address });
+  try {
+    const { default: sharp } = await import('sharp');
+    return { data: await sharp(png).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer(), mimeType: 'image/jpeg' };
+  } catch {
+    return { data: png, mimeType: 'image/png' };
+  }
+}
+
 export async function customerInfo(actor: Actor) {
   const [countries, rates, accounts, wallets, currencies] = await Promise.all([
     listInfoCountries(false),
@@ -78,7 +102,7 @@ export async function customerInfo(actor: Actor) {
     accounts,
     // Only a network a customer's app can send on: a test or hand-kept entry is not an address to give out.
     addresses: wallets
-      .filter((wallet) => ['TRON', 'ETHEREUM', 'BSC', 'BINANCE'].includes(wallet.network))
+      .filter((wallet) => GIVEN_NETWORKS.includes(wallet.network))
       .map((wallet) => ({ id: wallet.id, label: wallet.labelAr, network: networkLabel(wallet.network), address: wallet.address })),
     canEditAccounts: canEditAccounts(actor),
   };
