@@ -1,5 +1,6 @@
 import 'server-only';
 import { Resvg } from '@resvg/resvg-js';
+import { currencyName, hasArabicName } from '@/modules/whatsapp/currency-name';
 import { C, FONTS, logoDataUri, PAD, RIGHT, t, W } from '@/modules/whatsapp/usdt-receipt-image';
 
 /**
@@ -14,6 +15,8 @@ export interface UsdtNotice {
   network: string;
   confirmed: boolean;
   part: { number: number; amount: string } | null;
+  /** What the deal was recorded at, in the money paid out for it. */
+  recorded?: { amount: string; currency: string } | null;
   from: string;
   to: string;
   hash: string;
@@ -70,6 +73,10 @@ export function usdtNoticeSvg(notice: UsdtNotice, logoUri: string | null = logoD
   };
 
   if (notice.part) line(notice.part.number === 1 ? 'نصيب الحركة الأولى' : 'نصيب الحركة الثانية', `${notice.part.amount} ${notice.token}`);
+  if (notice.recorded) {
+    const { amount, currency } = notice.recorded;
+    line('المسجّل في الحركة', hasArabicName(currency) ? `\u200f${amount} ${currencyName(currency)}` : `${amount} ${currency}`);
+  }
   line('الشبكة', notice.network);
   line('وقت الوصول', notice.when);
   if (notice.block) line('رقم البلوك', notice.block);

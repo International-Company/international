@@ -23,6 +23,8 @@ export interface UsdtNotice {
   wallet: { label: string; labelAr: string };
   part: { number: number; amount: string } | null;
   explorer: { tx: string | null; name: string | null };
+  /** What the deal was recorded at, in the money paid out for it; none before it is recorded. */
+  recorded?: { amount: string; currency: string } | null;
 }
 
 /** The notices of the transfers behind a deal, as the network's API gave them. */
@@ -114,6 +116,13 @@ export function UsdtNoticeCard({ notice, image }: { notice: UsdtNotice; image?: 
       </header>
 
       <dl className="divide-y divide-border-subtle px-3 text-sm">
+        {notice.recorded && (
+          <Line label={t('usdtNotice.recorded')}>
+            <span className="font-bold tabular-nums">
+              <Money value={notice.recorded.amount} currency={notice.recorded.currency} />
+            </span>
+          </Line>
+        )}
         {notice.part && (
           <Line label={t(notice.part.number === 1 ? 'usdtNotice.firstPart' : 'usdtNotice.secondPart')}>
             <Money value={notice.part.amount} currency={notice.tokenSymbol} />

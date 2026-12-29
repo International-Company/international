@@ -57,6 +57,12 @@ export async function noticesOf(deal: Deal, db: DbClient = prisma) {
     if (row) rows.push(row);
   }
 
+  // What the deal was recorded at, in the money paid out for it: one figure, the deal's own.
+  const value = rows.length
+    ? await db.transaction.findUnique({ where: { id: deal.id }, select: { toAmount: true, toCurrency: true } })
+    : null;
+  const recorded = value && value.toAmount > 0n ? { amount: value.toAmount, currency: value.toCurrency } : null;
+
   return rows.map((row) => {
     const split = row.splitSettled > 0n;
     const second = split && row.linkedTransactionId === deal.id;
@@ -77,6 +83,7 @@ export async function noticesOf(deal: Deal, db: DbClient = prisma) {
       /** A transfer paid out as two deals: which this is, and the coins that are its own. */
       part: split ? { number: second ? 2 : 1, amount: second ? row.amount - row.splitSettled : row.splitSettled } : null,
       explorer: { tx: explorer.tx, name: explorer.name },
+      recorded,
     };
   });
 }
@@ -99,6 +106,7 @@ export async function noticeImage(dealId: string, transferId: string, actor: Act
     network: networkLabel(notice.network),
     confirmed: notice.confirmed,
     part: notice.part && { number: notice.part.number, amount: formatFigure(notice.part.amount) },
+    recorded: notice.recorded && { amount: formatFigure(notice.recorded.amount), currency: notice.recorded.currency },
     from: notice.fromAddress,
     to: notice.toAddress,
     hash: notice.txHash,

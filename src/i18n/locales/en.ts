@@ -3083,6 +3083,7 @@ const en = {
     verify: 'Check on {name}',
     save: 'Notice picture',
     saveFailed: 'The picture could not be made. Try again.',
+    recorded: 'Recorded at',
   },
   tiktokAccounts: {
     title: 'Withdrawal numbers',

@@ -18,6 +18,7 @@ const db = (rows: object[], logged: object | null = null) =>
   ({
     chainTransaction: { findMany: async () => rows, findUnique: async () => logged },
     auditLog: { findFirst: async () => (logged ? { entityId: 'c1' } : null) },
+    transaction: { findUnique: async () => ({ toAmount: 3650n * ONE, toCurrency: 'ILS' }) },
   }) as never;
 const deal = (over: object = {}) => ({ id: 'd1', type: 'USDT_RECEIVE', notes: null as string | null, createdAt: at, ...over });
 
@@ -25,6 +26,7 @@ test('a deal paid with one transfer has its notice, with nothing said of parts',
   const [notice] = await noticesOf(deal(), db([transfer({ linkedTransactionId: 'd1' })]));
   assert.equal(notice!.part, null);
   assert.equal(notice!.explorer.name, 'TronScan');
+  assert.deepEqual(notice!.recorded, { amount: 3650n * ONE, currency: 'ILS' });
 });
 
 test('a transfer split in two says in each deal what is its own', async () => {
@@ -52,4 +54,14 @@ test('the picture is drawn, a Binance one without a block', () => {
   const svg = usdtNoticeSvg(notice, null);
   assert.ok(svg.includes('&lt;123&gt;') && !svg.includes('رقم البلوك'));
   assert.equal(usdtNoticeImage(notice).subarray(1, 4).toString(), 'PNG');
+});
+
+test('the picture says what the deal was recorded at, the shekel by its Arabic name', () => {
+  const notice = {
+    office: '', amount: '1,000', token: 'USDT', network: 'TRON', confirmed: true, part: null,
+    recorded: { amount: '3,650', currency: 'ILS' }, from: 'a', to: 'b', hash: 'c', block: null, when: '',
+  };
+  const svg = usdtNoticeSvg(notice, null);
+  assert.ok(svg.includes('المسجّل في الحركة') && svg.includes('3,650 شيكل'));
+  assert.ok(!usdtNoticeSvg({ ...notice, recorded: null }, null).includes('المسجّل في الحركة'));
 });

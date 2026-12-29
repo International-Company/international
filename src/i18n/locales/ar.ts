@@ -3082,6 +3082,7 @@ const ar: Dictionary = {
     verify: 'تحقق على {name}',
     save: 'صورة الإشعار',
     saveFailed: 'تعذّر تجهيز الصورة، حاول مرة أخرى.',
+    recorded: 'المسجّل في الحركة',
   },
   tiktokAccounts: {
     title: 'أرقام السحب',
