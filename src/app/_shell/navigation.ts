@@ -173,6 +173,13 @@ export const NAVIGATION: NavSection[] = [
         notForInquiry: true,
       },
       {
+        // Each customer's own groups on the company number, linked by the staff.
+        href: '/manage/customer-groups',
+        labelKey: 'nav.customerGroups',
+        icon: 'customers',
+        permissions: ['customers.whatsapp'],
+      },
+      {
         // Each country linked to its agent's group: the remittance goes there with a tap.
         href: '/manage/remittance-routes',
         labelKey: 'nav.remittanceRoutes',
@@ -512,6 +519,7 @@ const LANDING = [
   '/bank-log',
   '/manage/remittance-board',
   '/manage/remittance-routes',
+  '/manage/customer-groups',
   '/counter/remittance',
   '/counter/remit-info',
   '/treasury/handovers',

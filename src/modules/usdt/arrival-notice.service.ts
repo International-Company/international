@@ -98,9 +98,20 @@ export async function noticeImage(dealId: string, transferId: string, actor: Act
   if (!deal) throw errors.notFound('Transaction', dealId);
   const notice = (await noticesOf(deal)).find((entry) => entry.id === transferId);
   if (!notice) throw errors.notFound('ChainTransaction', transferId);
+  return pictureOf(notice, (await settings.getString('company.name.ar').catch(() => '')).trim());
+}
 
+/** Every notice of a deal as a picture, oldest first: for the customer's own group. */
+export async function noticePictures(deal: Deal): Promise<Buffer[]> {
+  const notices = await noticesOf(deal);
+  if (notices.length === 0) return [];
+  const office = (await settings.getString('company.name.ar').catch(() => '')).trim();
+  return notices.map((notice) => pictureOf(notice, office));
+}
+
+function pictureOf(notice: Awaited<ReturnType<typeof noticesOf>>[number], office: string): Buffer {
   return usdtNoticeImage({
-    office: (await settings.getString('company.name.ar').catch(() => '')).trim(),
+    office,
     amount: formatFigure(notice.amount),
     token: notice.tokenSymbol,
     network: networkLabel(notice.network),

@@ -1090,12 +1090,31 @@ model Customer {
   depositRequests UsdtDepositRequest[]
   wallets         CustomerWallet[]
   payouts         CustomerPayout[]
+  groups          CustomerGroup[]
 
   @@index([fullNameEn])
   @@index([fullNameAr])
   @@index([phone])
   @@index([kycStatus])
   @@map("customers")
+}
+
+/// A customer's own WhatsApp group on the company number, linked by the staff:
+/// where their receipts may go, as an answer to what they posted there. One
+/// group is one customer's; a customer may have several. Never linked by the
+/// system on its own — it only suggests.
+model CustomerGroup {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// The group's WhatsApp address (…@g.us).
+  chat        String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+  @@index([chat])
+  @@map("customer_groups")
 }
 
 /// A wallet address a customer has sent USDT from.

@@ -115,6 +115,22 @@ export async function usdtReceiptPicture(transactionId: string): Promise<Buffer 
   return receiptPng(transactionId, deal);
 }
 
+/**
+ * The receipt and the words under it, as the customer is sent them on the
+ * private number: for their own group, sent from the company number.
+ */
+export async function usdtReceiptMessage(transactionId: string): Promise<{ png: Buffer; caption: string } | null> {
+  const deal = await prisma.transaction.findUnique({ where: { id: transactionId }, select: RECEIPT_DEAL });
+  if (!deal || deal.type !== 'USDT_RECEIVE' || deal.status === 'REVERSED') return null;
+  const template = await settings.getString('usdt.receiptCaption').catch(() => null);
+  const caption = receiptCaption(template ?? DEFAULT_CAPTION, {
+    coins: `${formatFigure(deal.fromAmount)} ${deal.fromCurrency}`,
+    total: amountInArabic(formatFigure(deal.toAmount), deal.toCurrency),
+    customer: deal.customer?.fullNameAr ?? deal.counterpartyName ?? null,
+  });
+  return { png: await receiptPng(transactionId, deal), caption };
+}
+
 export async function tellUsdtReceipt(
   transactionId: string,
   actor: { name: string },

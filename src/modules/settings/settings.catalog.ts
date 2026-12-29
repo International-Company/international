@@ -534,6 +534,14 @@ export const SETTINGS: SettingDefinition[] = [
       'عند استلام USDT من عميل له ملف، يُرسل له إيصال على واتساب من الرقم الخاص: ما وصل، وما يستحقه وكيف يُدفع، والتاريخ. بدون السعر أو رقم المعاملة. يستطيع التلر إلغاءه لمعاملة بعينها من شاشة الاستلام.',
   },
   {
+    key: 'usdt.groupReceiptDefault', category: 'usdt', type: 'boolean', defaultValue: false,
+    labelEn: "Send to the customer's group by default", labelAr: 'الإرسال إلى مجموعة الزبون مفعّل تلقائياً',
+    descriptionEn:
+      "When USDT is taken in from a customer with a linked group, the option to send the receipt and the received notice to their group starts ticked. The teller can untick it for one deal. Off, the option is still there to tick by hand.",
+    descriptionAr:
+      'عند استلام USDT من زبون له مجموعة مربوطة، يكون خيار إرسال الإيصال وإشعار الاستلام إلى مجموعته مفعّلاً من البداية، ويستطيع التلر إلغاءه لمعاملة بعينها. عند الإيقاف يبقى الخيار موجوداً ويفعّله التلر بيده.',
+  },
+  {
     // Another coin on the Binance account is priced at the world's price; the
     // teller may take off a margin of their own, up to this.
     key: 'usdt.coinMarginMax', category: 'usdt', type: 'number', defaultValue: 5, min: 0, max: 50,

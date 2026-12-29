@@ -39,6 +39,7 @@ import { payoutAtPercent, validPercent } from '@/modules/usdt/percent-payout';
 import { tellerPriceAllowed, withinEditLimit } from '@/modules/usdt/payout-edit';
 import { TxDetailDialog } from './tx-detail';
 import { CoinConverterButton } from './coin-converter';
+import { GroupReceipt, type GroupReceiptChoice } from './group-receipt';
 
 /**
  * Taking USDT at the window: the address, then the log of what actually landed.
@@ -242,6 +243,8 @@ export function ReceiveFlow({
   const [tellCustomer, setTellCustomer] = useState(true);
   /** A passer-by's receipt, to the number given for them: only when ticked. */
   const [tellWalkIn, setTellWalkIn] = useState(false);
+  /** The receipt and the notice to the customer's own group too, as a reply to a photo posted there. */
+  const [groupReceipt, setGroupReceipt] = useState<GroupReceiptChoice | null>(null);
   const [savedPayouts, setSavedPayouts] = useState<SavedPayout[]>([]);
   const [recording, setRecording] = useState(false);
   const [done, setDone] = useState<{ id: string; reference: string } | null>(null);
@@ -865,6 +868,7 @@ export function ReceiveFlow({
           gold: forGold,
           // On file, or about to be: as ticked, on by default. A passer-by: only when asked.
           tellCustomer: customer || saveCustomer ? tellCustomer : tellWalkIn && Boolean(counterpartyPhone.trim()),
+          groupReceipt: customer && groupReceipt ? groupReceipt : undefined,
         },
       );
       toast.success(t('receive.recorded'), created.reference);
@@ -1998,6 +2002,8 @@ export function ReceiveFlow({
                 </span>
               </label>
             )}
+            {/* Their own group too, from the company number: only for a customer with one linked. */}
+            <GroupReceipt customerId={customer?.id ?? null} onChange={setGroupReceipt} />
             {!customer && !saveCustomer && counterpartyPhone.trim() && (
               <label className="flex cursor-pointer items-start gap-2 rounded-xl px-3 py-2 text-sm text-content-secondary ring-1 ring-border-subtle">
                 <input

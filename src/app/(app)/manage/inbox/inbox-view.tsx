@@ -102,6 +102,7 @@ import {
 } from './organise-ui';
 import { InfoDialog } from './info-dialog';
 import { NewGroupDialog, type Members } from './group-people';
+import { GroupCustomerChip } from './group-customer';
 
 interface ChatRow {
   id: string;
@@ -471,6 +472,7 @@ function Conversations({
   canShare = false,
   canHide = false,
   canGroup = false,
+  customerLinks,
   monitor = false,
   may = ALL,
 }: {
@@ -493,6 +495,8 @@ function Conversations({
   canHide?: boolean;
   /** May make groups and add people to them: the supervisor and the manager. */
   canGroup?: boolean;
+  /** The company number's groups show whose customer's they are; `link` when this person may change it. */
+  customerLinks?: { link: boolean };
   /** Shows who waits on an answer and who has waited too long, above the list: the inquiries desk. */
   monitor?: boolean;
   /** What the manager lets this person do here; the server refuses the rest whatever the screen shows. */
@@ -2364,6 +2368,9 @@ function Conversations({
                 >
                   <Search className="size-5" />
                 </button>
+                {thread.group && customerLinks && (
+                  <GroupCustomerChip chatId={thread.id} groupName={thread.name ?? ''} canLink={customerLinks.link} />
+                )}
                 {thread.phone && !isVeiled(thread.phone) && (
                   <a
                     href={`https://wa.me/${thread.phone}`}
@@ -3333,6 +3340,7 @@ export function InboxView({
   canGroup = false,
   canNotice = true,
   canPay = true,
+  canLinkCustomers = false,
   monitor = false,
   may = ALL,
 }: {
@@ -3340,6 +3348,8 @@ export function InboxView({
   canGroup?: boolean;
   canNotice?: boolean;
   canPay?: boolean;
+  /** May give a group to a customer: who may also look customers up. */
+  canLinkCustomers?: boolean;
   monitor?: boolean;
   may?: InboxRights;
 }) {
@@ -3400,6 +3410,7 @@ export function InboxView({
         canShare={canWatch}
         canHide={canWatch}
         canGroup={canGroup}
+        customerLinks={{ link: canLinkCustomers }}
         monitor={monitor}
         may={may}
       />

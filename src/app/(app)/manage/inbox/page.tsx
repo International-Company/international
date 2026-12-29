@@ -23,6 +23,8 @@ export default async function InboxPage() {
       monitor={inquiryOnly(session.user.permissions)}
       may={inboxRights(session.user.permissions)}
       canPay={!inquiryOnly(session.user.permissions)}
+      // Giving a group to its customer: who may look customers up.
+      canLinkCustomers={session.user.permissions.includes('customers.view')}
     />
   );
 }

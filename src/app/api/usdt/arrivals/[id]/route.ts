@@ -5,6 +5,7 @@ import { withTransaction } from '@/core/db/prisma';
 import { parseMoney } from '@/core/money/money';
 import * as counter from '@/modules/usdt/counter.service';
 import { tellUsdtReceipt } from '@/modules/whatsapp/usdt-receipt';
+import { sendUsdtToGroup } from '@/modules/whatsapp/usdt-group-receipt';
 import { createLogger } from '@/core/logger/logger';
 
 const log = createLogger('usdt:arrivals');
@@ -82,6 +83,8 @@ const bodySchema = z.object({
   gold: z.boolean().default(false),
   /** Send the customer their receipt on WhatsApp; on unless the teller left it out. */
   tellCustomer: z.boolean().default(true),
+  /** The receipt and the notice to one of the customer's own groups, as a reply to a photo posted there. */
+  groupReceipt: z.object({ chatId: z.string().min(1).max(40), quoteId: z.string().min(1).max(40).nullish() }).nullish(),
   notes: z.string().max(1000).nullish(),
 });
 
@@ -96,7 +99,7 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
   permissions: ['usdt.counter.use', 'exchange.transaction.create'],
   paramsSchema,
   bodySchema,
-  handler: async ({ params, body, actor }) => {
+  handler: async ({ params, body, actor, session }) => {
     if (!actor.branchId) throw errors.precondition('No branch is assigned', 'errors.noBranch');
 
     const branchId = actor.branchId;
@@ -142,6 +145,13 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
       // With no customer on file, the teller ticked it for the number on the deal.
       void tellUsdtReceipt(created.id, actor, { walkIn: !body.customerId }).catch((error) =>
         log.warn('Could not send a customer their USDT receipt', { error }),
+      );
+    }
+    // Their own group, from the company number: also after the deal stands, never undoing it.
+    if (body.groupReceipt && body.customerId) {
+      const by = { id: actor.id, name: session.user.fullNameAr || actor.name };
+      void sendUsdtToGroup(created.id, body.groupReceipt, by).catch((error) =>
+        log.warn('Could not send a customer group its USDT receipt', { error }),
       );
     }
     return created;
