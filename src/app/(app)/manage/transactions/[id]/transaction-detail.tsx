@@ -795,13 +795,16 @@ export function TransactionDetail({
               );
             })}
 
-          {/* --- The bank's receipt, from the bank desk ------------------- */}
-          {proofs.some((proof) => proof.kind === 'TRANSFER') && (
-            <Card>
-              <CardHeader title={t('bank.receipt')} />
+          {/* --- The bank's receipt, from the bank desk; the agent's notice, from the remittance's group --- */}
+          {([
+            ['TRANSFER', t('bank.receipt')],
+            ['DELIVERY', t('remittance.deliveryNotice')],
+          ] as const).map(([kind, title]) => proofs.some((proof) => proof.kind === kind) && (
+            <Card key={kind}>
+              <CardHeader title={title} />
               <CardBody className="grid grid-cols-3 gap-2">
                 {proofs
-                  .filter((proof) => proof.kind === 'TRANSFER')
+                  .filter((proof) => proof.kind === kind)
                   .map((proof) => (
                     <a
                       key={proof.id}
@@ -812,14 +815,14 @@ export function TransactionDetail({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={`/api/manage/transactions/${transaction.id}/proofs/${proof.id}`}
-                        alt={t('bank.receipt')}
+                        alt={title}
                         className="aspect-square w-full rounded-lg object-cover ring-1 ring-border-subtle"
                       />
                     </a>
                   ))}
               </CardBody>
             </Card>
-          )}
+          ))}
 
           {/* --- What it did to the drawers ------------------------------ */}
           <Card>

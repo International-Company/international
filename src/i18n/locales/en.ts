@@ -1974,6 +1974,7 @@ const en = {
     paypal: 'PayPal',
     paypalOutHint: 'Sent from the PayPal account in dollars; it comes off the PayPal balance, not the correspondent.',
     paypalInHint: 'Arrived on the PayPal account in dollars; it goes onto the PayPal balance, not the correspondent.',
+    deliveryNotice: 'Delivery notice',
     second: {
       add: 'Pay in another currency',
       title: 'Second currency — {currency}',

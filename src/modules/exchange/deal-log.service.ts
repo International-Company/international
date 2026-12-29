@@ -373,7 +373,7 @@ export interface RowNotices {
 export const NOTICES_REACH = 300;
 
 const RECEIVED_PROOFS = ['PAYMENT', 'NOTICE'];
-const DELIVERED_PROOFS = ['TRANSFER'];
+const DELIVERED_PROOFS = ['TRANSFER', 'DELIVERY'];
 
 export async function noticesOf(rows: LogRow[]): Promise<Map<string, RowNotices>> {
   const dealIds = rows.filter((row) => row.kind === 'deal').map((row) => row.id);

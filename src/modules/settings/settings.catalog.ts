@@ -671,6 +671,15 @@ export const SETTINGS: SettingDefinition[] = [
       'عند تفعيله تُرسل كل عملية إلى المجموعة المختارة أعلاه فور تسجيلها، وكذلك كل حذف. يحتاج ربط الرقم واختيار المجموعة.',
   },
   {
+    key: 'whatsapp.remittanceDeliveryNotices', category: 'whatsapp', type: 'boolean', defaultValue: false,
+    labelEn: 'Keep delivery notices from the remittance groups',
+    labelAr: 'جلب إشعارات التسليم من مجموعات الحوالات',
+    descriptionEn:
+      'When on, a photo sent in reply to a remittance’s message in its group is kept on the remittance as its delivery notice, and shows on its page and in the movements log’s file. Nothing is written in the group.',
+    descriptionAr:
+      'عند تفعيله، كل صورة تُرسل رداً على رسالة الحوالة في مجموعتها تُحفظ مع الحوالة كإشعار تسليم، وتظهر في صفحتها وفي ملف السجل المفصّل. لا يُكتب شيء في المجموعة.',
+  },
+  {
     key: 'whatsapp.cancelMark', category: 'whatsapp', type: 'boolean', defaultValue: true,
     labelEn: '❌ on a cancelled deal’s message',
     labelAr: '❌ على رسالة العملية الملغاة',

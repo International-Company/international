@@ -1,4 +1,5 @@
 import 'server-only';
+import { registerRemittanceDelivery } from '@/modules/exchange/remittance-delivery.service';
 import { prisma } from '@/core/db/prisma';
 import { createLogger } from '@/core/logger/logger';
 import { registerJob, startWorker } from '@/core/jobs/worker';
@@ -49,6 +50,7 @@ export function bootstrap(): void {
   registerGroupForward();
   registerGroupFeed();
   registerGroupMarks();
+  registerRemittanceDelivery();
   registerReverseGroup();
   registerPrivateBot();
   registerJobHandlers();

@@ -1365,6 +1365,8 @@ model Transaction {
   @@index([transferConfirmedAt])
   @@index([customerId])
   @@index([pairedId])
+  /// A reply in a group is matched to its deal by the message it answers.
+  @@index([announcedChat, announcedMessageId])
   @@map("transactions")
 }
 
