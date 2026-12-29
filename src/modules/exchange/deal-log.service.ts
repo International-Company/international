@@ -412,6 +412,10 @@ export async function noticesOf(rows: LogRow[]): Promise<Map<string, RowNotices>
       : [],
   ]);
 
+  // A USDT taken in: the receipt the customer is sent, drawn again, first among what came in.
+  for (const row of rows) {
+    if (row.kind === 'deal' && row.type === 'USDT_RECEIVE' && row.status !== 'REVERSED') entry(`deal:${row.id}`).received.push(`u_${row.id}`);
+  }
   for (const proof of proofs) {
     const at = entry(`deal:${proof.transactionId}`);
     (DELIVERED_PROOFS.includes(proof.kind) ? at.delivered : at.received).push(`p_${proof.id}`);
@@ -443,6 +447,11 @@ export async function noticeImage(ref: string): Promise<{ data: Uint8Array; mime
       select: { data: true, mimeType: true },
     });
     return proof;
+  }
+  if (kind === 'u') {
+    const { usdtReceiptPicture } = await import('@/modules/whatsapp/usdt-receipt');
+    const png = await usdtReceiptPicture(first);
+    return png ? { data: new Uint8Array(png), mimeType: 'image/png' } : null;
   }
   if (kind === 't') {
     return prisma.tiktokWithdrawal.findUnique({ where: { id: first }, select: { data: true, mimeType: true } });

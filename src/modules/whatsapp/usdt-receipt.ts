@@ -54,6 +54,67 @@ export function receiptCaption(
     .trim();
 }
 
+const RECEIPT_DEAL = {
+  type: true,
+  status: true,
+  createdAt: true,
+  fromAmount: true,
+  fromCurrency: true,
+  toAmount: true,
+  toCurrency: true,
+  payoutCashAmount: true,
+  payoutBankAmount: true,
+  payoutBankChannel: true,
+  payoutAccount: true,
+  counterpartyName: true,
+  counterpartyPhone: true,
+  customer: { select: { fullNameAr: true, phone: true } },
+} as const;
+
+type ReceiptDeal = NonNullable<Awaited<ReturnType<typeof prisma.transaction.findUnique<{ where: { id: string }; select: typeof RECEIPT_DEAL }>>>>;
+
+/** The receipt's picture, as the customer is sent it: what arrived, what they get and how, and when. */
+async function receiptPng(transactionId: string, deal: ReceiptDeal): Promise<Buffer> {
+  const office = (await settings.getString('company.name.ar').catch(() => '')).trim();
+  const [title, footer] = await Promise.all([
+    settings.getString('usdt.receiptTitle').catch(() => ''),
+    settings.getString('usdt.receiptFooter').catch(() => undefined),
+  ]);
+  const bank = deal.payoutBankAmount > 0n;
+  const cash = deal.payoutCashAmount > 0n;
+  return usdtReceiptImage({
+    office,
+    customer: deal.customer?.fullNameAr ?? deal.counterpartyName ?? null,
+    coins: formatFigure(deal.fromAmount),
+    token: deal.fromCurrency,
+    network: await networkOf(transactionId),
+    total: formatFigure(deal.toAmount),
+    currency: deal.toCurrency,
+    // Both named when both were used; one alone is the total already.
+    cash: cash && bank ? formatFigure(deal.payoutCashAmount) : cash ? formatFigure(deal.toAmount) : null,
+    bank: bank
+      ? {
+          amount: cash ? formatFigure(deal.payoutBankAmount) : formatFigure(deal.toAmount),
+          channel: deal.payoutBankChannel,
+          account: deal.payoutAccount,
+        }
+      : null,
+    when: whenOf(deal.createdAt),
+    title,
+    footer,
+  });
+}
+
+/**
+ * A USDT taken in, its receipt drawn as the customer is sent it — for the
+ * movements log's file. Nothing for any other deal, or one undone.
+ */
+export async function usdtReceiptPicture(transactionId: string): Promise<Buffer | null> {
+  const deal = await prisma.transaction.findUnique({ where: { id: transactionId }, select: RECEIPT_DEAL });
+  if (!deal || deal.type !== 'USDT_RECEIVE' || deal.status === 'REVERSED') return null;
+  return receiptPng(transactionId, deal);
+}
+
 export async function tellUsdtReceipt(
   transactionId: string,
   actor: { name: string },
@@ -63,25 +124,7 @@ export async function tellUsdtReceipt(
   if (!(await settings.getBoolean('whatsapp.enabled'))) return false;
   if (!(await settings.getBoolean('usdt.customerReceipt'))) return false;
 
-  const deal = await prisma.transaction.findUnique({
-    where: { id: transactionId },
-    select: {
-      type: true,
-      status: true,
-      createdAt: true,
-      fromAmount: true,
-      fromCurrency: true,
-      toAmount: true,
-      toCurrency: true,
-      payoutCashAmount: true,
-      payoutBankAmount: true,
-      payoutBankChannel: true,
-      payoutAccount: true,
-      counterpartyName: true,
-      counterpartyPhone: true,
-      customer: { select: { fullNameAr: true, phone: true } },
-    },
-  });
+  const deal = await prisma.transaction.findUnique({ where: { id: transactionId }, select: RECEIPT_DEAL });
   if (!deal || deal.type !== 'USDT_RECEIVE' || deal.status === 'REVERSED') return false;
   // A customer on file; a passer-by's number only when the teller asked for it.
   const phone = deal.customer
@@ -114,36 +157,9 @@ export async function tellUsdtReceipt(
     return false;
   }
 
-  const office = (await settings.getString('company.name.ar').catch(() => '')).trim();
-  const [template, title, footer] = await Promise.all([
-    settings.getString('usdt.receiptCaption').catch(() => null),
-    settings.getString('usdt.receiptTitle').catch(() => ''),
-    settings.getString('usdt.receiptFooter').catch(() => undefined),
-  ]);
+  const template = await settings.getString('usdt.receiptCaption').catch(() => null);
   const customerName = deal.customer?.fullNameAr ?? deal.counterpartyName ?? null;
-  const bank = deal.payoutBankAmount > 0n;
-  const cash = deal.payoutCashAmount > 0n;
-  const png = usdtReceiptImage({
-    office,
-    customer: customerName,
-    coins: formatFigure(deal.fromAmount),
-    token: deal.fromCurrency,
-    network: await networkOf(transactionId),
-    total: formatFigure(deal.toAmount),
-    currency: deal.toCurrency,
-    // Both named when both were used; one alone is the total already.
-    cash: cash && bank ? formatFigure(deal.payoutCashAmount) : cash ? formatFigure(deal.toAmount) : null,
-    bank: bank
-      ? {
-          amount: cash ? formatFigure(deal.payoutBankAmount) : formatFigure(deal.toAmount),
-          channel: deal.payoutBankChannel,
-          account: deal.payoutAccount,
-        }
-      : null,
-    when: whenOf(deal.createdAt),
-    title,
-    footer,
-  });
+  const png = await receiptPng(transactionId, deal);
 
   // The office's words; never read, the usual ones. Empty is the image alone.
   const caption = receiptCaption(template ?? DEFAULT_CAPTION, {
