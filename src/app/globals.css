@@ -652,3 +652,22 @@
     animation: none;
   }
 }
+
+/*
+ * Inside the app, words on the screen are not selected or copied: a long press
+ * or a drag does nothing to them. What is typed stays free to select and edit,
+ * and the few things meant to be copied whole — a pairing code, a new password,
+ * a detail on the bank log — say so with their own class. The shell carries the
+ * mark and the body reads it, so dialogs and notices, drawn outside the shell,
+ * are held too; the print pages, which have no shell, are not.
+ */
+body:has(.no-copy-shell) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body:has(.no-copy-shell) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}

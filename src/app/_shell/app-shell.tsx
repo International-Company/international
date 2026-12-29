@@ -190,7 +190,7 @@ export function AppShell({
       : ChevronsLeft;
 
   return (
-    <div className="flex min-h-screen bg-canvas">
+    <div className="no-copy-shell flex min-h-screen bg-canvas">
       <PhotoLinks />
       {/*
         Above everything, including the sidebar. Its height is fixed at 2rem and
