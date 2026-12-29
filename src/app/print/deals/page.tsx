@@ -105,7 +105,8 @@ export default async function DealsPrintPage({
 
   return (
     <div dir={isRtl ? 'rtl' : 'ltr'} className="mx-auto max-w-[1100px] p-6 text-black">
-      <AutoPrint wait={withNotices ? 90_000 : 3000} />
+      {/* Made into a file on the server: printed there, not here. */}
+      {query.file !== '1' && <AutoPrint wait={withNotices ? 90_000 : 3000} />}
 
       <header className="mb-4 flex items-center gap-4 border-b border-black/30 pb-3">
         {/* eslint-disable-next-line @next/next/no-img-element -- a fixed asset, on a page made to be printed. */}

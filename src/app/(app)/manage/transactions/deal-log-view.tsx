@@ -164,15 +164,57 @@ export function DealLogView({
     void load(1);
   }, [load]);
 
-  // The same filters, as a page the browser prints or keeps as a PDF.
-  // With notices: the same file, each movement's receipts after the table.
-  // With a period, the day or the week chosen instead of the screen's days, named so on the paper.
-  const exportPdf = (notices = false, chosen?: { range: DayRange; period: NoticesPeriod }) => {
-    window.open(
-      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(chosen?.range ?? days), ...(notices ? { notices: '1' } : {}), ...(chosen ? { period: chosen.period, first: chosen.range.from ?? '', last: chosen.range.to ?? '' } : {}) })}`,
-      '_blank',
-      'noopener',
-    );
+  /**
+   * The same filters, as a PDF file made on the server and saved on the device.
+   * With notices: the same file, each movement's receipts after the table. With
+   * a period, the day or the week chosen instead of the screen's days, named so
+   * on the paper and in the file's name.
+   */
+  const [downloading, setDownloading] = useState<'plain' | 'notices' | null>(null);
+  const exportPdf = async (notices = false, chosen?: { range: DayRange; period: NoticesPeriod }) => {
+    if (downloading) return;
+    const range = chosen?.range ?? days;
+    const query = queryString({
+      tab,
+      status: status ?? '',
+      currency: currency ?? '',
+      tellerId: teller ?? '',
+      search,
+      ...bounds(range),
+      ...(notices ? { notices: '1' } : {}),
+      ...(chosen ? { period: chosen.period } : {}),
+      first: range.from ?? '',
+      last: range.to ?? '',
+    });
+    setDownloading(notices ? 'notices' : 'plain');
+    toast.toast({ tone: 'neutral', title: t('dealLog.pdfMaking'), description: notices ? t('dealLog.pdfMakingLong') : undefined });
+    try {
+      const response = await fetch(`/api/manage/transactions/log/pdf${query}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: { messageKey?: string } } | null;
+        const key = body?.error?.messageKey;
+        throw new Error(key ? t(key as never) : t('dealLog.pdfFailed'));
+      }
+      const blob = await response.blob();
+      // The name the server gave it: the day or the week, and whether the notices are in it.
+      const disposition = response.headers.get('content-disposition') ?? '';
+      const named = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+      const name = named ? decodeURIComponent(named) : 'movements.pdf';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      // Isolated, so the Arabic name and its date and .pdf read in their own order.
+      toast.success(t('dealLog.pdfSaved'), `\u2068${name}\u2069`);
+    } catch (cause) {
+      toast.error(t('errors.title'), cause instanceof Error && cause.message ? cause.message : t('dealLog.pdfFailed'));
+    } finally {
+      setDownloading(null);
+    }
   };
 
   const filtered = teller !== null || status !== null || currency !== null || search !== '' || days.from !== today().from || days.to !== today().to;
@@ -203,16 +245,16 @@ export function DealLogView({
           <div className="flex flex-wrap gap-2">
             {seesAll && (
               <>
-                <Button variant="secondary" icon={<FileDown />} onClick={() => exportPdf()}>
+                <Button variant="secondary" icon={<FileDown />} loading={downloading === 'plain'} disabled={downloading !== null} onClick={() => void exportPdf()}>
                   {t('dealLog.pdf')}
                 </Button>
-                <Button variant="secondary" icon={<Paperclip />} onClick={() => setAskingPeriod(true)}>
+                <Button variant="secondary" icon={<Paperclip />} loading={downloading === 'notices'} disabled={downloading !== null} onClick={() => setAskingPeriod(true)}>
                   {t('dealLog.pdfNotices')}
                 </Button>
                 <NoticesExportDialog
                   open={askingPeriod}
                   onClose={() => setAskingPeriod(false)}
-                  onExport={(range, period) => exportPdf(true, { range, period })}
+                  onExport={(range, period) => void exportPdf(true, { range, period })}
                 />
               </>
             )}

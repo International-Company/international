@@ -64,9 +64,12 @@ RUN npm run build
 FROM node:24-bookworm-slim AS runner
 
 # ffmpeg makes a recording from the browser into a WhatsApp voice note (Opus in Ogg).
+# Chromium prints the app's own pages into PDF files to download (the movements
+# log); the fonts are a fallback only — the pages bring their own Arabic face.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg \
+    && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg chromium fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
+ENV CHROMIUM_PATH=/usr/bin/chromium
 
 WORKDIR /app
 
