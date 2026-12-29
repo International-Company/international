@@ -14,6 +14,7 @@ import { PillSelect } from '@/ui/pill-select';
 import { shrinkPhoto } from '@/ui/proof-photo';
 import { cn } from '@/ui/utils';
 import { TiktokEdit } from './tiktok-edit';
+import { NoticesExportDialog, type NoticesPeriod } from './notices-export-dialog';
 
 /**
  * The teller's log: what they recorded, sorted into the office's words.
@@ -118,6 +119,8 @@ export function DealLogView({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Row | null>(null);
+  /** The file with notices asked for: which day or week first. */
+  const [askingPeriod, setAskingPeriod] = useState(false);
   const asked = useRef(0);
 
   // What was typed is searched once the teller pauses.
@@ -163,9 +166,10 @@ export function DealLogView({
 
   // The same filters, as a page the browser prints or keeps as a PDF.
   // With notices: the same file, each movement's receipts after the table.
-  const exportPdf = (notices = false) => {
+  // With a period, the day or the week chosen instead of the screen's days, named so on the paper.
+  const exportPdf = (notices = false, chosen?: { range: DayRange; period: NoticesPeriod }) => {
     window.open(
-      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(days), ...(notices ? { notices: '1' } : {}) })}`,
+      `/print/deals${queryString({ tab, status: status ?? '', currency: currency ?? '', tellerId: teller ?? '', search, ...bounds(chosen?.range ?? days), ...(notices ? { notices: '1' } : {}), ...(chosen ? { period: chosen.period, first: chosen.range.from ?? '', last: chosen.range.to ?? '' } : {}) })}`,
       '_blank',
       'noopener',
     );
@@ -202,9 +206,14 @@ export function DealLogView({
                 <Button variant="secondary" icon={<FileDown />} onClick={() => exportPdf()}>
                   {t('dealLog.pdf')}
                 </Button>
-                <Button variant="secondary" icon={<Paperclip />} onClick={() => exportPdf(true)}>
+                <Button variant="secondary" icon={<Paperclip />} onClick={() => setAskingPeriod(true)}>
                   {t('dealLog.pdfNotices')}
                 </Button>
+                <NoticesExportDialog
+                  open={askingPeriod}
+                  onClose={() => setAskingPeriod(false)}
+                  onExport={(range, period) => exportPdf(true, { range, period })}
+                />
               </>
             )}
             <Button variant="secondary" icon={<RefreshCw />} onClick={() => void load(1)}>

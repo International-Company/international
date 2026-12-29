@@ -84,6 +84,18 @@ export default async function DealsPrintPage({
           to: filter.to ? DAY.format(filter.to) : '…',
         })
       : null;
+  // Asked for as a day's or a week's file: said in large under the title.
+  const asked = query.period === 'day' || query.period === 'week' ? query.period : null;
+  // The days as chosen on the screen ("2026-12-19"), named as they are, whatever the clock of the device.
+  const LONG = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dayOf = (key?: string) => (key && /^\d{4}-\d{2}-\d{2}$/.test(key) ? LONG.format(new Date(`${key}T12:00:00Z`)) : null);
+  const [first, last] = [dayOf(query.first), dayOf(query.last)];
+  const heading =
+    asked === 'day' && first
+      ? say('dealLog.dailyTitle', { date: first })
+      : asked === 'week' && first && last
+        ? say('dealLog.weeklyTitle', { from: first, to: last })
+        : null;
   const chosen = [
     tab !== 'ALL' ? say(`dealLog.tab${tab}`) : null,
     filter.status ? labelled(`transactions.status.${filter.status}`, filter.status) : null,
@@ -104,6 +116,7 @@ export default async function DealsPrintPage({
             {say('dealLog.pdfTitle')}
             {withNotices && <span className="font-normal"> — {say('dealLog.withNoticesTitle')}</span>}
           </p>
+          {heading && <p className="mt-0.5 text-base font-bold">{heading}</p>}
           <p className="text-sm">
             {say('dealLog.teller')}: {teller ? nameOf(teller) : say('dealLog.allTellers')}
           </p>
