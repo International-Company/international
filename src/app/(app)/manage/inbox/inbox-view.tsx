@@ -302,7 +302,7 @@ function MessageWords({ text, term, mentions }: { text: string; term: string; me
   }
   if (trimmed.startsWith('📎 ')) {
     return (
-      <span className="whitespace-pre-wrap break-words">
+      <span className="wa-copy whitespace-pre-wrap break-words">
         <span className="mb-1 flex items-center gap-1.5 text-[12px] italic wa-meta">
           <Paperclip className="size-3.5" />
           {t('inbox.fileMissing')}
@@ -370,7 +370,7 @@ function MessageWords({ text, term, mentions }: { text: string; term: string; me
   }
 
   return (
-    <span className="whitespace-pre-wrap break-words">
+    <span className="wa-copy whitespace-pre-wrap break-words">
       <Mentioned text={text} term={term} mentions={mentions} />
     </span>
   );

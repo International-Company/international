@@ -671,3 +671,14 @@ body:has(.no-copy-shell) :is(input, textarea, [contenteditable]:not([contentedit
   user-select: text;
   -webkit-touch-callout: default;
 }
+
+/*
+ * The words of a WhatsApp message stay free to select and copy, in chats with
+ * one person and in groups alike: the rest of the inbox, as the rest of the
+ * app, stays held.
+ */
+body:has(.no-copy-shell) .wa-copy {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
