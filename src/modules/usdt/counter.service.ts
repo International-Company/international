@@ -703,6 +703,21 @@ export async function completeRequest(id: string, actor: Actor, db: DbClient = p
     transaction: created.reference,
   });
 
+  // The sending address learned here too, as on an arrival settled: the next transfer from it is known.
+  if (request.customerId && request.matchedChainTransaction.fromAddress) {
+    await recognition
+      .remember(
+        {
+          customerId: request.customerId,
+          network: request.matchedChainTransaction.network,
+          address: request.matchedChainTransaction.fromAddress,
+          payout: null,
+        },
+        db,
+      )
+      .catch((error) => log.warn('Could not remember the sender for next time', { reference: request.reference, error }));
+  }
+
   return created;
 }
 

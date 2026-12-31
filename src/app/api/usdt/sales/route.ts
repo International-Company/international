@@ -3,6 +3,11 @@ import { route } from '@/core/http/route';
 import { errors } from '@/core/errors/app-error';
 import { parseMoney } from '@/core/money/money';
 import * as sales from '@/modules/usdt/sale.service';
+import { originOf } from '@/modules/usdt/tracking.service';
+import { sendUsdtSaleToGroup } from '@/modules/whatsapp/usdt-group-receipt';
+import { createLogger } from '@/core/logger/logger';
+
+const log = createLogger('usdt:sales');
 
 const bodySchema = z.object({
   currency: z.string().min(2).max(8),
@@ -40,15 +45,31 @@ const bodySchema = z.object({
       transferPhoto: z.string().max(6_000_000).nullish(),
     })
     .nullish(),
+  /** The receipt to the customer's own group, as an answer to a photo posted there. */
+  groupReceipt: z.object({ chatId: z.string().min(1).max(40), quoteId: z.string().max(40).nullish() }).nullish(),
 });
 
 /** A USDT sale the teller made and sent himself — recorded, nothing sent. */
 export const POST = route<z.infer<typeof bodySchema>>({
   permissions: ['usdt.withdrawal.use', 'exchange.transaction.create'],
   bodySchema,
-  handler: async ({ body, actor }) => {
+  handler: async ({ request, body, actor, session }) => {
     if (!actor.branchId) throw errors.precondition('No branch is assigned', 'errors.noBranch');
+    const recorded = await record(body, { ...actor, branchId: actor.branchId });
+    // Their own group, from the company number: after the sale stands, never undoing it.
+    if (body.groupReceipt && body.customerId) {
+      const ids = 'parts' in recorded && recorded.parts ? recorded.parts.map((part) => part.id) : [recorded.id];
+      const by = { id: actor.id, name: session.user.fullNameAr || actor.name };
+      void sendUsdtSaleToGroup(ids, body.groupReceipt, by, originOf(request)).catch((error) =>
+        log.warn('Could not send a customer group its USDT sale receipt', { error }),
+      );
+    }
+    return recorded;
+  },
+});
 
+/** The sale written: in one currency, or in two as two sales together. */
+async function record(body: z.infer<typeof bodySchema>, actor: Parameters<typeof sales.recordSale>[1] & { branchId: string }) {
     const first = {
         payCurrency: body.currency.toUpperCase(),
         usdtAmount: body.usdt ? parseMoney(body.usdt) : null,
@@ -89,5 +110,4 @@ export const POST = route<z.infer<typeof bodySchema>>({
       },
       actor,
     );
-  },
-});
+}

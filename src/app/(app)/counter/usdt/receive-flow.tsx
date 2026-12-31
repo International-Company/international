@@ -18,6 +18,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { DraftNotice, useDraft } from '@/ui/draft';
+import Link from 'next/link';
 import { useLocale } from '@/i18n/provider';
 import { addressParts } from '@/lib/address-parts';
 import { api } from '@/lib/api-client';
@@ -1927,6 +1928,15 @@ export function ReceiveFlow({
                 }}
               >
                 <CustomerPicker value={customer} onChange={setCustomer} permissions={permissions} />
+                {customer && (
+                  <Link
+                    href={`/counter/usdt/customers/${customer.id}`}
+                    target="_blank"
+                    className="mt-1 inline-block text-xs font-medium text-primary-text hover:underline"
+                  >
+                    {t('usdtCustomers.openFile')}
+                  </Link>
+                )}
               </div>
             )}
 

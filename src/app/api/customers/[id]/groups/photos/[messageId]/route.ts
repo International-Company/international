@@ -6,7 +6,7 @@ const paramsSchema = z.object({ id: z.string().min(1).max(40), messageId: z.stri
 
 /** A photo posted in one of the customer's groups, shown small on the receiving screen. */
 export const GET = route<unknown, unknown, z.infer<typeof paramsSchema>>({
-  permissions: ['usdt.counter.use'],
+  anyPermission: ['usdt.counter.use', 'usdt.withdrawal.use'],
   paramsSchema,
   handler: async ({ params }) => {
     const image = await receiptPhoto(params.id, params.messageId);

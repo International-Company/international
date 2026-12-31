@@ -15,6 +15,9 @@ import { useToast } from '@/ui/overlay';
 import { Field, Input } from '@/ui/form';
 import { PhotoField } from '@/ui/photo-field';
 import { AddressBox } from './address-box';
+import { GroupReceipt, type GroupReceiptChoice } from './group-receipt';
+import { CustomerPicker, type CustomerHit } from '@/ui/customer-picker';
+import Link from 'next/link';
 import {
   PERCENT_CURRENCY,
   percentCoins,
@@ -74,6 +77,9 @@ export function SaleView({
   const [bankPart, setBankPart] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  /** The customer on file, when there is one: the sale goes in their file, and their group may be sent the receipt. */
+  const [customer, setCustomer] = useState<CustomerHit | null>(null);
+  const [groupReceipt, setGroupReceipt] = useState<GroupReceiptChoice | null>(null);
   const [notes, setNotes] = useState('');
   /** The customer's transfer to the office, shrunk and ready to send. */
   const [transferPhoto, setTransferPhoto] = useState<string | null>(null);
@@ -117,17 +123,19 @@ export function SaleView({
   const allCoins = coins + (secondCalc?.coins ?? 0n);
   const secondViaBank = second !== null && second.mode !== 'CASH';
 
+  // Who bought: a customer on file, or a name and a number typed.
+  const known = Boolean(customer) || Boolean(name.trim() && phone.trim());
   const blocked =
     coins <= 0n ||
     (mode === 'SPLIT' && !split) ||
     (byPercent ? !validPercent(share) : perCoin <= 0n) ||
     total <= 0n ||
-    (viaBank && (!account || !name.trim() || !phone.trim())) ||
+    (viaBank && (!account || !known)) ||
     (second !== null &&
       (secondCalc!.blocked ||
         second.currency === currency ||
         typed !== 'RECEIVED' ||
-        (secondViaBank && (!second.account || !name.trim() || !phone.trim()))));
+        (secondViaBank && (!second.account || !known))));
 
   /*
    * What still keeps the sale from being recorded, said under the button —
@@ -147,7 +155,7 @@ export function SaleView({
     if (second.currency === currency) missing.push('العملتان يجب أن تكونا مختلفتين');
   }
   if ((viaBank && !account) || (secondViaBank && !second?.account)) missing.push('اختر الحساب الذي دفع إليه الزبون');
-  if (needsCustomer && (!name.trim() || !phone.trim())) missing.push('اسم العميل ورقم الهاتف مطلوبان عند الدفع بالبنك');
+  if (needsCustomer && !known) missing.push('اسم العميل ورقم الهاتف مطلوبان عند الدفع بالبنك');
   if (blocked && missing.length === 0) missing.push('تحقق من المبالغ والأسعار: الكمية الناتجة صفر');
 
   const clear = () => {
@@ -160,6 +168,7 @@ export function SaleView({
     setBankPart('');
     setName('');
     setPhone('');
+    setCustomer(null);
     setNotes('');
     setTransferPhoto(null);
     setAddressPhoto(null);
@@ -181,6 +190,7 @@ export function SaleView({
       bankPart,
       name,
       phone,
+      customer,
       notes,
       address,
       second: second && { ...second, photo: null },
@@ -190,6 +200,7 @@ export function SaleView({
       ![received, usdt, price, percent, bankPart, name, phone, notes, address].some((text) => text.trim()) &&
       !transferPhoto &&
       !addressPhoto &&
+      !customer &&
       !second,
     sending: posting,
     restore: (kept, photos) => {
@@ -207,6 +218,7 @@ export function SaleView({
       if (kept.account && transferChannels.includes(kept.account)) setAccount(kept.account);
       setName(kept.name ?? '');
       setPhone(kept.phone ?? '');
+      setCustomer(kept.customer ?? null);
       setNotes(kept.notes ?? '');
       setAddress(kept.address ?? '');
       if (typeof photos.transfer === 'string') setTransferPhoto(photos.transfer);
@@ -237,8 +249,10 @@ export function SaleView({
         mode,
         intakeChannel: viaBank ? account : null,
         intakeTransfer: mode === 'SPLIT' ? bankPart.trim() : null,
-        counterpartyName: name.trim() || null,
-        counterpartyPhone: phone.trim() || null,
+        customerId: customer?.id ?? null,
+        counterpartyName: customer ? null : name.trim() || null,
+        counterpartyPhone: customer ? null : phone.trim() || null,
+        groupReceipt: customer && groupReceipt ? groupReceipt : undefined,
         notes: notes.trim() || null,
         transferPhoto,
         addressPhoto,
@@ -557,7 +571,27 @@ export function SaleView({
 
       {/* ============ Who bought ============ */}
       <section className="space-y-3 rounded-2xl bg-surface p-4 ring-1 ring-border-subtle">
-        <h3 className="text-sm font-semibold text-content">{t('usdtSale.customerSection')}</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-content">{t('usdtSale.customerSection')}</h3>
+          {customer && (
+            <Link
+              href={`/counter/usdt/customers/${customer.id}`}
+              target="_blank"
+              className="text-xs font-medium text-primary-text hover:underline"
+            >
+              {t('usdtCustomers.openFile')}
+            </Link>
+          )}
+        </div>
+        {/* Enter inside the search is a search, not a sale. */}
+        <div
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
+        >
+          <CustomerPicker value={customer} onChange={setCustomer} permissions={permissions} label={t('usdtSale.customerOnFile')} />
+        </div>
+        {!customer && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('usdtSale.customerName')} required={needsCustomer}>
             {(props) => (
@@ -576,6 +610,13 @@ export function SaleView({
             )}
           </Field>
         </div>
+        )}
+        <GroupReceipt
+          customerId={customer?.id ?? null}
+          onChange={setGroupReceipt}
+          label={t('usdtSale.groupReceipt')}
+          hint={t('usdtSale.groupReceiptHint')}
+        />
         <Field label={t('usdtSale.notes')} hint={t('usdtSale.notesHint')}>
           {(props) => (
             <Input {...props} value={notes} onChange={(event) => setNotes(event.target.value)} />

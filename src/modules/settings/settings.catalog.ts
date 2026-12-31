@@ -542,6 +542,14 @@ export const SETTINGS: SettingDefinition[] = [
       'عند استلام USDT من زبون له مجموعة مربوطة، يكون خيار إرسال الإيصال وإشعار الاستلام إلى مجموعته مفعّلاً من البداية، ويستطيع التلر إلغاءه لمعاملة بعينها. عند الإيقاف يبقى الخيار موجوداً ويفعّله التلر بيده.',
   },
   {
+    key: 'usdt.trackingLinks', category: 'usdt', type: 'boolean', defaultValue: false,
+    labelEn: 'Tracking links for customers', labelAr: 'روابط متابعة الحركات للزبائن',
+    descriptionEn:
+      "A USDT deal gets a private link the customer opens to see where it stands: received, waiting for the transfer to their account, sent. Nothing else of the office is shown on it — no name, no phone, no balance. The link goes under the receipt sent to the customer's group, and can be copied from the deal's page. Off, every link stops working.",
+    descriptionAr:
+      'لكل حركة USDT رابط خاص يفتحه الزبون ليرى حالتها: تم الاستلام، بانتظار التحويل إلى حسابه، تم التحويل. لا يظهر فيه شيء آخر: لا اسم ولا رقم هاتف ولا رصيد. يُضاف الرابط تحت الإيصال المرسل إلى مجموعة الزبون، ويمكن نسخه من صفحة الحركة. عند الإيقاف تتوقف كل الروابط عن العمل.',
+  },
+  {
     // Another coin on the Binance account is priced at the world's price; the
     // teller may take off a margin of their own, up to this.
     key: 'usdt.coinMarginMax', category: 'usdt', type: 'number', defaultValue: 5, min: 0, max: 50,

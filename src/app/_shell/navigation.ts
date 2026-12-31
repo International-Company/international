@@ -120,6 +120,14 @@ export const NAVIGATION: NavSection[] = [
         shortcut: 'g u',
       },
       {
+        // Each customer's USDT file: addresses, groups, prices, deals and statement.
+        href: '/counter/usdt/customers',
+        labelKey: 'nav.usdtCustomers',
+        icon: 'customers',
+        permissions: ['usdt.counter.use', 'usdt.withdrawal.use'],
+        matchPrefix: true,
+      },
+      {
         href: '/counter/remittance',
         labelKey: 'nav.remittance',
         icon: 'transfer',

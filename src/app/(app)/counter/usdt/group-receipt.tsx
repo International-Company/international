@@ -34,9 +34,14 @@ const clock = (value: string) => {
 export function GroupReceipt({
   customerId,
   onChange,
+  label,
+  hint,
 }: {
   customerId: string | null;
   onChange: (choice: GroupReceiptChoice | null) => void;
+  /** The option's words where it is not a receipt of coins taken in: the sale's receipt. */
+  label?: string;
+  hint?: string;
 }) {
   const { t } = useLocale();
   const [targets, setTargets] = useState<Target[]>([]);
@@ -82,8 +87,8 @@ export function GroupReceipt({
           onChange={(event) => setOn(event.target.checked)}
         />
         <span>
-          <span className="block font-semibold text-content">{t('receive.groupReceipt')}</span>
-          <span className="block text-xs text-content-tertiary">{t('receive.groupReceiptHint')}</span>
+          <span className="block font-semibold text-content">{label ?? t('receive.groupReceipt')}</span>
+          <span className="block text-xs text-content-tertiary">{hint ?? t('receive.groupReceiptHint')}</span>
         </span>
       </label>
 

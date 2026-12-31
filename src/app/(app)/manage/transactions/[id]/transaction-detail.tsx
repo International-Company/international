@@ -22,6 +22,7 @@ import { api, ApiError } from '@/lib/api-client';
 import { say } from '@/lib/failure';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, DetailRow } from '@/ui/primitives';
 import { ShareButton } from '@/ui/share';
+import { TrackLinkButton } from '@/ui/track-link';
 import { ConfirmDialog, Dialog, useToast } from '@/ui/overlay';
 import { Field, Input, Select, Textarea } from '@/ui/form';
 import { DateText, Money, Rate, StatusBadge } from '@/ui/display';
@@ -119,6 +120,7 @@ export function TransactionDetail({
   parts = null,
   paired = null,
   permissions,
+  tracking = false,
 }: {
   transaction: TransactionData;
   history: AuditEntry[];
@@ -135,6 +137,8 @@ export function TransactionDetail({
   /** The other half of a remittance paid partly in other money: the exchange, or the remittance. */
   paired?: { id: string; reference: string; type: string; fromCurrency: string; fromAmount: string; toCurrency: string; toAmount: string } | null;
   permissions: string[];
+  /** A USDT deal whose customer may be sent a link to follow it. */
+  tracking?: boolean;
 }) {
   const { t, ln } = useLocale();
   const router = useRouter();
@@ -686,6 +690,7 @@ export function TransactionDetail({
                   <ShareButton transactionId={transaction.id} variant="secondary" size="md" />
                 </>
               )}
+              {tracking && <TrackLinkButton transactionId={transaction.id} />}
               {canEdit && (
                 <Button variant="secondary" fullWidth icon={<Pencil />} onClick={openEditor}>
                   {t('transactions.editDetails')}

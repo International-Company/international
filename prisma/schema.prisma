@@ -1360,6 +1360,12 @@ model Transaction {
   /// so a receipt or a mark that arrives for the old one reaches the new.
   correctedToId String?
 
+  /// A USDT deal's link for the customer to follow it, the random part of its
+  /// address: made when a teller first asks for the link, never before. Found
+  /// by an index and checked in code, not a unique one: a unique index added to
+  /// a table already holding rows stops the deploy's schema push.
+  trackToken String?
+
   /// A remittance paid partly in other money and the exchange that turned that
   /// money into the remittance's: each names the other. Undone together, never
   /// one without the other, and neither corrected on its own.
@@ -1382,6 +1388,7 @@ model Transaction {
   @@index([createdById, createdAt])
   @@index([createdAt])
   @@index([transferConfirmedAt])
+  @@index([trackToken])
   @@index([customerId])
   @@index([pairedId])
   /// A reply in a group is matched to its deal by the message it answers.

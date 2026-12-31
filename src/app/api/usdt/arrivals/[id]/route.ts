@@ -6,6 +6,7 @@ import { parseMoney } from '@/core/money/money';
 import * as counter from '@/modules/usdt/counter.service';
 import { tellUsdtReceipt } from '@/modules/whatsapp/usdt-receipt';
 import { sendUsdtToGroup } from '@/modules/whatsapp/usdt-group-receipt';
+import { originOf } from '@/modules/usdt/tracking.service';
 import { createLogger } from '@/core/logger/logger';
 
 const log = createLogger('usdt:arrivals');
@@ -99,7 +100,7 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
   permissions: ['usdt.counter.use', 'exchange.transaction.create'],
   paramsSchema,
   bodySchema,
-  handler: async ({ params, body, actor, session }) => {
+  handler: async ({ request, params, body, actor, session }) => {
     if (!actor.branchId) throw errors.precondition('No branch is assigned', 'errors.noBranch');
 
     const branchId = actor.branchId;
@@ -150,7 +151,7 @@ export const POST = route<z.infer<typeof bodySchema>, unknown, z.infer<typeof pa
     // Their own group, from the company number: also after the deal stands, never undoing it.
     if (body.groupReceipt && body.customerId) {
       const by = { id: actor.id, name: session.user.fullNameAr || actor.name };
-      void sendUsdtToGroup(created.id, body.groupReceipt, by).catch((error) =>
+      void sendUsdtToGroup(created.id, body.groupReceipt, by, originOf(request)).catch((error) =>
         log.warn('Could not send a customer group its USDT receipt', { error }),
       );
     }

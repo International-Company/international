@@ -9,6 +9,8 @@ import { transferChannels as machineTransferChannels } from '@/modules/exchange/
 import { toJsonSafe } from '@/core/http/json';
 import { PageHeader } from '@/ui/primitives';
 import { UsdtView, type Direction } from './usdt-view';
+import Link from 'next/link';
+import { Users } from 'lucide-react';
 
 export const metadata: Metadata = { title: 'USDT' };
 export const dynamic = 'force-dynamic';
@@ -83,7 +85,19 @@ export default async function UsdtPage({
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t('usdtWindow.title')} description={t('usdtWindow.subtitle')} />
+      <PageHeader
+        title={t('usdtWindow.title')}
+        description={t('usdtWindow.subtitle')}
+        actions={
+          <Link
+            href="/counter/usdt/customers"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-base bg-surface px-3 text-sm font-medium text-content-secondary transition-colors hover:text-content"
+          >
+            <Users className="size-4" />
+            {t('usdtCustomers.title')}
+          </Link>
+        }
+      />
 
       <UsdtView
         initial={initial}
