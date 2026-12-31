@@ -256,7 +256,8 @@ export async function usdtCustomers(search: string | null, db: DbClient = prisma
 
   const ids = [...rows.entries()]
     .sort((a, b) => (b[1].lastAt?.getTime() ?? 0) - (a[1].lastAt?.getTime() ?? 0))
-    .slice(0, 100)
+    // The whole directory: the screen searches it as the teller types, with no wait.
+    .slice(0, 3000)
     .map(([id]) => id);
   const [customers, groups] = await Promise.all([
     db.customer.findMany({
