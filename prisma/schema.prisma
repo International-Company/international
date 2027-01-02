@@ -3383,3 +3383,77 @@ model BankMergeMember {
   @@index([mergeId])
   @@map("bank_merge_members")
 }
+
+/// A message the tellers' supervisor sent to many WhatsApp groups with one press:
+/// the office's prices or a notice. Each group it went to is a target below, sent
+/// one after another with a gap, never all at once, so the number is not taken
+/// for a machine. Kept, never deleted: who sent what, when, and to whom.
+model GroupBroadcast {
+  id            String                 @id @default(cuid())
+  /// PRICES | NOTICE
+  kind          String
+  text          String
+  /// A photo sent with it, the words under it.
+  imageData     Bytes?
+  imageMime     String?
+  /// SENDING | DONE | STOPPED (by a person, or by itself after failures in a row).
+  status        String                 @default("SENDING")
+  /// Why it stopped by itself, when it did.
+  stopReason    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime               @default(now())
+  finishedAt    DateTime?
+  targets       GroupBroadcastTarget[]
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("group_broadcasts")
+}
+
+/// One group a broadcast goes to, and how far it got.
+model GroupBroadcastTarget {
+  id          String         @id @default(cuid())
+  broadcastId String
+  broadcast   GroupBroadcast @relation(fields: [broadcastId], references: [id])
+  /// Its place in the order the groups are sent to.
+  position    Int            @default(0)
+  chat        String
+  name        String?
+  /// AGENTS | CUSTOMERS | OFFICE | OTHER, as the group was known when sent.
+  category    String
+  /// PENDING | SENT | FAILED
+  status      String         @default("PENDING")
+  /// WhatsApp's id for the copy in the group: a reply to it is a reply to the broadcast.
+  waId        String?
+  error       String?
+  sentAt      DateTime?
+
+  @@index([broadcastId])
+  @@index([waId])
+  @@map("group_broadcast_targets")
+}
+
+/// Groups the supervisor saved under a name, to choose them again with one press.
+model GroupBroadcastList {
+  id          String   @id @default(cuid())
+  name        String
+  /// The groups' addresses, as JSON.
+  chats       String
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("group_broadcast_lists")
+}
+
+/// A notice kept to be sent again: «the office is closed today».
+model GroupBroadcastTemplate {
+  id          String   @id @default(cuid())
+  title       String
+  text        String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@map("group_broadcast_templates")
+}

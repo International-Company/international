@@ -14,6 +14,7 @@ import { registerGroupForward } from '@/modules/whatsapp/group-forward.service';
 import { registerGroupFeed } from '@/modules/bank/group-feed.service';
 import { registerGroupMarks } from '@/modules/bank/group-marks.service';
 import { registerReverseGroup } from '@/modules/bank/reverse-group.service';
+import { registerGroupPriceReplies, resumeBroadcasts } from '@/modules/whatsapp/group-broadcast.service';
 import { resumeTellerNumbers } from '@/modules/whatsapp/teller-whatsapp.service';
 import { resume as resumeWhatsapp } from '@/modules/whatsapp/whatsapp.service';
 import * as notifications from '@/modules/notifications/notifications.service';
@@ -53,6 +54,7 @@ export function bootstrap(): void {
   registerRemittanceDelivery();
   registerReverseGroup();
   registerPrivateBot();
+  registerGroupPriceReplies();
   registerJobHandlers();
   startWorker();
   watchForStalls();
@@ -62,6 +64,8 @@ export function bootstrap(): void {
   setTimeout(() => {
     void resumeTellerNumbers().catch((error) => log.warn('Teller numbers did not resume', { error }));
   }, 20_000).unref?.();
+  // A message to the groups cut short by a restart: taken up where it stopped.
+  resumeBroadcasts();
 
   log.info('Application bootstrapped');
 }

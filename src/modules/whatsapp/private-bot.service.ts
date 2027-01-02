@@ -586,6 +586,12 @@ ${prices}`;
 const readProfile = async () =>
   parseProfile(await settings.getString('whatsapp.privateBotProfile'));
 
+/** The prices a customer may be told, as the manager chose on the bot's panel: for the groups too. */
+export async function customerSheet(): Promise<PriceSheet> {
+  const [full, profile] = await Promise.all([systemSheet(), readProfile()]);
+  return visibleSheet(full, profile);
+}
+
 /** The system's prices, before the manager's choices cut them down. */
 async function systemSheet(): Promise<PriceSheet> {
   const [rates, remittances, usdtCash, usdtBank] = await Promise.all([

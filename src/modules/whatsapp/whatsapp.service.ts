@@ -1240,6 +1240,28 @@ export function isOwnNumber(phoneJid: string | null): boolean {
   );
 }
 
+/**
+ * Whether a message names one of this office's own numbers: by its phone, or by
+ * the hidden (@lid) address WhatsApp mentions it by in a group.
+ */
+export function mentionsOwnNumber(jids: readonly string[]): boolean {
+  if (jids.length === 0) return false;
+  const digits = (jid: string | null | undefined) => jid?.split('@')[0]?.split(':')[0] ?? null;
+  const own = new Set<string>();
+  for (const account of ACCOUNTS) {
+    if (!connected(account)) continue;
+    const user = shared.sessions[account].sock?.user;
+    for (const jid of [user?.id, user?.lid]) {
+      const found = digits(jid);
+      if (found) own.add(found);
+    }
+  }
+  return jids.some((jid) => {
+    const found = digits(jid);
+    return found !== null && own.has(found);
+  });
+}
+
 /** Whether any number is linked and connected. */
 export function isLinked(): boolean {
   return live().length > 0;

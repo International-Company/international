@@ -40,6 +40,7 @@ export interface NavSection {
 }
 
 export type IconName =
+  | 'broadcast'
   | 'bank'
   | 'bot'
   | 'inbox'
@@ -334,6 +335,13 @@ export const NAVIGATION: NavSection[] = [
         href: '/counter/menus',
         labelKey: 'nav.tellerMenus',
         icon: 'menus',
+        permissions: ['treasury.supervise', 'settings.manage'],
+      },
+      {
+        // The prices or a notice to many WhatsApp groups with one press.
+        href: '/counter/broadcast',
+        labelKey: 'nav.groupBroadcast',
+        icon: 'broadcast',
         permissions: ['treasury.supervise', 'settings.manage'],
       },
     ],

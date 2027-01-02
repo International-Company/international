@@ -1,4 +1,5 @@
 import {
+  Megaphone,
   MessageSquareLock,
   SlidersHorizontal,
   Waypoints,
@@ -89,4 +90,5 @@ export const NAV_ICONS: Record<IconName, LucideIcon> = {
   access: KeyRound,
   inboxAccess: MessageSquareLock,
   reverse: Undo2,
+  broadcast: Megaphone,
 };

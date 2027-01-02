@@ -788,6 +788,38 @@ export const SETTINGS: SettingDefinition[] = [
     descriptionAr: 'العميل الذي يسأل عن حوالته على رقم التلر يُرد عليه فوراً بحالتها، مع إشعار البنك إن نُفّذت. فقط إذا كانت له حوالة في آخر ثلاثة أيام، ومرة كل 15 دقيقة للمحادثة.',
   },
   {
+    // Messages to many groups with one press, from the tellers' supervisor's screen.
+    key: 'broadcast.enabled', category: 'whatsapp', type: 'boolean', defaultValue: false,
+    labelEn: 'Messages to groups from the supervisor', labelAr: 'رسائل المجموعات من المشرف',
+    descriptionEn: 'The tellers’ supervisor and the manager can send the office’s prices or a notice to many WhatsApp groups with one press, one group after another with a gap between them.',
+    descriptionAr: 'يستطيع مشرف التلر والمدير إرسال نشرة الأسعار أو إعلان إلى مجموعات واتساب كثيرة بضغطة واحدة، مجموعة بعد أخرى بفاصل بينها.',
+  },
+  {
+    key: 'broadcast.gapSeconds', category: 'whatsapp', type: 'number', defaultValue: 8, min: 4, max: 60,
+    labelEn: 'Seconds between two groups', labelAr: 'الثواني بين مجموعة وأخرى',
+    descriptionEn: 'How long to wait before the next group, with a few seconds more or less each time. Sending to many groups at once is what gets a number banned.',
+    descriptionAr: 'كم ينتظر قبل المجموعة التالية، مع ثوانٍ زائدة أو ناقصة كل مرة. الإرسال لمجموعات كثيرة دفعة واحدة هو ما يسبب حظر الرقم.',
+  },
+  {
+    key: 'broadcast.maxGroups', category: 'whatsapp', type: 'number', defaultValue: 80, min: 1, max: 300,
+    labelEn: 'Most groups in one message', labelAr: 'أقصى عدد مجموعات في الإرسال الواحد',
+    descriptionEn: 'A message to more groups than this is refused.',
+    descriptionAr: 'الإرسال إلى مجموعات أكثر من هذا العدد يُرفض.',
+  },
+  {
+    // The bot answering a price question in a group: only under the office's message or naming the number.
+    key: 'broadcast.priceReplies', category: 'whatsapp', type: 'boolean', defaultValue: false,
+    labelEn: 'The bot answers price questions in groups', labelAr: 'رد البوت على أسئلة الأسعار في المجموعات',
+    descriptionEn: 'Someone in a group who replies to the office’s price message, or mentions the office’s number, and asks a price («how much is the dollar?») is answered at once with today’s price, from the prices on the system only. Anything else is left for the staff.',
+    descriptionAr: 'من يرد في مجموعة على رسالة الأسعار من المكتب، أو يذكر رقم المكتب، ويسأل عن سعر («كم الدولار؟») يُرد عليه فوراً بسعر اليوم، من أسعار النظام فقط. غير ذلك يبقى للموظفين.',
+  },
+  {
+    key: 'broadcast.priceRepliesPerHour', category: 'whatsapp', type: 'number', defaultValue: 6, min: 1, max: 30,
+    labelEn: 'Price answers an hour in one group', labelAr: 'عدد ردود الأسعار في الساعة للمجموعة الواحدة',
+    descriptionEn: 'Past this the bot stays quiet in that group until the hour is over.',
+    descriptionAr: 'بعد هذا العدد يسكت البوت في تلك المجموعة حتى تنقضي الساعة.',
+  },
+  {
     key: 'whatsapp.reportCode', category: 'whatsapp', type: 'string', defaultValue: '#جرد',
     labelEn: 'Report code', labelAr: 'رمز طلب الجرد',
     descriptionEn:
